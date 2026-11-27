@@ -345,7 +345,7 @@ return maplibregl$1;
     <header class="bg-white shadow-md fixed top-0 left-0 right-0 z-40" style="display:none" aria-hidden="true"><!-- V1.94: hidden - Sunlight sits beside each page title -->
         <div class="container mx-auto max-w-lg">
             <div class="flex items-center justify-between p-4">
-              <h1 class="text-xl font-extrabold text-primary leading-tight">Detekta V2.61
+              <h1 class="text-xl font-extrabold text-primary leading-tight">Detekta V2.62
                   <span class="block text-xs font-semibold text-gray-500">A Metal Detecting App</span></h1>
 
                 <button id="hc-toggle-btn-old" type="button" onclick="toggleHighContrast()"
@@ -2037,7 +2037,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '2.61.0';         // change whenever you publish
+const APP_VERSION = '2.62.0';         // change whenever you publish
 const APP_BUILD = '2026-11-04';      // optional, you can keep as a date string
 
         
@@ -3699,7 +3699,7 @@ function renderMorePage() {
     return `
     <div class="p-4 space-y-3">
         <h2 class="text-3xl font-bold text-primary mb-2">More</h2>
-        <p class="text-xs text-gray-500 -mt-1 mb-3">Detekta V2.61 · A Metal Detecting App</p>
+        <p class="text-xs text-gray-500 -mt-1 mb-3">Detekta V2.62 · A Metal Detecting App</p>
         ${item('Settings', 'fa-cog', 'Settings', 'Profile, detector, quick buttons, photos, about', 'bg-slate-600')}
         ${item('Export', 'fa-file-export', 'Export &amp; Import', 'Backups, galleries, GPX, PDF report', 'bg-emerald-600')}
         ${item('Help', 'fa-question-circle', 'Help', 'How to use Detekta', 'bg-sky-600')}
@@ -3821,6 +3821,7 @@ function renderHelpPage() {
         <p class="text-sm text-gray-700 mb-2"><i class="fas fa-lock"></i> <strong>Pocket lock</strong> (the black <i class="fas fa-mobile-alt"></i> Pocket button at the end of that row, shown while tracking) turns the screen black and makes it ignore every touch, so a phone bouncing on a lanyard or in a pocket can't press anything. Tracking carries on, and the screen shows the time, how long you've been tracking and the distance walked. To unlock, <strong>hold the padlock for 5 seconds</strong>, touching nothing else: any other touch on the screen starts the count again. While tracking it also locks itself after 30 seconds without a touch (you can turn that off in Settings).</p>
         <div class="text-sm text-gray-700 space-y-1 mb-3">
           <div>Tap <strong>Start</strong> (or <strong>Start Tracking</strong>) to begin recording your walk as a coloured line on the map.</div>
+          <div>You often don't need to: when you start detecting with a dig open, Detekta notices (slow, back and forth, stopping and starting) and starts a track by itself. The Stop button then says <strong>auto tracking</strong>. It stops by itself after 20 minutes without moving, or when you drive off. Switch this off under <strong>Tracks for this dig</strong>.</div>
           <div>The first track on a dig is automatically named <strong>Perimeter</strong>; subsequent tracks are Track 2, Track 3, and so on.</div>
           <div>Track names are hidden on the map while recording and reappear when you stop.</div>
           <div>Tap <strong>Stop</strong> before going home so your return journey is not recorded.</div>
@@ -9819,6 +9820,7 @@ function processLiveGpsPosition(position) {
     if (!stoppedForDriving && smoothedUserCoords && activeTrackId && activeTrackSurveyId) {
         logPointToActiveTrack(smoothedUserCoords.lat, smoothedUserCoords.lon, accuracy);
     }
+    if (!stoppedForDriving) { try { autoTrackFeed(currentUserCoords.lat, currentUserCoords.lon, accuracy); } catch (e) {} }   // V2.62
 
     if (accuracy < bestLiveAccuracy) {
         bestLiveAccuracy = accuracy;
@@ -13245,7 +13247,7 @@ function renderFullscreenMapHtml(openSurvey, pointsForPlot) {
                 <div class="mt-2 flex gap-2">
                     ${tracking
                         ? `<button type="button" onclick="handleStopTrackClick()" title="Stop tracking" class="fs-track track-stop-flash flex-1 h-11 rounded-xl bg-red-600 text-white font-bold whitespace-nowrap">
-                               <i class="fas fa-stop mr-1"></i> Stop</button>
+                               <i class="fas fa-stop mr-1"></i> Stop${(() => { const a = getActiveTrack(); return a && a.track.auto ? ' (auto)' : ''; })()}</button>
                            ${pocketLockBtnHtml('fs-track px-3 h-11 rounded-xl bg-gray-900 text-white font-bold whitespace-nowrap')}`
                         : `<button type="button" onclick="handleStartTrackClick()" class="fs-track flex-1 h-11 rounded-xl bg-green-600 text-white font-bold whitespace-nowrap">
                                <i class="fas fa-play mr-1"></i> Start tracking</button>`}
@@ -19386,7 +19388,20 @@ const toPercent = (x, y) => {
                  + `<polyline class="track-line" fill="none" stroke="${stroke}" stroke-width="3" style="stroke-width:calc(3px * var(--iz, 1))" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />`;
         }).join('');
 
-        trackSvgHtml = `
+        // V2.62: coverage - each track as a band about TRACK_COVERAGE_M metres wide, drawn to scale
+        let coverageSvg = '';
+        if (showTrackCoverage) {
+            const unitsPerM = uniformScale * 100;           // in a box 100 high and (aspect x 100) wide
+            const bands = drawTracks.map(track => {
+                const pts = track.points.filter(p => p && typeof p.lat === 'number' && typeof p.lon === 'number').map(p => {
+                    const pc = toPercent(p.lon * mPerDegLon, p.lat * M_PER_DEG_LAT);
+                    return `${(pc.xPct * aspect).toFixed(4)},${pc.yPct.toFixed(4)}`;
+                }).join(' ');
+                return `<polyline fill="none" stroke="${track.color || '#2563eb'}" stroke-opacity="0.35" stroke-width="${(TRACK_COVERAGE_M * unitsPerM).toFixed(5)}" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />`;
+            }).join('');
+            coverageSvg = `<svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 ${(aspect * 100).toFixed(4)} 100" preserveAspectRatio="none" style="z-index: 6;">${bands}</svg>`;
+        }
+        trackSvgHtml = coverageSvg + `
             <svg
                 class="absolute inset-0 w-full h-full pointer-events-none"
                 viewBox="0 0 100 100"
@@ -19523,6 +19538,115 @@ function logPointToActiveTrack(lat, lon, accuracy) {
     saveSurveysToLocalStorage();
 }
 
+
+// =====================================================================
+// V2.62: AUTOMATIC TRACKING - Detekta notices when you start detecting (slow, back and forth,
+// stopping and starting) and starts a track by itself in the open dig. Tracks show how long you
+// were there and what you found, the dig keeps a visit diary, and tracks can be shown as coverage.
+// =====================================================================
+const AUTO_TRACK_IDLE_MS = 20 * 60000;
+let autoTrackBuf = [];                 // recent good fixes {t, lat, lon}
+let autoTrackLastCheck = 0, autoTrackLastMoveT = 0, autoTrackSuppressUntil = 0;
+function autoTrackOn() { try { return localStorage.getItem('detekta_auto_track') !== '0'; } catch (e) { return true; } }
+function setAutoTrackOn(on) { try { localStorage.setItem('detekta_auto_track', on ? '1' : '0'); } catch (e) {} showMessage(on ? 'Detekta will start a track by itself when you start detecting.' : 'Tracks will only start when you tap Start tracking.', 'info'); rerenderCompassIfActive(); }
+let showTrackCoverage = (() => { try { return localStorage.getItem('detekta_track_coverage') === '1'; } catch (e) { return false; } })();
+function setShowTrackCoverage(on) { showTrackCoverage = !!on; try { localStorage.setItem('detekta_track_coverage', on ? '1' : '0'); } catch (e) {} rerenderCompassIfActive(); }
+const TRACK_COVERAGE_M = 4;            // phone GPS is good to a few metres, so the band is about that wide
+
+/** Minute-by-minute middle points of where you've been: steadier than single GPS fixes. */
+function autoTrackMinuteSteps(now) {
+    const cs = [];
+    for (let k = 0; k < 5; k++) {
+        const inMin = autoTrackBuf.filter(f => now - f.t >= k * 60000 && now - f.t < (k + 1) * 60000);
+        if (inMin.length < 2) return null;
+        cs.push({ lat: inMin.reduce((a, f) => a + f.lat, 0) / inMin.length, lon: inMin.reduce((a, f) => a + f.lon, 0) / inMin.length });
+    }
+    const steps = []; for (let i = 1; i < cs.length; i++) steps.push(distanceMeters(cs[i - 1].lat, cs[i - 1].lon, cs[i].lat, cs[i].lon));
+    return steps;
+}
+/** Does the last five minutes look like detecting? Moving a little most minutes, never at a brisk walk. */
+function autoTrackLooksLikeDetecting(steps) {
+    if (!steps) return false;
+    const moving = steps.filter(s => s >= 4).length, total = steps.reduce((a, s) => a + s, 0);
+    return moving >= 3 && Math.max(...steps) <= 60 && total >= 25;
+}
+function autoTrackNearDig(survey, lat, lon) {
+    let known = 0, near = false;
+    const look = (la, lo) => { if (!isFinite(la) || !isFinite(lo)) return; known++; if (distanceMeters(la, lo, lat, lon) < 1500) near = true; };
+    (survey.targets || []).forEach(t => { if (!t || t.deleted || !t.coordinates) return; const m = String(t.coordinates).split(','); look(parseFloat(m[0]), parseFloat(m[1])); });
+    (survey.tracks || []).forEach(tr => { const p = (tr.points || [])[0]; if (p) look(p.lat, p.lon); });
+    return known === 0 || near;        // a brand-new dig has nothing to compare with
+}
+function autoTrackFeed(lat, lon, acc) {
+    const now = Date.now();
+    if (!isFinite(lat) || !isFinite(lon)) return;
+    if (acc == null || acc <= 25) autoTrackBuf.push({ t: now, lat, lon });
+    while (autoTrackBuf.length && now - autoTrackBuf[0].t > 6 * 60000) autoTrackBuf.shift();
+    if (now - autoTrackLastCheck < 10000) return;
+    autoTrackLastCheck = now;
+    const steps = autoTrackMinuteSteps(now);
+    if (steps && steps.slice(0, 2).some(s => s >= 4)) autoTrackLastMoveT = now;
+    const active = getActiveTrack();
+    // an automatic track ends when you've not moved for 20 minutes (lunch, a chat at the gate)
+    if (active && active.track.auto && autoTrackLastMoveT && now - autoTrackLastMoveT > AUTO_TRACK_IDLE_MS && now - (active.track.createdAt || 0) > AUTO_TRACK_IDLE_MS) {
+        handleStopTrackClick({ idle: true });
+        return;
+    }
+    if (active || !autoTrackOn() || now < autoTrackSuppressUntil) return;
+    const openSurvey = surveys.find(s => s.status === 'Open');
+    if (!openSurvey || !autoTrackLooksLikeDetecting(steps) || !autoTrackNearDig(openSurvey, lat, lon)) return;
+    autoTrackStart(openSurvey);
+}
+function autoTrackStart(openSurvey) {
+    const d = new Date();
+    const name = 'Session · ' + d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+    handleStartTrackClick({ name, auto: true });
+    const active = getActiveTrack(); if (!active) return;
+    active.track.auto = true;
+    // the last few minutes count too: you were already detecting
+    const pts = []; let last = null;
+    autoTrackBuf.filter(f => Date.now() - f.t < 5 * 60000).forEach(f => {
+        if (!last || distanceMeters(last.lat, last.lon, f.lat, f.lon) >= 2) { pts.push({ time: f.t, lat: f.lat, lon: f.lon, accuracy: null }); last = f; }
+    });
+    if (pts.length) { active.track.points = pts.concat(active.track.points || []); active.track.createdAt = pts[0].time; }
+    autoTrackLastMoveT = Date.now();
+    saveSurveysToLocalStorage();
+    showMessage('Looks like you\'ve started detecting, so tracking has started by itself. Tap Stop if you didn\'t want it.', 'info');
+    rerenderCompassIfActive();
+}
+
+// --- what a track tells you: time on site, distance and finds ---
+function trackSessionStats(track, survey) {
+    const pts = (track.points || []).filter(p => p && isFinite(p.lat) && isFinite(p.lon));
+    const t0 = Number(track.createdAt) || (pts[0] && Number(pts[0].time)) || 0;
+    const t1 = track.isRecording ? Date.now() : ((pts.length && Number(pts[pts.length - 1].time)) || t0);
+    let m = 0; for (let i = 1; i < pts.length; i++) m += distanceMeters(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
+    const finds = t0 ? (survey && survey.targets || []).filter(f => f && !f.deleted && Number(f.time) >= t0 - 60000 && Number(f.time) <= t1 + 120000).length : 0;
+    return { t0, t1, mins: Math.max(0, Math.round((t1 - t0) / 60000)), metres: m, finds };
+}
+function fmtTrackMins(mins) { return mins >= 60 ? Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min' : mins + ' min'; }
+/** Every day you were on this dig: time there and finds. Built from its tracks. */
+function digVisitDiaryHtml(survey) {
+    const days = new Map();
+    (survey.tracks || []).forEach(tr => {
+        const s = trackSessionStats(tr, survey); if (!s.t0) return;
+        const key = new Date(s.t0).toDateString();
+        const d = days.get(key) || { t: s.t0, mins: 0, finds: 0, sessions: 0, from: s.t0, to: s.t1 };
+        d.mins += s.mins; d.finds += s.finds; d.sessions++; d.from = Math.min(d.from, s.t0); d.to = Math.max(d.to, s.t1);
+        days.set(key, d);
+    });
+    if (!days.size) return '';
+    const hm = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const list = [...days.values()].sort((a, b) => b.t - a.t);
+    const totalMins = list.reduce((a, d) => a + d.mins, 0);
+    return `<details class="mt-3 border border-gray-200 rounded-lg" style="background:#f9fafb;">
+        <summary class="px-3 py-2 text-sm font-semibold text-gray-700 cursor-pointer"><i class="fas fa-calendar-alt mr-1"></i> Visit diary · ${list.length} visit${list.length === 1 ? '' : 's'} · ${fmtTrackMins(totalMins)} detecting</summary>
+        <div class="px-3 pb-2">${list.map(d => `<div class="flex justify-between gap-2 py-1 text-xs text-gray-700" style="border-top:1px solid #e5e7eb;">
+            <span class="font-semibold">${new Date(d.t).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span>
+            <span>${hm(d.from)}–${hm(d.to)} · ${fmtTrackMins(d.mins)} · ${d.finds} find${d.finds === 1 ? '' : 's'}</span></div>`).join('')}</div>
+    </details>`;
+}
+
 function handleStartTrackClick(opts) {
     if (gridAdjusting) { gridAdjusting = false; gridAdjustSaved = null; tileDrag = null; mapRotationHeld = null; }
     if (!mapLocked) { mapLocked = true; try { localStorage.setItem('detekta_map_locked', '1'); } catch (e) {} }
@@ -19546,6 +19670,7 @@ function handleStartTrackClick(opts) {
 
     const nextIndex = openSurvey.tracks ? openSurvey.tracks.length + 1 : 1;
     const defName   = nextIndex === 1 ? 'Perimeter' : `Track ${nextIndex}`;
+    if (startOpts.auto) { const n2 = document.getElementById('inline-track-name'); if (n2) n2.value = ''; }
     const name  = startOpts.name ? String(startOpts.name)
                 : ((nameEl  && nameEl.value.trim())  ? nameEl.value.trim()  : defName);
     const desc  = (descEl  && descEl.value.trim())  ? descEl.value.trim()  : '';
@@ -19567,6 +19692,7 @@ function handleStartTrackClick(opts) {
         color,
         points: []
     };
+    if (startOpts.auto) newTrack.auto = true;   // V2.62
 
     openSurvey.tracks.push(newTrack);
 
@@ -19587,6 +19713,8 @@ function handleStartTrackClick(opts) {
  */
 function handleStopTrackClick(opts) {
     const autoReason = (opts && typeof opts === 'object' && opts.auto) ? opts.auto : '';
+    const idleStop = !!(opts && typeof opts === 'object' && opts.idle);   // V2.62
+    if (!autoReason && !idleStop) autoTrackSuppressUntil = Date.now() + 45 * 60000;   // you stopped it: don't start again straight away
     const leavingTrackId = (opts && typeof opts === 'object' && opts.leavingTrackId) ? opts.leavingTrackId : '';
     const active = getActiveTrack();
     if (!active) {
@@ -19633,7 +19761,7 @@ function handleStopTrackClick(opts) {
             cancelLabel: ''
         }), 300);
     } else {
-        setTimeout(() => offerBackup(autoReason ? 'Tracking stopped — you seem to be driving' : 'Finished for today?'), 300);
+        setTimeout(() => offerBackup(autoReason ? 'Tracking stopped — you seem to be driving' : (idleStop ? 'Tracking stopped — you haven\'t moved for 20 minutes' : 'Finished for today?')), 300);
     }
 
     // Keep GPS running if user position is shown OR navigation target exists
@@ -19646,7 +19774,9 @@ function handleStopTrackClick(opts) {
         }
     }
 
-    if (autoReason) {
+    if (idleStop) {
+        showMessage(`Tracking stopped — you haven't moved for 20 minutes. It starts again by itself when you carry on detecting.`, 'info');
+    } else if (autoReason) {
         showMessage(leavingTrackId
             ? 'Tracking stopped — you seem to be driving.'
             : `Tracking stopped — you seem to be driving. The drive was left off ${name}.`, 'warning');
@@ -19784,7 +19914,8 @@ function renderTracksPanel(openSurvey) {
                                     ${track.name || 'Track'}
                                 </span>
                                 <span class="text-xs text-gray-500 truncate">
-                                    ${pointsCount} points${created ? ` · ${created}` : ''}
+                                    ${(() => { const s = trackSessionStats(track, openSurvey); const day = s.t0 && new Date(s.t0).toDateString() !== new Date().toDateString() ? new Date(s.t0).toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' · ' : '';
+                                        return s.t0 && pointsCount > 1 ? `${day}${created} · ${fmtTrackMins(s.mins)} · ${(s.metres / 1000).toFixed(1)} km · ${s.finds} find${s.finds === 1 ? '' : 's'}` : `${pointsCount} points${created ? ` · ${created}` : ''}`; })()}${track.auto ? ' · <i class="fas fa-magic"></i> auto' : ''}
                                 </span>
                                 ${desc ? `
                                     <span class="text-[11px] text-gray-400 truncate">
@@ -19843,12 +19974,19 @@ function renderTracksPanel(openSurvey) {
     <i class="fas ${tracksPanelExpanded ? 'fa-chevron-up' : 'fa-chevron-down'} text-gray-400 ml-2"></i>
   </div>
   ${tracksPanelExpanded ? `
+  <div class="mt-2 space-y-2 text-sm text-gray-700">
+    <label class="flex items-start gap-2"><input type="checkbox" class="h-4 w-4" style="margin-top:3px;" ${autoTrackOn() ? 'checked' : ''} onchange="setAutoTrackOn(this.checked)">
+      <span>Start tracking by itself when I start detecting <span class="text-xs text-gray-500">(and stop after 20 minutes without moving, or when I drive off)</span></span></label>
+    <label class="flex items-start gap-2"><input type="checkbox" class="h-4 w-4" style="margin-top:3px;" ${showTrackCoverage ? 'checked' : ''} onchange="setShowTrackCoverage(this.checked)">
+      <span>Show tracks as coverage <span class="text-xs text-gray-500">(shaded bands about ${TRACK_COVERAGE_M} m wide: the gaps are ground you haven't searched)</span></span></label>
+  </div>
   <p class="text-xs text-gray-500 mt-2">
     Select which tracks to overlay on the map.
   </p>
   <div class="mt-2 space-y-1">
     ${tracksListHtml}
-  </div>` : ''}
+  </div>
+  ${digVisitDiaryHtml(openSurvey)}` : ''}
         </div>
     `;
 }
@@ -20017,7 +20155,7 @@ if (!openSurvey) {
                     ? `<button type="button" id="track-toggle-btn" onclick="handleStopTrackClick()"
                             title="Stop tracking · ${escapeHtml(rec ? (rec.name || 'Track') : 'recording')}${screenWakeLock ? ' (screen stays on while tracking)' : ''}"
                             class="track-stop-flash flex-1 min-w-0 h-12 rounded-xl bg-red-600 text-white font-bold shadow flex flex-col items-center justify-center leading-tight">
-                            <span class="text-base whitespace-nowrap"><i class="fas fa-stop mr-1"></i>Stop</span></button>`
+                            <span class="text-base whitespace-nowrap"><i class="fas fa-stop mr-1"></i>Stop</span>${rec && rec.auto ? '<span class="text-[10px] font-semibold opacity-90 whitespace-nowrap">auto tracking</span>' : ''}</button>`
                     : `<button type="button" id="track-toggle-btn" onclick="handleStartTrackClick()" title="Start tracking"
                             class="flex-1 min-w-0 h-12 rounded-xl bg-green-600 hover:bg-green-700 text-white font-bold shadow flex flex-col items-center justify-center leading-tight">
                             <span class="text-sm whitespace-nowrap"><i class="fas fa-play mr-1"></i>Start</span><span class="text-[10px] font-semibold opacity-90 whitespace-nowrap">tracking</span></button>`;
