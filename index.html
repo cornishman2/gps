@@ -345,7 +345,7 @@ return maplibregl$1;
     <header class="bg-white shadow-md fixed top-0 left-0 right-0 z-40" style="display:none" aria-hidden="true"><!-- V1.94: hidden - Sunlight sits beside each page title -->
         <div class="container mx-auto max-w-lg">
             <div class="flex items-center justify-between p-4">
-              <h1 class="text-xl font-extrabold text-primary leading-tight">Detekta V2.63
+              <h1 class="text-xl font-extrabold text-primary leading-tight">Detekta V2.64
                   <span class="block text-xs font-semibold text-gray-500">A Metal Detecting App</span></h1>
 
                 <button id="hc-toggle-btn-old" type="button" onclick="toggleHighContrast()"
@@ -2037,7 +2037,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '2.63.0';         // change whenever you publish
+const APP_VERSION = '2.64.0';         // change whenever you publish
 const APP_BUILD = '2026-11-04';      // optional, you can keep as a date string
 
         
@@ -3699,7 +3699,7 @@ function renderMorePage() {
     return `
     <div class="p-4 space-y-3">
         <h2 class="text-3xl font-bold text-primary mb-2">More</h2>
-        <p class="text-xs text-gray-500 -mt-1 mb-3">Detekta V2.63 · A Metal Detecting App</p>
+        <p class="text-xs text-gray-500 -mt-1 mb-3">Detekta V2.64 · A Metal Detecting App</p>
         ${item('Settings', 'fa-cog', 'Settings', 'Profile, detector, quick buttons, photos, about', 'bg-slate-600')}
         ${item('Export', 'fa-file-export', 'Export &amp; Import', 'Backups, galleries, GPX, PDF report', 'bg-emerald-600')}
         ${item('Help', 'fa-question-circle', 'Help', 'How to use Detekta', 'bg-sky-600')}
@@ -10908,7 +10908,7 @@ const permissionNotes = (document.getElementById('edit-survey-permission-notes')
     // Only keep base64 if we have no refs at all (very unlikely now)
     const primaryDataUrlFallback = (primaryRef ? '' : (photos.find(p => typeof p === 'string' && p.startsWith('data:image/')) || ''));
 
-    survey.name = name;
+    digApplyRename(survey, name);      // V2.64: finds follow the new name; the old one is remembered
     survey.description = description;
     if (form['surveyPlace']) survey.place = (form['surveyPlace'].value || '').trim();
 
@@ -12095,7 +12095,8 @@ function cancelInlineTrackDelete() {
 
 /** Open the inline delete confirmation for a dig. */
 function openInlineSurveyDelete(surveyId) {
-    expandedSurveyDeleteId = surveyId;
+    // V2.64: the delete question (with the choice about finds) lives in the ⋯ panel
+    digMenuOpenId = surveyId; digMenuMode = 'delete'; expandedSurveyIds.add(surveyId); expandedSurveyDeleteId = null;
     render();
 }
 
@@ -12108,10 +12109,7 @@ function cancelInlineSurveyDelete() {
 /** Confirm and execute the inline survey delete. */
 async function confirmInlineSurveyDelete(surveyId) {
     expandedSurveyDeleteId = null;
-    const survey = surveys.find(s => s.id === surveyId);
-    const name = survey ? (survey.name || 'Dig') : 'Dig';
-    const ok = await deleteSurveyAndAllAssociatedData(surveyId);
-    if (!ok) showMessage(`Could not delete dig '${name}'.`, 'error');
+    digMoveToBin(surveyId, false);     // V2.64: Recently deleted first; finds kept
     render();
 }
 
@@ -12321,6 +12319,7 @@ async function handleSurveyAction(button) {
                 // Open the selected dig
                 survey.status = 'Open';
                 survey.dateLastChanged = now;
+                survey.lastOpenedAt = now;   // V2.64: for "Last used" sorting
 
                 saveSurveysToLocalStorage();
                 showMessage(`Dig '${name}' is now OPEN.`, 'success');
@@ -12371,14 +12370,9 @@ async function handleSurveyAction(button) {
                 render();
                 break;
 
-            case 'delete': {
-                // NEW: cascading delete (survey + targets + finds + IndexedDB photos)
-                const ok = await deleteSurveyAndAllAssociatedData(id);
-                if (ok) {
-                    showMessage(`Dig '${name}' deleted (including targets, finds, and photos).`, 'success');
-                } else {
-                    showMessage(`Could not delete dig '${name}'.`, 'error');
-                }
+             case 'delete': {
+                // V2.64: to Recently deleted (30 days); finds kept in the Finds list
+                digMoveToBin(id, false);
                 render();
                 break;
             }
@@ -12405,7 +12399,7 @@ case 'edit': {
         showConfirmationModal(
             `Delete: ${name}`,
             `Are you sure you want to delete this dig?<br>
-             <span class="text-sm text-gray-600">This will also delete its finds, stakes, tracks and photos. This cannot be undone.</span>`,
+             <span class="text-sm text-gray-600">It goes to Recently deleted for 30 days with its stakes, tracks and photos. Its finds stay in your Finds list.</span>`,
             executeAction
         );
     } else if (action === 'archive') {
@@ -14158,6 +14152,304 @@ function renderPinCardHtml(openSurvey) {
         </div>`);
 }
 
+
+// =====================================================================
+// V2.64: FILE MANAGEMENT for digs - folders, archive, rename (finds follow), duplicate
+// (finds are never copied), save as ZIP, Recently deleted (30 days), search, sort, storage used.
+// =====================================================================
+let digLibQuery = '', digMenuOpenId = null, digMenuMode = '', digLibNewFolderOpen = false;
+let digLibSort = (() => { try { return localStorage.getItem('detekta_dig_sort') || 'used'; } catch (e) { return 'used'; } })();
+const DIG_BIN_KEY = 'detekta_dig_bin_v1', DIG_BIN_DAYS = 30;
+function digLibSetSort(v) { digLibSort = v; try { localStorage.setItem('detekta_dig_sort', v); } catch (e) {} render(); }
+function digFolderNames() {
+    let extra = []; try { extra = JSON.parse(localStorage.getItem('detekta_dig_folders') || '[]') || []; } catch (e) {}
+    const s = new Set(extra.filter(Boolean)); surveys.forEach(d => { if (d && d.folder) s.add(d.folder); });
+    return [...s].sort((a, b) => a.localeCompare(b));
+}
+function digFolderSaveList(list) { try { localStorage.setItem('detekta_dig_folders', JSON.stringify([...new Set(list.filter(Boolean))])); } catch (e) {} }
+function digFolderIsOpen(name) { try { return (JSON.parse(localStorage.getItem('detekta_open_folders') || '[]') || []).includes(name); } catch (e) { return false; } }
+function digFolderToggle(name) {
+    let l = []; try { l = JSON.parse(localStorage.getItem('detekta_open_folders') || '[]') || []; } catch (e) {}
+    l = l.includes(name) ? l.filter(x => x !== name) : l.concat([name]);
+    try { localStorage.setItem('detekta_open_folders', JSON.stringify(l)); } catch (e) {} render();
+}
+function digFolderKey(name) { return String(name).replace(/[^a-z0-9]/gi, '_'); }
+function digFolderCreate() {
+    const el = document.getElementById('dig-lib-new-folder'); const name = el ? el.value.trim() : '';
+    if (!name) { showMessage('Type a name for the folder.', 'error'); return; }
+    digFolderSaveList(digFolderNames().concat([name])); digLibNewFolderOpen = false;
+    showMessage(`Folder '${name}' made. Use ⋯ on a dig to move it in.`, 'success'); render();
+}
+function digFolderRename(oldName) {
+    const el = document.getElementById('dig-folder-rename-' + digFolderKey(oldName)); const name = el ? el.value.trim() : '';
+    if (!name || name === oldName) { digMenuOpenId = null; render(); return; }
+    surveys.forEach(d => { if (d.folder === oldName) d.folder = name; });
+    digFolderSaveList(digFolderNames().filter(f => f !== oldName).concat([name]));
+    saveSurveysToLocalStorage(); digMenuOpenId = null; showMessage(`Folder renamed to '${name}'.`, 'success'); render();
+}
+function digFolderRemove(name) {
+    let n = 0; surveys.forEach(d => { if (d.folder === name) { d.folder = ''; n++; } });
+    digFolderSaveList(digFolderNames().filter(f => f !== name));
+    saveSurveysToLocalStorage(); digMenuOpenId = null;
+    showMessage(`Folder '${name}' removed${n ? (n === 1 ? '. Its dig is kept, just not in a folder' : `. Its ${n} digs are kept, just not in a folder`) : ''}.`, 'info'); render();
+}
+function digMenuToggle(id) {
+    if (digMenuOpenId === id) digMenuOpenId = null; else { digMenuOpenId = id; digMenuMode = ''; expandedSurveyIds.add(id); }
+    render();
+}
+function digFindsOf(id) { return (Array.isArray(finds) ? finds : []).filter(f => f && !f.deleted && f.surveyId === id); }
+/** A new name for a dig: its finds show the new name too, and the old name is remembered for searching. */
+function digApplyRename(d, name) {
+    const old = d.name || '';
+    if (!name || name === old) { d.name = name || old; return 0; }
+    d.aka = [old].concat(Array.isArray(d.aka) ? d.aka : []).filter((x, i, a) => x && x !== name && a.indexOf(x) === i).slice(0, 6);
+    d.name = name; d.dateLastChanged = Date.now();
+    let n = 0; (Array.isArray(finds) ? finds : []).forEach(f => { if (f && f.surveyId === d.id) { f.surveyName = name; n++; } });
+    if (n) { try { saveFindsToLocalStorage(); } catch (e) {} }
+    return n;
+}
+function digRename(id) {
+    const d = surveys.find(x => x.id === id); const el = document.getElementById('dig-rename-' + id);
+    const name = el ? el.value.trim() : ''; if (!d || !name) return;
+    const n = digApplyRename(d, name);
+    digMenuOpenId = null; saveSurveysToLocalStorage();
+    showMessage(`Renamed to '${name}'${n ? ` — ${n} find${n === 1 ? '' : 's'} updated` : ''}.`, 'success'); render();
+}
+function digDuplicate(id, empty) {
+    const src = surveys.find(x => x.id === id); if (!src) return;
+    const copy = JSON.parse(JSON.stringify(src));
+    copy.id = generateId(); copy.status = 'Active'; copy.isDemo = false; delete copy.aka;
+    copy.name = (src.name || 'Dig') + (empty ? ' (new season)' : ' (copy)');
+    copy.dateCreated = Date.now(); copy.creationDate = Date.now(); copy.dateLastChanged = Date.now(); delete copy.lastOpenedAt; delete copy.lastExportedAt;
+    if (empty) { copy.targets = []; copy.tracks = []; }
+    else {
+        (copy.targets || []).forEach(t => { if (t) t.id = generateId(); });
+        (copy.tracks || []).forEach(r => { if (r) { r.id = generateId(); r.isRecording = false; } });
+    }
+    // finds are real objects: never copied - they stay with the original dig
+    surveys.push(copy); saveSurveysToLocalStorage(); digMenuOpenId = null;
+    showMessage(empty ? `Made '${copy.name}': same permission details, grid and notes, no signals, tracks or finds.`
+                      : `Made '${copy.name}' with its signals, stakes, tracks and grid. Finds stay with the original dig.`, 'success'); render();
+}
+function digMoveToFolder(id) {
+    const d = surveys.find(x => x.id === id); if (!d) return;
+    const sel = document.getElementById('dig-folder-sel-' + id), nw = document.getElementById('dig-folder-new-' + id);
+    const name = (nw && nw.value.trim()) || (sel ? sel.value : '');
+    d.folder = name; d.dateLastChanged = Date.now();
+    if (name) digFolderSaveList(digFolderNames().concat([name]));
+    saveSurveysToLocalStorage(); digMenuOpenId = null;
+    showMessage(name ? `Moved to '${name}'.` : 'Taken out of its folder.', 'success'); render();
+}
+function digSetArchived(id, on) {
+    const d = surveys.find(x => x.id === id); if (!d) return;
+    if (d.status === 'Open') { showMessage('Close the dig first.', 'error'); return; }
+    d.status = on ? 'Archived' : 'Active'; d.dateLastChanged = Date.now();
+    saveSurveysToLocalStorage(); digMenuOpenId = null;
+    showMessage(on ? `'${d.name}' archived. Find it under Archived at the bottom of Digs. Its finds stay in your Finds list.` : `'${d.name}' is back with your digs.`, 'success'); render();
+}
+async function digSaveAsZip(id) {
+    const d = surveys.find(x => x.id === id); if (!d) return;
+    const open = surveys.find(x => x.status === 'Open');
+    if (open && open.id !== id && isAnyTrackRecording()) { showMessage('Stop tracking first.', 'error'); return; }
+    const was = d.status;
+    if (open && open.id !== id) open.status = 'Active';
+    d.status = 'Open';
+    try { await actuallyExportOpenSurvey({}); }
+    finally {
+        d.status = was;
+        if (open && open.id !== id) open.status = 'Open';
+        saveSurveysToLocalStorage(); digMenuOpenId = null; render();
+    }
+}
+// --- Recently deleted ---
+function digBin() { try { const b = JSON.parse(localStorage.getItem(DIG_BIN_KEY) || '[]'); return Array.isArray(b) ? b : []; } catch (e) { return []; } }
+function digBinSave(b) { localStorage.setItem(DIG_BIN_KEY, JSON.stringify(b)); }
+function digMoveToBin(id, withFinds) {
+    const d = surveys.find(x => x.id === id); if (!d) return false;
+    if (d.status === 'Open') { showMessage('Close the dig first.', 'error'); return false; }
+    const fs = withFinds ? (Array.isArray(finds) ? finds : []).filter(f => f && f.surveyId === id) : [];
+    const bin = digBin(); bin.unshift({ dig: d, finds: fs, binnedAt: Date.now() });
+    try { digBinSave(bin); } catch (e) { showMessage('Not enough room to keep it in Recently deleted. Nothing was deleted.', 'error'); return false; }
+    surveys = surveys.filter(x => x.id !== id);
+    if (withFinds) { finds = finds.filter(f => !(f && f.surveyId === id)); try { saveFindsToLocalStorage(); } catch (e) {} }
+    saveSurveysToLocalStorage(); digMenuOpenId = null; expandedSurveyDeleteId = null;
+    showMessage(`'${d.name || 'Dig'}' moved to Recently deleted${withFinds && fs.length ? ` with its ${fs.length} find${fs.length === 1 ? '' : 's'}` : ''}. You can restore it for ${DIG_BIN_DAYS} days.`, 'info');
+    return true;
+}
+function digRestoreFromBin(id) {
+    const bin = digBin(); const it = bin.find(x => x.dig && x.dig.id === id); if (!it) return;
+    it.dig.status = 'Active'; surveys.push(it.dig);
+    if (Array.isArray(it.finds) && it.finds.length) { finds = (Array.isArray(finds) ? finds : []).concat(it.finds); try { saveFindsToLocalStorage(); } catch (e) {} }
+    digBinSave(bin.filter(x => x !== it)); saveSurveysToLocalStorage();
+    showMessage(`'${it.dig.name || 'Dig'}' restored${it.finds && it.finds.length ? ` with its ${it.finds.length} find${it.finds.length === 1 ? '' : 's'}` : ''}.`, 'success'); render();
+}
+/** Gone for good: the dig, any finds deleted with it, and photos nothing else uses. Finds you kept are left alone. */
+async function digDeleteForever(id, quiet) {
+    const bin = digBin(); const it = bin.find(x => x.dig && x.dig.id === id); if (!it) return;
+    digBinSave(bin.filter(x => x !== it));
+    try {
+        const ids = new Set(collectIndexedDbPhotoIdsFromSurvey(it.dig));
+        (it.finds || []).forEach(f => collectIndexedDbPhotoIdsFromFind(f).forEach(x => ids.add(x)));
+        const inUse = new Set();
+        surveys.forEach(s => collectIndexedDbPhotoIdsFromSurvey(s).forEach(x => inUse.add(x)));
+        (Array.isArray(finds) ? finds : []).forEach(f => collectIndexedDbPhotoIdsFromFind(f).forEach(x => inUse.add(x)));
+        digBin().forEach(b => { collectIndexedDbPhotoIdsFromSurvey(b.dig).forEach(x => inUse.add(x)); (b.finds || []).forEach(f => collectIndexedDbPhotoIdsFromFind(f).forEach(x => inUse.add(x))); });
+        for (const pid of ids) if (!inUse.has(pid)) { try { await deletePhotoBlob(pid); } catch (e) {} }
+    } catch (e) {}
+    if (!quiet) { showMessage(`'${it.dig.name || 'Dig'}' deleted for good.`, 'info'); render(); }
+}
+async function digBinPurgeOld() {
+    const cut = Date.now() - DIG_BIN_DAYS * 86400000;
+    for (const it of digBin().filter(x => x.binnedAt < cut)) { try { await digDeleteForever(it.dig.id, true); } catch (e) {} }
+}
+setTimeout(() => { digBinPurgeOld(); }, 5000);
+// --- storage used ---
+const digSizeCache = {}; let digSizeBusy = false;
+async function digSizeCompute(list) {
+    if (digSizeBusy) return; digSizeBusy = true; let changed = false;
+    try {
+        for (const d of list) {
+            const c = digSizeCache[d.id]; if (c && c.at === (d.dateLastChanged || 0)) continue;
+            const fs = digFindsOf(d.id);
+            let bytes = JSON.stringify(d).length + JSON.stringify(fs).length;
+            const ids = new Set(collectIndexedDbPhotoIdsFromSurvey(d)); fs.forEach(f => collectIndexedDbPhotoIdsFromFind(f).forEach(x => ids.add(x)));
+            for (const pid of ids) { try { const b = await loadPhotoBlob(pid); if (b && b.size) bytes += b.size; } catch (e) {} }
+            digSizeCache[d.id] = { at: d.dateLastChanged || 0, bytes }; changed = true;
+        }
+    } finally { digSizeBusy = false; }
+    if (changed && currentPage === 'Home') render();
+}
+function digSizeText(d) { const c = digSizeCache[d.id]; if (!c) return ''; const b = c.bytes; return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
+function digLibSearchInput(el) {
+    digLibQuery = el.value; const pos = el.selectionStart; render();
+    const again = document.getElementById('dig-lib-search'); if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (e) {} }
+}
+function digLibSorted(list) {
+    const used = d => d.lastOpenedAt || d.dateLastChanged || d.dateCreated || d.creationDate || 0;
+    const l = list.slice();
+    if (digLibSort === 'name') l.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    else if (digLibSort === 'new') l.sort((a, b) => (b.dateCreated || b.creationDate || 0) - (a.dateCreated || a.creationDate || 0));
+    else l.sort((a, b) => used(b) - used(a));
+    return l;
+}
+function digMatches(d, q) {
+    const n = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const k = n(q); return [d.name, d.description, d.folder, d.place, d.permissionFrom].concat(d.aka || []).some(x => n(x).includes(k));
+}
+function digMenuHtml(d) {
+    if (digMenuOpenId !== d.id) return '';
+    const isOpen = d.status === 'Open';
+    const btn = (on, icon, label, col) => `<button type="button" onclick="${on}" style="display:flex;align-items:center;gap:8px;justify-content:center;padding:10px 8px;border-radius:10px;border:1px solid ${col};color:${col};background:#fff;font-weight:700;font-size:14px;"><i class="fas ${icon}"></i>${label}</button>`;
+    const nF = digFindsOf(d.id).length;
+    let body = '';
+    if (digMenuMode === 'rename') {
+        body = `<div style="font-size:13px;font-weight:700;color:#374151;margin-bottom:6px;">New name</div>
+            <input id="dig-rename-${d.id}" type="text" value="${escapeHtml(d.name || '')}" class="w-full border border-gray-300 rounded-md p-2 text-sm">
+            <p style="font-size:12px;color:#6b7280;margin-top:4px;">${nF ? `Its ${nF} find${nF === 1 ? '' : 's'} will show the new name. ` : ''}The old name is remembered, so searching for it still finds this dig. Reports already saved keep the old name.</p>
+            <div style="display:flex;gap:8px;margin-top:8px;">${btn(`digMenuMode='';render()`, 'fa-arrow-left', 'Back', '#6b7280')}${btn(`digRename('${d.id}')`, 'fa-check', 'Save', '#15803d')}</div>`;
+    } else if (digMenuMode === 'duplicate') {
+        body = `<div style="display:grid;gap:8px;">
+            ${btn(`digDuplicate('${d.id}', true)`, 'fa-seedling', 'New season', '#1d4ed8')}
+            <p style="font-size:12px;color:#6b7280;margin:-4px 0 4px;">Same permission details, place, grid and notes. No signals, tracks or finds: a fresh start on the same field.</p>
+            ${btn(`digDuplicate('${d.id}', false)`, 'fa-copy', 'Copy everything', '#1d4ed8')}
+            <p style="font-size:12px;color:#6b7280;margin:-4px 0 4px;">Signals, stakes, tracks and grid too. Finds are never copied: each one is a real object, so it stays with this dig.</p>
+            ${btn(`digMenuMode='';render()`, 'fa-arrow-left', 'Back', '#6b7280')}</div>`;
+    } else if (digMenuMode === 'folder') {
+        const fs = digFolderNames();
+        body = `<div style="font-size:13px;font-weight:700;color:#374151;margin-bottom:6px;">Move to folder</div>
+            <select id="dig-folder-sel-${d.id}" class="w-full border border-gray-300 rounded-md p-2 text-sm bg-white">
+                <option value="" ${!d.folder ? 'selected' : ''}>Not in a folder</option>
+                ${fs.map(f => `<option value="${escapeHtml(f)}" ${d.folder === f ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('')}</select>
+            <input id="dig-folder-new-${d.id}" type="text" placeholder="…or type a new folder name" class="w-full border border-gray-300 rounded-md p-2 text-sm" style="margin-top:6px;">
+            <div style="display:flex;gap:8px;margin-top:8px;">${btn(`digMenuMode='';render()`, 'fa-arrow-left', 'Back', '#6b7280')}${btn(`digMoveToFolder('${d.id}')`, 'fa-folder', 'Move', '#b45309')}</div>`;
+    } else if (digMenuMode === 'delete') {
+        body = `<p style="font-size:14px;color:#374151;">Delete <strong>${escapeHtml(d.name || 'this dig')}</strong> with its signals, stakes, tracks and photos? It goes to <strong>Recently deleted</strong> at the bottom of Digs for ${DIG_BIN_DAYS} days, so you can still restore it.</p>
+            ${nF ? `<label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-size:14px;color:#374151;"><input id="dig-del-finds-${d.id}" type="checkbox" style="width:18px;height:18px;margin-top:2px;">
+                <span>Also delete its <strong>${nF} find${nF === 1 ? '' : 's'}</strong>. Leave this unticked to keep them in your Finds list.</span></label>` : ''}
+            <div style="display:flex;gap:8px;margin-top:8px;">${btn(`digMenuMode='';render()`, 'fa-arrow-left', 'Cancel', '#6b7280')}${btn(`(function(){const c=document.getElementById('dig-del-finds-${d.id}');digMoveToBin('${d.id}', !!(c&&c.checked));render();})()`, 'fa-trash', 'Delete', '#dc2626')}</div>`;
+    } else {
+        body = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            ${btn(`digMenuMode='rename';render()`, 'fa-pen', 'Rename', '#374151')}
+            ${btn(`digMenuMode='duplicate';render()`, 'fa-copy', 'Duplicate', '#1d4ed8')}
+            ${btn(`digMenuMode='folder';render()`, 'fa-folder', d.folder ? 'Change folder' : 'Move to folder', '#b45309')}
+            ${isOpen ? '' : (d.status === 'Archived' ? btn(`digSetArchived('${d.id}', false)`, 'fa-box-open', 'Restore', '#0f766e') : btn(`digSetArchived('${d.id}', true)`, 'fa-archive', 'Archive', '#0f766e'))}
+            ${btn(`digSaveAsZip('${d.id}')`, 'fa-file-archive', 'Save as ZIP', '#0369a1')}
+            ${isOpen ? '' : btn(`digMenuMode='delete';render()`, 'fa-trash', 'Delete', '#dc2626')}
+            </div>
+            ${isOpen ? '<p style="font-size:12px;color:#6b7280;margin-top:6px;">Close the dig to archive or delete it.</p>' : ''}
+            <p style="font-size:12px;color:#6b7280;margin-top:6px;"><strong>To free up space:</strong> Save as ZIP (keep the file on a computer or cloud drive), then Delete. The ZIP can be imported again any time.</p>`;
+    }
+    return `<div onclick="event.stopPropagation()" style="margin-top:12px;padding:12px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;">${body}</div>`;
+}
+function renderDigLibraryHtml(otherDigs, archivedDigs, openSurvey) {
+    const card = d => renderSurveyCard(d, false);
+    const q = digLibQuery.trim();
+    setTimeout(() => digSizeCompute(surveys.slice()), 50);
+    const toolbar = `
+    <div class="flex gap-2 mb-3">
+        <div class="flex-1 relative"><i class="fas fa-search" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#9ca3af;"></i>
+            <input id="dig-lib-search" type="search" value="${escapeHtml(digLibQuery)}" oninput="digLibSearchInput(this)" placeholder="Search digs"
+                   class="w-full border border-gray-300 rounded-lg p-2 text-sm" style="padding-left:32px;height:42px;"></div>
+        <select onchange="digLibSetSort(this.value)" class="border border-gray-300 rounded-lg p-2 text-sm bg-white" style="height:42px;" title="Sort">
+            <option value="used" ${digLibSort === 'used' ? 'selected' : ''}>Last used</option>
+            <option value="name" ${digLibSort === 'name' ? 'selected' : ''}>Name</option>
+            <option value="new" ${digLibSort === 'new' ? 'selected' : ''}>Newest</option></select>
+        <button type="button" onclick="digLibNewFolderOpen=!digLibNewFolderOpen;render()" title="New folder" class="rounded-lg text-white font-bold" style="height:42px;padding:0 12px;background:#b45309;"><i class="fas fa-folder-plus"></i></button>
+    </div>
+    ${digLibNewFolderOpen ? `<div class="flex gap-2 mb-3"><input id="dig-lib-new-folder" type="text" placeholder="Folder name, e.g. Club digs" class="flex-1 border border-gray-300 rounded-lg p-2 text-sm">
+        <button type="button" onclick="digFolderCreate()" class="rounded-lg text-white font-bold px-4" style="background:#b45309;">Make</button></div>` : ''}`;
+    if (q) {
+        const hits = digLibSorted(otherDigs.concat(archivedDigs).filter(d => digMatches(d, q)));
+        return toolbar + `<div class="text-sm text-gray-600 mb-2">${hits.length} dig${hits.length === 1 ? '' : 's'} found</div><div class="space-y-4 mb-8">${hits.map(card).join('') || '<p class="text-gray-500 italic p-4">No digs found. Try another word.</p>'}</div>`;
+    }
+    const folders = digFolderNames();
+    const loose = digLibSorted(otherDigs.filter(d => !d.folder || !folders.includes(d.folder)));
+    let html = toolbar + `<div class="space-y-4 mb-4">${loose.length ? loose.map(card).join('') : (folders.length ? '' : '<p class="text-gray-500 italic p-4">No digs in this section.</p>')}</div>`;
+    const js = s => JSON.stringify(s).replace(/"/g, '&quot;');
+    folders.forEach(f => {
+        const inF = digLibSorted(otherDigs.filter(d => d.folder === f)), open = digFolderIsOpen(f), key = digFolderKey(f);
+        const editing = digMenuOpenId === 'folder:' + f;
+        html += `<div class="mb-3 rounded-xl border border-amber-200" style="background:#fffbeb;">
+            <div class="flex items-center gap-2 px-3 py-3 cursor-pointer select-none" onclick="digFolderToggle(${js(f)})">
+                <i class="fas ${open ? 'fa-folder-open' : 'fa-folder'}" style="color:#b45309;font-size:20px;"></i>
+                <span class="flex-1 font-bold text-gray-800">${escapeHtml(f)}</span>
+                <span class="text-sm text-gray-600">${inF.length}</span>
+                <button type="button" onclick="event.stopPropagation();digMenuOpenId=${editing ? 'null' : `'folder:'+${js(f)}`};render()" class="w-9 h-9 rounded-lg text-gray-700" title="Folder options"><i class="fas fa-ellipsis-h"></i></button>
+                <i class="fas ${open ? 'fa-chevron-up' : 'fa-chevron-down'} text-gray-400"></i></div>
+            ${editing ? `<div class="px-3 pb-3 flex flex-wrap gap-2" onclick="event.stopPropagation()">
+                <input id="dig-folder-rename-${key}" type="text" value="${escapeHtml(f)}" class="flex-1 border border-gray-300 rounded-md p-2 text-sm" style="min-width:140px;">
+                <button type="button" onclick="digFolderRename(${js(f)})" class="px-3 rounded-md text-white font-bold text-sm" style="background:#15803d;">Rename</button>
+                <button type="button" onclick="digFolderRemove(${js(f)})" class="px-3 rounded-md font-bold text-sm" style="border:1px solid #dc2626;color:#dc2626;background:#fff;">Remove folder</button>
+                <p class="w-full text-xs text-gray-600">Removing a folder keeps its digs; they just aren't in a folder any more.</p></div>` : ''}
+            ${open ? `<div class="space-y-4 px-2 pb-3">${inF.map(card).join('') || '<p class="text-sm text-gray-600 px-2">Empty. Use ⋯ on a dig to move it here.</p>'}</div>` : ''}
+        </div>`;
+    });
+    if (archivedDigs.length) {
+        const open = digFolderIsOpen('__archived');
+        html += `<div class="mb-3 rounded-xl border border-gray-300" style="background:#f3f4f6;">
+            <div class="flex items-center gap-2 px-3 py-3 cursor-pointer select-none" onclick="digFolderToggle('__archived')">
+                <i class="fas fa-archive" style="color:#4b5563;font-size:18px;"></i><span class="flex-1 font-bold text-gray-700">Archived</span>
+                <span class="text-sm text-gray-600">${archivedDigs.length}</span><i class="fas ${open ? 'fa-chevron-up' : 'fa-chevron-down'} text-gray-400"></i></div>
+            ${open ? `<div class="space-y-4 px-2 pb-3">${digLibSorted(archivedDigs).map(card).join('')}</div>` : ''}</div>`;
+    }
+    const bin = digBin();
+    if (bin.length) {
+        const open = digFolderIsOpen('__bin');
+        html += `<div class="mb-8 rounded-xl border border-red-200" style="background:#fef2f2;">
+            <div class="flex items-center gap-2 px-3 py-3 cursor-pointer select-none" onclick="digFolderToggle('__bin')">
+                <i class="fas fa-trash-restore" style="color:#b91c1c;font-size:18px;"></i><span class="flex-1 font-bold text-gray-700">Recently deleted</span>
+                <span class="text-sm text-gray-600">${bin.length}</span><i class="fas ${open ? 'fa-chevron-up' : 'fa-chevron-down'} text-gray-400"></i></div>
+            ${open ? `<div class="px-3 pb-3"><p class="text-xs text-gray-600 mb-2">Kept for ${DIG_BIN_DAYS} days, then deleted for good with their photos.</p>
+                ${bin.map(it => { const left = Math.max(0, DIG_BIN_DAYS - Math.floor((Date.now() - it.binnedAt) / 86400000)); const nf = (it.finds || []).length;
+                    return `<div class="flex items-center gap-2 py-2" style="border-top:1px solid #fecaca;">
+                        <div class="flex-1 min-w-0"><div class="font-semibold text-gray-800 truncate">${escapeHtml(it.dig.name || 'Dig')}</div>
+                            <div class="text-xs text-gray-600">${nf ? `with ${nf} find${nf === 1 ? '' : 's'} · ` : 'finds kept · '}${left} day${left === 1 ? '' : 's'} left</div></div>
+                        <button type="button" onclick="digRestoreFromBin('${it.dig.id}')" class="px-3 py-2 rounded-md text-white font-bold text-sm" style="background:#15803d;">Restore</button>
+                        <button type="button" onclick="digDeleteForever('${it.dig.id}')" class="px-3 py-2 rounded-md font-bold text-sm" style="border:1px solid #dc2626;color:#dc2626;background:#fff;" title="Delete for good"><i class="fas fa-trash"></i></button></div>`; }).join('')}</div>` : ''}</div>`;
+    }
+    return html;
+}
+
 function renderHomePage() {
     const totals = getAppTotals();
 
@@ -14219,6 +14511,9 @@ function renderHomePage() {
     const knownPlaces = getKnownPlaces();
     if (digsPlaceFilter !== 'All' && !knownPlaces.some(p => p === digsPlaceFilter)) digsPlaceFilter = 'All';
     const shownOtherDigs = activeSurveys.filter(s =>
+        digsPlaceFilter === 'All' ||
+        String(s.place || '').trim().toLowerCase() === digsPlaceFilter.toLowerCase());
+    const shownArchivedDigs = archivedSurveys.filter(s =>
         digsPlaceFilter === 'All' ||
         String(s.place || '').trim().toLowerCase() === digsPlaceFilter.toLowerCase());
 
@@ -14554,7 +14849,7 @@ function renderHomePage() {
 
     <!-- Other Digs -->
     <h3 class="text-2xl font-bold text-gray-700 mb-3">
-        Other Digs (${shownOtherDigs.length})
+        Other Digs (${shownOtherDigs.length + shownArchivedDigs.length})
     </h3>
 
     ${knownPlaces.length ? `
@@ -14570,8 +14865,8 @@ function renderHomePage() {
 
     ${digsPlaceFilter !== 'All' ? `<div class="mb-3">${placeMapButtonHtml(digsPlaceFilter, 'Home')}</div>` : ''}
 
-    <div id="active-surveys-list" class="space-y-4 mb-8">
-        ${renderSurveyList(shownOtherDigs)}
+    <div id="active-surveys-list">
+        ${renderDigLibraryHtml(shownOtherDigs, shownArchivedDigs, openSurvey)}
     </div>
 
   
@@ -15140,6 +15435,8 @@ function renderSurveyCard(survey, isOpen = false) {
             ${createdStr ? `<span class="text-xs bg-gray-100 text-gray-600 rounded-full px-2 py-0.5">
                 <i class="fas fa-calendar mr-1"></i>${createdStr}
             </span>` : ''}
+            ${digSizeText(survey) ? `<span class="text-xs bg-gray-100 text-gray-600 rounded-full px-2 py-0.5"><i class="fas fa-hdd mr-1"></i>${digSizeText(survey)}</span>` : ''}
+            ${survey.folder && digLibQuery.trim() ? `<span class="text-xs rounded-full px-2 py-0.5" style="background:#fef3c7;color:#92400e;"><i class="fas fa-folder mr-1"></i>${escapeHtml(survey.folder)}</span>` : ''}
         </div>`;
 
     return `
@@ -15155,12 +15452,16 @@ function renderSurveyCard(survey, isOpen = false) {
                     </div>
                     ${!isExpanded ? summaryBadges : ''}
                 </div>
-                <div class="ml-3 flex-shrink-0">${chevron}</div>
+                <div class="ml-2 flex-shrink-0 flex items-center gap-1">
+                    <button type="button" onclick="event.stopPropagation();digMenuToggle('${survey.id}')" title="Rename, duplicate, folder, archive…"
+                            class="w-10 h-10 rounded-lg flex items-center justify-center" style="${digMenuOpenId === survey.id ? 'background:#e5e7eb;' : ''}color:#374151;"><i class="fas fa-ellipsis-h"></i></button>
+                    ${chevron}</div>
             </div>
 
             <!-- Expandable body -->
             ${isExpanded ? `
             <div class="px-4 pb-4 border-t border-gray-100">
+                ${digMenuHtml(survey)}
 
                 <p class="text-sm text-gray-700 mt-3">${survey.description || ''}</p>
 
