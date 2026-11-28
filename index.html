@@ -325,12 +325,19 @@ return maplibregl$1;
 
   /* The Sunlight button itself */
   #hc-toggle-btn { white-space: nowrap; }
+  /* bold colours: grey help text in panels drawn by the newer features */
+  html.hc #active-maps-list [style*="color:#6b7280"], html.hc #active-surveys-list [style*="color:#6b7280"], html.hc #tour-card [style*="color:#6b7280"], html.hc .ql-sheet [style*="color:#6b7280"] { color: #000 !important; }
+
   html.hc #hc-toggle-btn { background: #000 !important; color: #fff !important; border-color: #000 !important; }
   html.hc #hc-toggle-btn * { color: #fff !important; }
 </style>
 <script>
   // Apply high contrast before the page draws, so there is no flash of the normal colours
-  try { if (localStorage.getItem('detekta_high_contrast') === '1') document.documentElement.classList.add('hc'); } catch (e) {}
+  // Bold, high-contrast colours are the standard look: switched on once for everyone, then changed only in Settings
+  try {
+      if (localStorage.getItem('detekta_hc_standard_v1') !== '1') { localStorage.setItem('detekta_high_contrast', '1'); localStorage.setItem('detekta_hc_standard_v1', '1'); }
+      if (localStorage.getItem('detekta_high_contrast') !== '0') document.documentElement.classList.add('hc');
+  } catch (e) { document.documentElement.classList.add('hc'); }
 </script>
 </head>
 <body class="min-h-screen">
@@ -345,14 +352,8 @@ return maplibregl$1;
     <header class="bg-white shadow-md fixed top-0 left-0 right-0 z-40" style="display:none" aria-hidden="true"><!-- V1.94: hidden - Sunlight sits beside each page title -->
         <div class="container mx-auto max-w-lg">
             <div class="flex items-center justify-between p-4">
-              <h1 class="text-xl font-extrabold text-primary leading-tight">Detekta V2.66
+              <h1 class="text-xl font-extrabold text-primary leading-tight">Detekta V2.68
                   <span class="block text-xs font-semibold text-gray-500">A Metal Detecting App</span></h1>
-
-                <button id="hc-toggle-btn-old" type="button" onclick="toggleHighContrast()"
-                        class="ml-auto px-3 py-2 rounded-full border-2 border-gray-300 bg-white text-gray-800 font-bold text-sm flex items-center gap-2"
-                        title="High contrast for bright sunlight" aria-pressed="false">
-                    <i class="fas fa-sun"></i><span>Sunlight</span>
-                </button>
 
                 <div class="hidden sm:flex space-x-2">
                     <button class="nav-btn p-2 rounded-full text-gray-500 hover:text-primary transition duration-150" data-page="Home" title="Digs">
@@ -2037,7 +2038,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '2.66.0';         // change whenever you publish
+const APP_VERSION = '2.68.0';         // change whenever you publish
 const APP_BUILD = '2026-11-04';      // optional, you can keep as a date string
 
         
@@ -3689,7 +3690,7 @@ function canCreate(type) {
 // =====================================================================
 let tourState = null;      // { id, i, auto, queue, prevOpenId, timer }
 function tourMuted() { try { return localStorage.getItem('detekta_tour_mute') === '1'; } catch (e) { return false; } }
-function tourSetMuted(on) { try { localStorage.setItem('detekta_tour_mute', on ? '1' : '0'); } catch (e) {} if (on) tourStopVoice(); else if (tourState) tourSpeak(tourCurrentStep().text); tourDrawCard(); }
+function tourSetMuted(on) { try { localStorage.setItem('detekta_tour_mute', on ? '1' : '0'); } catch (e) {} if (on) tourStopVoice(); else if (tourState) tourSpeak(tourState.cardText || tourCurrentStep().say || tourCurrentStep().text); tourDrawCard(); }
 function tourDone() { try { return JSON.parse(localStorage.getItem('detekta_tours_done') || '[]') || []; } catch (e) { return []; } }
 function tourMarkDone(id) { const d = tourDone(); if (!d.includes(id)) { d.push(id); try { localStorage.setItem('detekta_tours_done', JSON.stringify(d)); } catch (e) {} } }
 function tourVisible(sel) { return [...document.querySelectorAll(sel)].find(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }) || null; }
@@ -3739,117 +3740,198 @@ function tourPlaceTabGlow() {
 const TOUR_H = (sel, re) => { const x = [...document.querySelectorAll(sel)].find(e => re.test(e.textContent)); return x ? (x.closest('.rounded-xl') || x.parentElement) : null; };
 const TOUR_FC = id => { const b = document.querySelector(`[onclick="toggleFindCard('${id}')"]`); return b ? b.closest('.rounded-xl') : null; };
 const TOUR_FINDBTN = () => document.querySelector('[onclick="quickLogFindNoPhoto()"]');
+// V2.68: the tours rewritten - each step says what to press, what it does and why you'd want it.
+// Ten shorter tours. "Record" is avoided: phone voices say it wrongly.
+const TOUR_DIG = () => { const b = document.querySelector('[onclick="toggleSurveyCard(\'__tour\')"]'); return b ? b.closest('.rounded-xl') : null; };
+const TOUR_TRACKROW = () => { const c = document.querySelector('input[onchange="toggleTrackVisibility(\'__tk1\', this.checked)"]'); return c ? (c.closest('.rounded-lg') || c.closest('div')) : null; };
+const TOUR_GM_PICTURE = `<svg viewBox="0 0 320 150" style="width:100%;height:auto;display:block;border-radius:12px;border:2px solid #d1d5db;background:#eef2f7;" role="img" aria-label="A drawing of a phone map app showing directions">
+    <rect x="0" y="0" width="320" height="150" fill="#eef2f7"/>
+    <path d="M0 110 L90 95 L150 120 L230 70 L320 85" stroke="#fff" stroke-width="14" fill="none"/>
+    <path d="M60 0 L80 150" stroke="#fff" stroke-width="10"/><path d="M250 0 L235 150" stroke="#fff" stroke-width="10"/>
+    <rect x="190" y="20" width="60" height="40" fill="#d9f2d9"/><rect x="20" y="20" width="35" height="55" fill="#d9f2d9"/>
+    <path d="M70 128 C110 100, 150 115, 175 95 S 215 60, 232 58" stroke="#2563eb" stroke-width="6" fill="none" stroke-linecap="round"/>
+    <circle cx="70" cy="128" r="7" fill="#2563eb" stroke="#fff" stroke-width="3"/>
+    <path d="M232 58 c-9 -12 -9 -24 0 -30 c9 6 9 18 0 30z" fill="#dc2626" transform="translate(0,-2)"/><circle cx="232" cy="36" r="4" fill="#fff"/>
+    <rect x="10" y="8" width="128" height="26" rx="13" fill="#fff" stroke="#9ca3af"/><text x="22" y="26" font-size="13" font-family="Arial" fill="#111">Your find's spot</text>
+    <rect x="200" y="110" width="110" height="30" rx="15" fill="#1d4ed8"/><text x="223" y="130" font-size="14" font-family="Arial" font-weight="bold" fill="#fff">Directions</text>
+</svg><div style="font-size:12px;color:#6b7280;margin-top:4px;text-align:center;">A drawing, not the real app: Google Maps looks a little different.</div>`;
 const TOURS = {
-    start: { title: 'Getting Started', mins: 2, icon: 'fa-flag-checkered', steps: [
-        { text: "Welcome to Detekta. This two-minute tour shows you the basics. It uses a practice dig, so nothing of yours is changed. Tap Next when you're ready, or the cross to stop at any time." },
+    start: { title: 'Getting Started', mins: 3, icon: 'fa-flag-checkered', steps: [
+        { text: "Welcome to Detekta. This short tour shows you the basics: what to tap, what it does, and why it's useful. It uses a practice dig, so nothing of yours is changed. Tap Next when you're ready, or the cross to stop at any time." },
         { page: 'Home', target: () => { const b = tourTabButton('Home'); return b ? (b.closest('nav') || b.parentElement) : null; },
-          text: "Detekta has five tabs along the bottom of the screen: Digs, Map, Finds, Explore and More. Tap one to move between them. The tab you're on is lit up." },
-        { page: 'Home', target: () => { const b = document.querySelector('[onclick="toggleSurveyCard(\'__tour\')"]'); return b ? b.closest('.rounded-xl') : null; },
-          text: "This is Digs. A dig is one permission or field. The dig at the top is the open dig: everything you log goes into it. For this tour it's a practice dig called Tour Dig." },
+          text: "Detekta has five tabs along the bottom of the screen: Digs, Map, Finds, Explore and More. Tap a tab to move to that part of the app. The tab you're on is lit up, so you always know where you are." },
+        { page: 'Home', target: TOUR_DIG,
+          text: "This is the Digs tab. A dig is one permission, field or beach. The dig at the top is the open dig, and every find you log goes into it, so each field's finds stay together. For this tour it's a practice dig called Tour Dig." },
         { page: 'Home', target: () => document.querySelector('div[onclick^="newSurveyPanelOpen ?"]'),
-          text: "Tap Create New Dig when you get a new permission. You can add the landowner, the place, and notes about the land." },
+          text: "Tap Create New Dig when you get a new permission. Add the landowner, the place and notes about the land, so everything about that permission is kept in one place." },
         { page: 'Home', target: () => document.getElementById('active-surveys-list'),
-          text: "Your other digs are listed below. Tap the three dots on a dig to rename it, start a new season, put it in a folder or archive it." },
+          text: "Your other digs are listed below. Tap the three dots on a dig to rename it, start a new season, put it in a folder or archive it, which keeps the list tidy as you collect permissions." },
         { page: 'Compass', target: () => tourVisible('#target-map-container'),
-          text: "This is the Map tab: your dig, its signals and finds, and your position. Pinch to zoom, and use the buttons on the map for full screen and more." },
-        { page: 'Compass', target: () => { const b = document.querySelector('[onclick="setMapMode(\'detect\')"]'); return b ? b.parentElement : null; },
-          text: "Detect is for when you're swinging, and Scout is for walking the field to look around. Start tracking records where you've been. It can also start by itself when you start detecting." },
+          text: "This is the Map tab. It shows the open dig: your finds, your tracks, and your position as a blue dot. Pinch to zoom in and out, and drag to move around." },
         { page: 'Compass', target: () => { const b = TOUR_FINDBTN(); return b ? b.closest('.rounded-xl') : null; },
-          text: "When you dig something up, log it here. The white Find button logs it with no photo, and the coloured buttons take a photo first." },
+          text: "When you dig something up, tap one of these buttons. Detekta saves the find at the exact spot where you're standing, so you'll always know where it came from." },
         { page: 'Finds', target: () => document.getElementById('finds-list'),
-          text: "The Finds tab lists everything you've found, newest first, across all your digs." },
-        { page: 'Finds', target: () => tourTabButton('Explore'),
-          text: "Explore shows LiDAR, old maps and Scheduled Monuments anywhere, so you can research new ground." },
+          text: "The Finds tab lists everything you've found, newest first, from all your digs. Tap a find to add photos and details." },
         { page: 'Finds', target: () => tourTabButton('More'),
-          text: "That's the basics. More guided tours are in More, under Guided tours, along with Settings, Export and Help. Happy hunting!" }
+          text: "That's the basics. Under More, then Guided tours, there are tours of each part of Detekta: finds, the map buttons, detect and scout, tracks, the pocket lock, the Tile Grid, research, reports and settings. Happy hunting!" }
     ] },
     finds: { title: 'Finds in depth', mins: 4, icon: 'fa-trophy', steps: [
-        { text: "This tour goes deeper into finds: logging them, recording the details, photos, and keeping good records." },
+        { text: "This tour shows how to log finds quickly in the field, then add the details later, and find your way back to them." },
         { page: 'Compass', target: () => TOUR_FINDBTN(),
-          text: "Tap Find to log a find at your position straight away, with no photo. Detekta records the exact GPS spot." },
+          text: "Tap the white Find button to save a find at your position straight away, with no photo. It's the quickest way when your hands are muddy: you can add the details at home." },
         { page: 'Compass', target: () => { const b = tourVisible('.compass-photo-btn'); return b ? b.parentElement : null; },
-          text: "The coloured buttons take a photo first, then log the find. Each colour covers a range of target numbers, which you can change in Settings." },
+          text: "The coloured buttons take a photo first, then save the find with it. Each colour stands for a range of target numbers from your detector, so the find is saved with roughly the right number. You can change the ranges in Settings." },
         { page: 'Compass', target: () => { const b = TOUR_FINDBTN(); const p = b && b.closest('.rounded-xl'); return p ? ([...p.querySelectorAll('button')].find(x => /STAKE/.test(x.textContent)) || p) : null; },
-          text: "STAKE marks a spot to come back to, like a gate, a hotspot or your car, without logging a find." },
+          text: "Tap STAKE to mark a spot without logging a find: a hotspot to come back to, a gate, or where you parked. Stakes show on the map in purple." },
         { page: 'Finds', setup: () => { expandedFindIds.add('__tf1'); }, target: () => TOUR_FC('__tf1'),
-          text: "Tap a find to open it. The badges show its stage and its type." },
+          text: "On the Finds tab, tap a find to open it. The badges show its stage and its type at a glance." },
         { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('.grid-cols-3.text-xs') : null; },
-          text: "Each find keeps its target number, its depth and its GPS position. Tap the coordinates to copy them." },
+          text: "Each find keeps its target number, its depth and its exact GPS position. Tap the position to copy it, for example to send to a friend." },
         { page: 'Finds', target: () => { const b = document.querySelector('[onclick="setFindStage(\'__tf1\',\'Kept\')"]'); return b ? b.parentElement : null; },
-          text: "Set its stage with one tap: Signal for something not yet dug, Kept for a keeper, or Junk." },
+          text: "Tap a stage: Signal for something not dug yet, Kept for a keeper, or Junk. Junk is worth logging too: it shows where you've already dug." },
         { page: 'Finds', target: () => document.querySelector('[onclick="openEditFindModal(\'__tf1\')"]'),
-          text: "Edit opens the full record: name, photo, type, identification, material, condition, period, weight, size, where it's kept, and whether it might be treasure." },
+          text: "Tap Edit to add the full details: a name, more photos, what it is, its material, condition, period, weight and size, where you keep it, and whether it might be treasure. Good details make a find easy to identify and to report." },
+        { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('a[href*="google.com/maps"]') : null; },
+          text: "Tap Google Maps to open the find's spot in Google Maps. It's useful for getting back to a field by car, or sending someone the exact place." },
+        { img: TOUR_GM_PICTURE,
+          text: "In Google Maps, tap Directions, choose driving or walking, then tap Start. Google Maps needs signal. Out in the field, Detekta's own map shows you where your finds are, even with no signal." },
         { page: 'Finds', target: () => document.querySelector('[onclick="openInlineFindQr(\'__tf1\')"]'),
-          text: "Show QR and Share Find send a find to a friend or to your club." },
+          text: "Tap Show QR, and a friend can scan it to add this find to their own Detekta. Share Find sends it by WhatsApp, email or any other app." },
         { page: 'Finds', setup: () => { findsFilterExpanded = true; }, target: () => { const b = document.querySelector('[onclick="toggleFindsFilter()"]'); return b ? (b.closest('.rounded-xl') || b) : null; },
-          text: "Search and filter your finds by name, type, stage or dig." },
-        { page: 'Export', target: () => TOUR_H('h4', /Dig Report \(PDF\)/),
-          text: "The Dig Report makes a PDF of a dig's finds, with their photos and positions, ready for the landowner, your club or finds recording. That's finds covered." }
+          text: "Open Search and Filter to find things quickly, by name, type, stage or dig. For example, show only the coins from one field. That's finds covered." }
     ] },
-    field: { title: 'In the field', mins: 3, icon: 'fa-walking', steps: [
-        { text: "This tour covers your time in the field: tracking, the pocket lock, the Tile Grid and coverage." },
-        { page: 'Compass', target: () => document.getElementById('track-toggle-btn'),
-          text: "Start tracking records where you walk. With a dig open, Detekta can also start tracking by itself once you start detecting, and it stops when you drive off." },
-        { page: 'Compass', target: () => tourVisible('#target-map-container'),
-          text: "Your track is drawn on the map, so you can see the ground you've covered." },
-        { page: 'Compass', target: () => { const b = document.getElementById('track-toggle-btn'); return b ? b.parentElement : null; },
-          text: "While tracking, Pocket lock turns the screen black, so nothing gets pressed by accident. It can come on by itself, after a ten-second countdown you can cancel." },
-        { page: 'Compass', target: () => { const b = document.querySelector('[onclick*="setGridTileToCurrentGps(10)"]'); return b ? b.parentElement : null; },
-          text: "The Tile Grid places a grid of one-metre squares where you stand. Fill in the squares as you search, to clear a hotspot properly." },
-        { page: 'Compass', setup: () => { mapToolsExpanded = true; tracksPanelExpanded = true; }, target: () => document.getElementById('tracks-panel-details'),
-          text: "Tracks for this dig lists every session, with its time, its distance and what you found. Automatic tracking is switched on or off here." },
-        { page: 'Compass', target: () => { const c = document.querySelector('input[onchange="setShowTrackCoverage(this.checked)"]'); return c ? c.closest('label') : null; },
-          text: "Show tracks as coverage turns your tracks into shaded bands, so the gaps show ground you haven't searched yet." },
-        { page: 'Compass', target: () => { const d = document.querySelector('#tracks-panel-details details'); return d || null; },
-          text: "The visit diary lists every day you've been on this dig: when, for how long, and what you found." },
+    mapbtns: { title: 'The map buttons', mins: 3, icon: 'fa-map-marked-alt', steps: [
+        { text: "This tour explains the buttons on the map itself, down its right-hand side, and the buttons you get when the map fills the screen." },
+        { page: 'Compass', target: () => tourVisible('[onclick="enterMapFullscreen()"]'),
+          text: "Tap this button to make the map fill the whole screen. It's the best way to see the field while you're detecting, with the find buttons still at the bottom." },
+        { page: 'Compass', target: () => tourVisible('[onclick="exploreFromMap()"]'),
+          text: "The binoculars open Explore at the same spot, with old maps, LiDAR and Scheduled Monuments, to research the ground around you." },
+        { page: 'Compass', target: () => tourVisible('[onclick="resetMapView(event)"]'),
+          text: "Tap this to show everything: the map zooms out to fit all the dig's finds and tracks on the screen. Useful when you've zoomed in and lost your bearings." },
+        { page: 'Compass', target: () => document.getElementById('toggle-gps-btn'),
+          text: "The arrow shows or hides your position, the blue dot." },
+        { page: 'Compass', target: () => tourVisible('button[onclick="toggleMapLock()"]'),
+          text: "The padlock locks the map, so it can't be moved or zoomed by accident while you swing. Tap it again to unlock." },
+        { page: 'Compass', target: () => tourVisible('[onclick="startGridAdjust()"]'),
+          text: "When a Tile Grid is on the map, this button lets you move and turn it with your finger. The Tile Grid tour explains more." },
+        { page: 'Compass', target: () => tourVisible('[onclick="toggleMapGridUp()"]'),
+          text: "This turns the map so the grid's arrow points up the screen, so walking up the screen means walking along your grid lines. Tap it again to put north back at the top." },
         { page: 'Compass', target: () => { const b = document.querySelector('[onclick="setDigMapBg(\'lidar\')"]'); return b ? b.parentElement : null; },
-          text: "Change the map behind your dig: plain, satellite, outdoor, an old map, or LiDAR, which shows lumps and bumps in the ground. Good luck out there!" }
+          text: "Under the map, choose what's behind your dig: a plain map, satellite, outdoor, an old map, or LiDAR, which shows lumps and bumps in the ground. Old maps and LiDAR can show where old buildings and paths were.", say: "Under the map, choose what's behind your dig: a plain map, satellite, outdoor, an old map, or lidar, which shows lumps and bumps in the ground. Old maps and lidar can show where old buildings and paths were." },
+        { page: 'Compass', setup: () => { try { if (!isMapFullscreen) enterMapFullscreen(); } catch (e) {} }, target: () => { const b = tourVisible('#fs-map [onclick="setMapMode(\'detect\')"]'); return b ? b.parentElement : null; },
+          text: "This is the full-screen map. At the top you can switch between Detect and Scout, open Explore, choose the map background, and leave full screen with the button on the right." },
+        { page: 'Compass', target: () => tourVisible('#fs-map [onclick="handleStartTrackClick()"]'),
+          text: "Start tracking is here too, so you can start and stop without leaving full screen." },
+        { page: 'Compass', target: () => tourVisible('#fs-map [onclick="setFsTopMin(true)"]'),
+          text: "Tap the small arrow to shrink these controls to a thin bar, so you can see more of the field. Tap it again to bring them back." },
+        { page: 'Compass', setup: () => { try { if (isMapFullscreen) exitMapFullscreen(); } catch (e) {} }, target: () => tourVisible('#target-map-container'),
+          text: "Back on the normal screen, everything else, like tracks and the Tile Grid, is in the panels under the map. That's the map buttons." }
+    ] },
+    scout: { title: 'Detect & Scout', mins: 2, icon: 'fa-walking', steps: [
+        { text: "Detekta has two ways of working a field: Detect, for searching properly and digging, and Scout, for a quick walk over new ground to see where it's worth searching." },
+        { page: 'Compass', target: () => { const b = document.querySelector('[onclick="setMapMode(\'detect\')"]'); return b ? b.parentElement : null; },
+          text: "Tap Detect or Scout to switch. Detect gives you the find buttons and the Tile Grid." },
+        { page: 'Compass', setup: () => { mapMode = 'scout'; }, target: () => { const b = document.querySelector('[onclick="logScoutDot(\'iron\')"]'); return b ? b.parentElement : null; },
+          text: "In Scout, walk quickly and tap IRON for every iron signal, without digging. Tap GOOD SIGNAL for anything promising. Iron shows where people lived and worked, so lots of iron is a good sign, and no iron means move on." },
+        { page: 'Compass', target: () => tourVisible('#target-map-container'),
+          text: "Each tap leaves a dot on the map: grey for iron and green for good signals. Where the dots cluster together is your hotspot." },
+        { page: 'Compass', target: () => document.querySelector('[onclick="undoScoutDot()"]'),
+          text: "Tapped by mistake? Undo last removes the last dot." },
+        { page: 'Compass', target: () => document.querySelector('[onclick="gridHere()"]'),
+          text: "When you're standing in a cluster, tap Grid here. Detekta puts a fifteen-metre Tile Grid around you and switches to Detect, so you can search the hotspot properly.", say: "When you're standing in a cluster, tap Grid here. Detekta puts a fifteen metre Tile Grid around you and switches to Detect, so you can search the hotspot properly." },
+        { page: 'Compass', setup: () => { mapMode = 'detect'; }, target: () => { const b = document.querySelector('[onclick="setMapMode(\'detect\')"]'); return b ? b.parentElement : null; },
+          text: "Tap Detect any time to go back to searching and logging finds. That's Detect and Scout." }
+    ] },
+    tracks: { title: 'Tracks & sessions', mins: 3, icon: 'fa-route', steps: [
+        { text: "A track is a line on the map showing where you walked. Over time, your tracks show which parts of a field you've searched, and which you haven't." },
+        { page: 'Compass', target: () => document.getElementById('track-toggle-btn'),
+          text: "Tap Start tracking when you start detecting, and Stop when you finish. Each track is one session." },
+        { page: 'Compass', setup: () => { mapToolsExpanded = true; tracksPanelExpanded = true; }, target: () => { const c = document.querySelector('input[onchange="setAutoTrackOn(this.checked)"]'); return c ? c.closest('label') : null; },
+          text: "With this ticked, you don't need to press anything. Tracking starts by itself when you start detecting, and stops when you drive off, or after twenty minutes without moving." },
+        { page: 'Compass', target: () => tourVisible('#target-map-container'),
+          text: "Your track is drawn on the map as you walk, so you can see the ground you've covered." },
+        { page: 'Compass', target: () => TOUR_TRACKROW() || document.getElementById('tracks-panel-details'),
+          text: "Every session is listed here, with its time, its distance and what you found. Tick or untick a track to show or hide it on the map." },
+        { page: 'Compass', target: () => { const c = document.querySelector('input[onchange="setShowTrackCoverage(this.checked)"]'); return c ? c.closest('label') : null; },
+          text: "Tick Show tracks as coverage, and your tracks become wide shaded bands, about as wide as your swing. The gaps between them are ground you haven't searched yet." },
+        { page: 'Compass', target: () => document.querySelector('#tracks-panel-details details') || document.getElementById('tracks-panel-details'),
+          text: "The visit diary lists every day you've been on this dig: when, for how long, and what you found. Handy for telling a landowner when you've been. That's tracks." }
+    ] },
+    pocket: { title: 'Pocket lock', mins: 2, icon: 'fa-lock', steps: [
+        { text: "Pocket lock stops your phone pressing buttons by itself in a pocket or on a lanyard, while Detekta keeps tracking. It also keeps the screen awake, so the phone can't pause Detekta." },
+        { page: 'Compass', target: () => { const b = document.getElementById('track-toggle-btn'); return b ? b.parentElement : null; },
+          text: "While you're tracking, a Pocket lock button appears next to Stop. Tap it before you put the phone away." },
+        { page: 'Compass', setup: () => { try { pocketLock(true); } catch (e) {} }, target: () => document.getElementById('pocket-lock-info'),
+          text: "The screen goes black, which saves battery, and ignores every touch. It shows the time, how long you've been tracking, and the distance, so you can check without unlocking." },
+        { page: 'Compass', target: () => document.getElementById('pocket-unlock'),
+          text: "To unlock, hold your finger on the padlock for five seconds, until the green ring is complete. A brush from a pocket can't do that, so it only unlocks when you mean it to." },
+        { page: 'Settings', setup: () => { try { pocketLock(false); } catch (e) {} }, target: () => { const c = document.querySelector('input[onchange="setPocketAutoLockEnabled(this.checked)"]'); return c ? c.closest('label') : null; },
+          text: "In Settings you can have the pocket lock come on by itself, after thirty seconds without a touch while you're tracking. First a countdown appears for ten seconds, with Not now and Not this session buttons, in case you're still looking at the screen." },
+        { page: 'Settings', target: () => { const c = document.querySelector('input[onchange="setPocketBuzzOn(this.checked)"]'); return c ? c.closest('label') : null; },
+          text: "Tick Buzz when the countdown starts, and the phone gives one short buzz, so you notice even when you're not looking. That's the pocket lock." }
+    ] },
+    grid: { title: 'The Tile Grid', mins: 3, icon: 'fa-th', steps: [
+        { text: "The Tile Grid helps you search a hotspot properly. It lays a grid of one-metre squares on the ground around you, and fills in each square as you walk over it, so you can see exactly what you've missed." },
+        { page: 'Compass', target: () => { const b = document.querySelector('[onclick*="setGridTileToCurrentGps(10)"]'); return b ? b.parentElement : null; },
+          text: "Stand in the middle of the hotspot and tap 10, 15 or 20 metres. The grid is placed with you in the middle. Push a flag into the ground at your feet, so you know where the middle is.", say: "Stand in the middle of the hotspot and tap 10, 15 or 20 metres. The grid is placed with you in the middle. Push a flag into the ground at your feet, so you know where the middle is." },
+        { page: 'Compass', target: () => tourVisible('#target-map-container'),
+          text: "The grid shows on the map with a red edge and a red arrow in the middle. The arrow points up the grid, north to begin with." },
+        { page: 'Compass', target: () => { const b = document.querySelector('[onclick="centreGridOnMe()"]'); return b ? b.parentElement : null; },
+          text: "These buttons move the grid one metre west, north, south or east, turn it five degrees either way, or square it to north. The red button moves the grid so its middle is where you're standing now." },
+        { page: 'Compass', target: () => tourVisible('[onclick="startGridAdjust()"]'),
+          text: "Or tap this button on the map, then drag the grid with your finger to move it, and drag the ring on the arrow's tip to turn it. Point the arrow at a gate or a tree, then walk your lines towards it." },
+        { page: 'Compass', target: () => document.getElementById('tile-grid-inline-details'),
+          text: "The Tile Grid panel shows the grid close up. The squares you've walked over are filled in as you go, and the coverage shows how much of the grid you've searched. Squares only fill in while you're tracking." },
+        { page: 'Compass', target: () => { const b = document.getElementById('tile-grid-complete-btn'); return b ? b.parentElement : null; },
+          text: "When you've finished, tap Complete. The grid is kept on the map as a green area, so you never search the same ground twice by mistake. Clear wipes the filled squares, to start the grid again." },
+        { page: 'Compass', target: () => document.getElementById('gridtile-toggle-btn'),
+          text: "Hide takes the grid off the map, and Show brings it back. The grid can't be moved while you're tracking, so it can't be knocked out of place. That's the Tile Grid." }
     ] },
     research: { title: 'Researching a site', mins: 2, icon: 'fa-binoculars', steps: [
-        { text: "This tour shows Explore, for researching new ground anywhere." },
+        { text: "Explore lets you look anywhere, to research new ground before you ask for a permission, or before your first visit." },
         { page: 'Explore', target: () => { const i = document.getElementById('explore-search-input'); return i ? (i.closest('form') || i) : null; },
-          text: "Search for a place, a postcode, a grid reference or coordinates." },
+          text: "Tap the search box and type a place, a postcode, a grid reference or coordinates, then tap the magnifying glass." },
         { page: 'Explore', target: () => { const b = document.querySelector('[onclick^="setExploreBase("]'); return b ? b.parentElement : null; },
-          text: "Switch the map between modern maps, satellite, old maps and LiDAR. Old maps show lost buildings, paths and field boundaries, and LiDAR shows earthworks hidden under the grass." },
+          text: "Switch the map between modern maps, satellite, old maps and LiDAR. Old maps show lost buildings, paths and field boundaries. LiDAR shows earthworks hidden under the grass. Both point you to where people once were.", say: "Switch the map between modern maps, satellite, old maps and lidar. Old maps show lost buildings, paths and field boundaries. Lidar shows earthworks hidden under the grass. Both point you to where people once were." },
         { page: 'Explore', target: () => document.querySelector('[onclick="setShowMonuments(!isShowMonuments())"]'),
-          text: "Scheduled Monuments are shown in red. Never detect on one: it's against the law." },
+          text: "Tap this to show Scheduled Monuments in red. Never detect on one: it's against the law." },
         { page: 'Explore', target: () => document.getElementById('explore-page'),
-          text: "Move the map to put the red cross on the spot you're interested in." },
+          text: "Drag the map to put the red cross on a spot you're interested in." },
         { page: 'Explore', target: () => document.querySelector('[onclick^="exploreSelected=null;exploreStakeBoxOpen=true"]'),
-          text: "Add a stake to mark it, for example a likely spot to ask a farmer about. That's researching a site." }
+          text: "Tap Add a stake to mark it, for example a likely spot to ask a farmer about. The stake goes into your open dig and shows on its map. That's researching a site." }
     ] },
-    records: { title: 'Records & safety', mins: 2, icon: 'fa-shield-alt', steps: [
-        { text: "This tour shows how to keep good records, and how to keep your finds safe." },
+    reports: { title: 'Reports & backups', mins: 3, icon: 'fa-shield-alt', steps: [
+        { text: "This tour shows how to make a report of a dig, keep a backup, and share digs with other people." },
         { page: 'Export', target: () => TOUR_H('h4', /Dig Report \(PDF\)/),
-          text: "The Dig Report makes a PDF of the open dig: its finds, photos, positions and tracks. Useful for the landowner, your club or finds recording." },
+          text: "Tap Export Dig Report to make a PDF of the open dig: its finds with their photos and positions, and its tracks. It's ideal for the landowner, your club, or your Finds Liaison Officer." },
         { page: 'Export', target: () => TOUR_H('h4', /Export Open Dig \(ZIP\)/),
-          text: "Export as ZIP saves the whole dig, photos included, in one file. It's your backup." },
+          text: "Export as ZIP saves everything about the dig, photos included, in one file. Keep it on a computer or in cloud storage as a backup, or open it in Detekta on another phone.", say: "Export as zip saves everything about the dig, photos included, in one file. Keep it on a computer or in cloud storage as a backup, or open it in Detekta on another phone." },
         { page: 'Export', target: () => TOUR_H('h4', /Export Photo Gallery/),
-          text: "Export Photo Gallery downloads all the dig's photos in one go." },
+          text: "Export Photo Gallery downloads all the dig's photos in one go, to keep or to share." },
         { page: 'Export', target: () => TOUR_H('h4', /Export Open Dig as GPX/),
-          text: "GPX saves finds and tracks for other mapping apps and GPS devices." },
+          text: "GPX saves finds and tracks in a format that other mapping apps and GPS devices understand.", say: "G P X saves finds and tracks in a format that other mapping apps and G P S devices understand." },
         { page: 'Export', target: () => TOUR_H('h4', /Import Dig \(ZIP or JSON\)/),
-          text: "Import brings a dig back from a ZIP file, for example on a new phone." },
-        { page: 'Settings', target: () => TOUR_H('h3', /Backups/),
-          text: "Detekta reminds you to back up after a dig, so nothing is lost if anything happens to your phone." },
+          text: "Import brings a dig back from a ZIP file, for example on a new phone, or a dig a friend has sent you.", say: "Import brings a dig back from a zip file, for example on a new phone, or a dig a friend has sent you." },
+        { page: 'Home', setup: () => { expandedSurveyIds.add('__tour'); }, target: () => document.querySelector('[onclick="shareSurveyAsZip()"]') || TOUR_DIG(),
+          text: "On the Digs tab, Share sends a dig to a friend by WhatsApp, email or any other app, and they open it in their own Detekta." },
         { page: 'Home', target: () => document.getElementById('active-surveys-list'),
-          text: "Deleted digs wait in Recently deleted for thirty days, and a dig's finds are kept unless you choose otherwise. Your records are safe." }
+          text: "Deleted digs wait in Recently deleted for thirty days, in case you change your mind, and a dig's finds are kept unless you choose otherwise. Detekta also reminds you to back up after a dig. That's reports and backups." }
     ] },
-    settings: { title: 'Settings', mins: 2, icon: 'fa-sliders-h', steps: [
-        { text: "This last tour shows how to make Detekta suit you." },
-        { page: 'Compass', target: () => document.getElementById('hc-toggle-btn'),
-          text: "Tap Sunlight for bold, high-contrast colours that are easier to read outdoors in bright light." },
+    settings: { title: 'Make it yours', mins: 2, icon: 'fa-sliders-h', steps: [
+        { text: "This last tour shows how to make Detekta suit you, in Settings." },
+        { page: 'Settings', target: () => document.getElementById('settings-hc-card'),
+          text: "Detekta uses bold, high-contrast colours, which are easier to read outdoors. If you'd prefer softer colours, untick this box." },
         { page: 'Settings', target: () => TOUR_H('h3', /Your Profile/),
-          text: "In Settings, add your name and your detector. They go on your finds and reports." },
+          text: "Add your name and your detector. They go on your finds, your photos and your reports, so people know they're yours." },
         { page: 'Settings', target: () => TOUR_H('h3', /^\s*Tracking/),
-          text: "Tracking settings: keeping the screen on, the pocket lock and its buzz, and stopping when you drive off." },
+          text: "Tracking settings: keep the screen on while tracking, the pocket lock and its buzz, and stop tracking by itself when you drive off." },
         { page: 'Settings', target: () => TOUR_H('h3', /Backups/),
-          text: "Choose how Detekta reminds you about backups." },
+          text: "Choose how Detekta reminds you about backups, so nothing is lost if anything happens to your phone." },
         { page: 'Settings', target: () => tourTabButton('More'),
-          text: "That's the end of the tours. You can watch any of them again from More, Guided tours. Happy hunting!" }
+          text: "That's the end of the tours. You can watch any of them again from More, then Guided tours. Happy hunting!" }
     ] }
 };
-const TOUR_ORDER = ['start', 'finds', 'field', 'research', 'records', 'settings'];
+const TOUR_ORDER = ['start', 'finds', 'mapbtns', 'scout', 'tracks', 'pocket', 'grid', 'research', 'reports', 'settings'];
 const TOUR_COMING = [];
 
 
@@ -3863,6 +3945,12 @@ function tourMakePracticeDig() {
     const pts = []; for (let i = 0; i <= 40; i++) { const lane = Math.floor(i / 8), along = (i % 8) * 4; pts.push({ time: now - (40 - i) * 60000, lat: c.lat + (lane * 5) / 111132, lon: c.lon + (lane % 2 ? 28 - along : along) / (111320 * Math.cos(c.lat * Math.PI / 180)), accuracy: 4 }); }
     return { id: '__tour', name: 'Tour Dig', description: 'A practice dig for the guided tour', place: 'Practice field', status: 'Open', dateCreated: now, creationDate: now, dateLastChanged: now, mapBg: 'outdoor',
         targets: [sig(1, 'Coin', 78, 12, 8, 'Dug', 35), sig(2, 'Button', 45, 18, 20, 'Dug', 20), sig(3, 'Unidentified', 30, 6, 24, 'Not dug', 10)],
+        gridTile: (() => { const sz = 15, k = 111320 * Math.cos(c.lat * Math.PI / 180), cl = c.lat + 14 / 111132, co = c.lon + 14 / k;
+            let bits = ''; for (let r = 0; r < sz; r++) for (let q = 0; q < sz; q++) bits += (r < 6 || (r === 6 && q < 8)) ? '1' : '0';
+            return { enabled: true, sizeM: sz, centerLat: cl, centerLon: co, swLat: cl - 7.5 / 110574, swLon: co - 7.5 / k, originLat: cl, originLon: co, rotationDeg: 0, coverageBits: bits }; })(),
+        gridTileCompletedAreas: [],
+        scoutDots: (() => { const d = [], k = 111320 * Math.cos(c.lat * Math.PI / 180); const P = [[5,5,'iron'],[8,9,'iron'],[11,7,'iron'],[13,12,'good'],[15,10,'iron'],[16,15,'iron'],[12,16,'good'],[18,13,'iron'],[30,40,'iron'],[-10,30,'iron']];
+            P.forEach((p, i) => d.push({ id: '__sd' + i, kind: p[2], lat: c.lat + p[0] / 111132, lon: c.lon + p[1] / k, t: now - (60 - i) * 60000 })); return d; })(),
         tracks: [{ id: '__tk1', name: 'Session · today', createdAt: now - 40 * 60000, isRecording: false, isVisible: true, color: 'rgba(59,130,246,0.9)', auto: true, points: pts }] };
 }
 function tourMakePracticeFinds() {
@@ -3882,7 +3970,8 @@ function tourStart(id, auto, queue) {
     surveys.push(tourMakePracticeDig());
     finds = (Array.isArray(finds) ? finds : []).concat(tourMakePracticeFinds());
     tourState = { id, i: 0, auto: !!auto, queue: queue || [], prevOpenId: prevOpen ? prevOpen.id : null, timer: 0, prevPage: currentPage, prevExpanded: new Set(expandedSurveyIds),
-        ui: { tracksPanelExpanded, mapToolsExpanded, findButtonsMin, findsFilterExpanded, newSurveyPanelOpen, expandedFindIds: new Set(expandedFindIds) } };
+        ui: { tracksPanelExpanded, mapToolsExpanded, findButtonsMin, findsFilterExpanded, newSurveyPanelOpen, expandedFindIds: new Set(expandedFindIds), mapMode, tileGridExpanded, fsTopMin, fsFindMin } };
+    mapMode = 'detect'; tileGridExpanded = true; fsTopMin = false; fsFindMin = false;
     expandedSurveyIds.delete('__tour'); expandedSurveyIds.add('__seen___tour');
     findButtonsMin = false;
     render();
@@ -3898,6 +3987,11 @@ function tourEnd(finished) {
     finds = (Array.isArray(finds) ? finds : []).filter(f => !(f && f.surveyId === '__tour'));
     if (st.prevOpenId) { const m = surveys.find(x => x.id === st.prevOpenId); if (m) m.status = 'Open'; }
     expandedSurveyIds = st.prevExpanded || expandedSurveyIds;
+    try { if (pocketLocked) pocketLock(false); } catch (e) {}
+    try { if (gridAdjusting) finishGridAdjust(true); } catch (e) {}
+    try { if (isMapFullscreen) exitMapFullscreen(); } catch (e) {}
+    fsBgPanelOpen = false;
+    if (st.ui) { mapMode = st.ui.mapMode; tileGridExpanded = st.ui.tileGridExpanded; fsTopMin = st.ui.fsTopMin; fsFindMin = st.ui.fsFindMin; }
     if (st.ui) { tracksPanelExpanded = st.ui.tracksPanelExpanded; mapToolsExpanded = st.ui.mapToolsExpanded; findButtonsMin = st.ui.findButtonsMin; findsFilterExpanded = st.ui.findsFilterExpanded; newSurveyPanelOpen = st.ui.newSurveyPanelOpen; expandedFindIds = st.ui.expandedFindIds; }
     exploreStakeBoxOpen = false;
     const el = document.getElementById('tour-layer'); if (el) el.remove();
@@ -3943,7 +4037,7 @@ function tourShowStep() {
         const t = step.target ? step.target() : null;
         tourState.el = t || null; tourState.resolve = step.target || null;   // found again if the page redraws
         if (t) t.scrollIntoView({ block: 'center', behavior: 'instant' });
-        setTimeout(() => { tourPlace(); tourDrawCard(); tourSpeak(step.text); tourArmAuto(step.text); }, 260);
+        setTimeout(() => { tourPlace(); tourDrawCard(); tourSpeak(step.say || step.text); tourArmAuto(step.say || step.text); }, 260);
     }, step.page ? 450 : 50);
 }
 function tourPlace() {
@@ -4008,6 +4102,7 @@ function tourDrawCard() {
         <div style="height:4px;background:#e5e7eb;border-radius:4px;margin-bottom:10px;"><div style="height:4px;width:${Math.round((i + 1) / n * 100)}%;background:#22c55e;border-radius:4px;"></div></div>
         ${chip ? `<div style="margin-bottom:6px;">${chip}</div>` : ''}
         <div style="font-size:17px;line-height:1.4;color:#111827;">${tourState.pendingTab ? '<i class="fas fa-hand-point-down" style="color:#ca8a04;margin-right:6px;"></i>' : ''}${escapeHtml(tourState.cardText || tourCurrentStep().text)}</div>
+        ${!tourState.pendingTab && tourCurrentStep().img ? `<div style="margin-top:10px;">${tourCurrentStep().img}</div>` : ''}
         <div style="display:flex;gap:8px;margin-top:12px;align-items:center;">
             ${ib('tourSetMuted(!tourMuted())', tourMuted() ? 'fa-volume-mute' : 'fa-volume-up', tourMuted() ? 'Turn the voice on' : 'Turn the voice off', 'height:44px;width:44px;')}
             ${i > 0 ? b('tourBack()', '<i class="fas fa-arrow-left"></i>', '#f3f4f6', '#374151', 'width:52px;') : ''}
@@ -4108,9 +4203,9 @@ function renderMorePage() {
     return `
     <div class="p-4 space-y-3">
         <h2 class="text-3xl font-bold text-primary mb-2">More</h2>
-        <p class="text-xs text-gray-500 -mt-1 mb-3">Detekta V2.66 · A Metal Detecting App</p>
+        <p class="text-xs text-gray-500 -mt-1 mb-3">Detekta V2.68 · A Metal Detecting App</p>
         ${item('Tours', 'fa-play-circle', 'Guided tours', 'Spoken tours of Detekta, step by step', 'bg-green-600')}
-        ${item('Settings', 'fa-cog', 'Settings', 'Profile, detector, quick buttons, photos, about', 'bg-slate-600')}
+        ${item('Settings', 'fa-cog', 'Settings', 'Colours, profile, detector, quick buttons, photos, about', 'bg-slate-600')}
         ${item('Export', 'fa-file-export', 'Export &amp; Import', 'Backups, galleries, GPX, PDF report', 'bg-emerald-600')}
         ${item('Help', 'fa-question-circle', 'Help', 'How to use Detekta', 'bg-sky-600')}
         <p class="text-xs text-gray-400 text-center pt-2">${APP_NAME} · v${APP_VERSION}</p>
@@ -4315,8 +4410,8 @@ function renderHelpPage() {
 
       <!-- BRIGHT SUNLIGHT -->
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
-        <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-sun"></i> Bright Sunlight</h3>
-        <p class="text-sm text-gray-700">Tap <strong>Sunlight</strong> at the top of any screen for high contrast (on the Map screen it is in the dig panel at the top: tap the dig name to open the panel if it is minimised): black on white, bolder and slightly bigger text, and heavy outlines on buttons and map pins. Tap it again to go back to normal colours. Detekta remembers your choice.</p>
+        <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-adjust"></i> Bold colours</h3>
+        <p class="text-sm text-gray-700">Detekta uses bold, high-contrast colours: black on white, bolder text, and heavy outlines on buttons and map pins. They're easier to read in the field, especially in bright light. If you'd prefer softer colours, go to <strong>More → Settings → Colours</strong> and untick the box. Detekta remembers your choice.</p>
       </div>
 
       <!-- HOW FINDS WORK -->
@@ -4622,8 +4717,8 @@ function renderHelpPage() {
           </div>
 
           <div>
-            <p class="text-sm font-bold text-gray-700 mb-1">Place map, and Sunlight mode</p>
-            <p class="text-xs text-gray-500 mb-2">The Place map shows every visit to one place together, coloured by stage or by visit. Sunlight mode gives black-on-white with heavy outlines for bright days.</p>
+            <p class="text-sm font-bold text-gray-700 mb-1">Place map, and bold colours</p>
+            <p class="text-xs text-gray-500 mb-2">The Place map shows every visit to one place together, coloured by stage or by visit. Bold colours give black-on-white with heavy outlines, easy to read on bright days.</p>
             <div class="grid grid-cols-2 gap-2">
               <img src="assets/shot-place-map.jpg" loading="lazy" alt="Place map coloured by visit" class="rounded-lg border border-gray-200 w-full">
               <img src="assets/shot-sunlight.jpg" loading="lazy" alt="Map in Sunlight high-contrast mode" class="rounded-lg border border-gray-200 w-full">
@@ -10834,7 +10929,7 @@ function setHighContrast(on) {
 }
 function toggleHighContrast() {
     setHighContrast(!isHighContrast());
-    showMessage(isHighContrast() ? 'High contrast on — for bright sunlight.' : 'High contrast off.', 'info');
+    showMessage(isHighContrast() ? 'Bold colours on.' : 'Softer colours on. You can switch back here any time.', 'info');
 }
 
 function showMessage(message, type = 'info') {
@@ -14267,7 +14362,7 @@ function digHasContent(survey) {
         || nTrackPts > 1;
 }
 function digNeedsBackup(survey) {
-    if (!survey || survey.isDemo || survey.status === 'Archived') return false;
+    if (!survey || survey.isDemo || survey.id === '__tour' || survey.status === 'Archived') return false;
     if (!digHasContent(survey)) return false;
     if (!survey.lastExportedAt) return true;
     if (!survey.lastExportedSig) {
@@ -20890,10 +20985,6 @@ if (!openSurvey) {
                 ${mapSummaryExpanded ? `
                 <div class="px-4 pt-3 flex items-center justify-between gap-2 cursor-pointer select-none" onclick="toggleMapSummary()">
                     <h2 class="text-3xl font-bold text-primary leading-none">Map</h2>
-                    <button id="hc-toggle-btn" type="button" onclick="event.stopPropagation(); toggleHighContrast()" title="High contrast for bright sunlight"
-                            aria-pressed="${isHighContrast() ? 'true' : 'false'}"
-                            class="flex-none px-3 py-1.5 rounded-full border-2 border-gray-300 bg-white text-gray-800 font-bold text-sm flex items-center gap-2">
-                        <i class="fas fa-sun"></i><span>Sunlight</span></button>
                 </div>` : ''}
                 <div class="px-4 py-3 ${_borderCls} flex items-center justify-between cursor-pointer select-none"
                      onclick="toggleMapSummary()">
@@ -21294,6 +21385,16 @@ function renderSettingsPage() {
 return `
         <div class="p-4">
             <h2 class="text-3xl font-bold text-primary mb-6">Settings &amp; Local Data Management</h2>
+
+            <!-- Bold colours: the standard look -->
+            <div class="bg-white p-4 rounded-xl shadow-lg mb-6 border border-gray-100" id="settings-hc-card">
+                <h3 class="text-lg font-semibold text-gray-700 mb-3"><i class="fas fa-adjust mr-1"></i> Colours</h3>
+                <label class="flex items-start gap-3 cursor-pointer">
+                    <input type="checkbox" class="mt-1 h-5 w-5" ${isHighContrast() ? 'checked' : ''} onchange="setHighContrast(this.checked); showMessage(this.checked ? 'Bold colours on.' : 'Softer colours on. You can switch back here any time.', 'info')">
+                    <span><span class="font-semibold text-gray-800">Bold, high-contrast colours (recommended)</span>
+                        <span class="block text-sm text-gray-600">Black outlines, bold text and strong colours: easier to read, especially outdoors. Untick for softer colours.</span></span>
+                </label>
+            </div>
 
             <!-- 1. YOUR PROFILE -->
             <div class="bg-white p-4 rounded-xl shadow-lg mb-6 border border-gray-100">
@@ -23390,6 +23491,7 @@ function formatFindLoggedDateTime(find) {
 
 /** V1.94: the Sunlight button sits at the right of each page's big title (the old title bar is gone). */
 function addSunlightToPageTitle() {
+    return;   // V2.67: bold colours are the standard; the switch is in Settings
     try {
         const app = document.getElementById('app-content'); if (!app) return;
         const h2 = app.querySelector('h2.text-3xl');
