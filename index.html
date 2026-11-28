@@ -352,7 +352,7 @@ return maplibregl$1;
     <header class="bg-white shadow-md fixed top-0 left-0 right-0 z-40" style="display:none" aria-hidden="true"><!-- V1.94: hidden - Sunlight sits beside each page title -->
         <div class="container mx-auto max-w-lg">
             <div class="flex items-center justify-between p-4">
-              <h1 class="text-xl font-extrabold text-primary leading-tight">Detekta V2.68
+              <h1 class="text-xl font-extrabold text-primary leading-tight">Detekta V2.70
                   <span class="block text-xs font-semibold text-gray-500">A Metal Detecting App</span></h1>
 
                 <div class="hidden sm:flex space-x-2">
@@ -2038,7 +2038,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '2.68.0';         // change whenever you publish
+const APP_VERSION = '2.70.0';         // change whenever you publish
 const APP_BUILD = '2026-11-04';      // optional, you can keep as a date string
 
         
@@ -3705,7 +3705,8 @@ const TOUR_SUBPAGE = { Export: 'Export & Import', Settings: 'Settings', Help: 'H
 function tourTabButton(tab) { return tourVisible(`nav .nav-btn[data-page="${tab}"]`) || tourVisible(`.nav-btn[data-page="${tab}"]`); }
 function tourTabText(page) {
     const tab = TOUR_TAB_OF[page], name = TOUR_TAB_INFO[tab][0];
-    return TOUR_SUBPAGE[page] ? `Tap ${name} at the bottom of the screen, then ${TOUR_SUBPAGE[page]}.` : `Tap ${name} at the bottom of the screen.`;
+    return TOUR_SUBPAGE[page] ? `Next, we'll go to ${TOUR_SUBPAGE[page]}. To get there yourself, you tap ${name} at the bottom of the screen, then ${TOUR_SUBPAGE[page]}.`
+                              : `Next, we'll go to ${name}. To get there yourself, you tap ${name} at the bottom of the screen.`;
 }
 function tourShowTabPhase(step) {
     const tab = TOUR_TAB_OF[step.page];
@@ -3759,21 +3760,25 @@ const TOURS = {
     start: { title: 'Getting Started', mins: 3, icon: 'fa-flag-checkered', steps: [
         { text: "Welcome to Detekta. This short tour shows you the basics: what to tap, what it does, and why it's useful. It uses a practice dig, so nothing of yours is changed. Tap Next when you're ready, or the cross to stop at any time." },
         { page: 'Home', target: () => { const b = tourTabButton('Home'); return b ? (b.closest('nav') || b.parentElement) : null; },
-          text: "Detekta has five tabs along the bottom of the screen: Digs, Map, Finds, Explore and More. Tap a tab to move to that part of the app. The tab you're on is lit up, so you always know where you are." },
+          cycle: [['Digs', () => tourTabButton('Home')], ['Map,', () => tourTabButton('Compass')], ['Finds', () => tourTabButton('Finds')], ['Explore', () => tourTabButton('Explore')], ['More', () => tourTabButton('More')],
+                  ['Tapping a tab', () => { const b = tourTabButton('Home'); return b ? (b.closest('nav') || b.parentElement) : null; }]],
+          text: "Detekta has five tabs along the bottom of the screen: Digs, Map, Finds, Explore and More. Tapping a tab takes you to that part of the app, and the tab you're on is lit up, so you always know where you are." },
         { page: 'Home', target: TOUR_DIG,
-          text: "This is the Digs tab. A dig is one permission, field or beach. The dig at the top is the open dig, and every find you log goes into it, so each field's finds stay together. For this tour it's a practice dig called Tour Dig." },
+          text: "This is what you see when you tap Digs at the bottom of the screen. A dig is one permission, field or beach. The dig at the top is the open dig, and every find you log goes into it, so each field's finds stay together. For this tour, it's a practice dig called Tour Dig." },
         { page: 'Home', target: () => document.querySelector('div[onclick^="newSurveyPanelOpen ?"]'),
-          text: "Tap Create New Dig when you get a new permission. Add the landowner, the place and notes about the land, so everything about that permission is kept in one place." },
+          text: "When you get a new permission, you tap Create New Dig. Add the landowner, the place and notes about the land, so everything about that permission is kept in one place." },
         { page: 'Home', target: () => document.getElementById('active-surveys-list'),
-          text: "Your other digs are listed below. Tap the three dots on a dig to rename it, start a new season, put it in a folder or archive it, which keeps the list tidy as you collect permissions." },
+          text: "Your other digs are listed below. The three dots on a dig let you rename it, start a new season, put it in a folder or archive it, which keeps the list tidy as you collect permissions." },
         { page: 'Compass', target: () => tourVisible('#target-map-container'),
-          text: "This is the Map tab. It shows the open dig: your finds, your tracks, and your position as a blue dot. Pinch to zoom in and out, and drag to move around." },
-        { page: 'Compass', target: () => { const b = TOUR_FINDBTN(); return b ? b.closest('.rounded-xl') : null; },
-          text: "When you dig something up, tap one of these buttons. Detekta saves the find at the exact spot where you're standing, so you'll always know where it came from." },
+          text: "This is what you see when you tap Map at the bottom of the screen. It shows the open dig: your finds, your tracks, and your position as a blue dot. Pinch to zoom in and out, and drag to move around." },
+        { page: 'Compass', setup: () => { findButtonsMin = false; }, target: () => { const b = TOUR_FINDBTN(); return b ? b.closest('.rounded-xl') : null; },
+          text: "When you dig something up, you tap one of these buttons. Detekta saves the find at the exact spot where you're standing, so you'll always know where it came from." },
         { page: 'Finds', target: () => document.getElementById('finds-list'),
-          text: "The Finds tab lists everything you've found, newest first, from all your digs. Tap a find to add photos and details." },
+          text: "This is what you see when you tap Finds at the bottom of the screen. It lists everything you've found, newest first, from all your digs." },
+        { page: 'Finds', setup: () => { expandedFindIds.delete('__tf1'); }, target: () => { const c = TOUR_FC('__tf1'), i = c && c.querySelector('.fa-chevron-down, .fa-chevron-up'); return i || c; },
+          text: "Each find has a small arrow on its right. Tapping the find, or its arrow, opens it, to show its photos, details and position. Tapping it again closes it, which keeps the list tidy." },
         { page: 'Finds', target: () => tourTabButton('More'),
-          text: "That's the basics. Under More, then Guided tours, there are tours of each part of Detekta: finds, the map buttons, detect and scout, tracks, the pocket lock, the Tile Grid, research, reports and settings. Happy hunting!" }
+          text: "That's the basics. Whenever you'd like more tours, tap More at the bottom of the screen, then Guided tours. Happy hunting!" }
     ] },
     finds: { title: 'Finds in depth', mins: 4, icon: 'fa-trophy', steps: [
         { text: "This tour shows how to log finds quickly in the field, then add the details later, and find your way back to them." },
@@ -3782,7 +3787,7 @@ const TOURS = {
         { page: 'Compass', target: () => { const b = tourVisible('.compass-photo-btn'); return b ? b.parentElement : null; },
           text: "The coloured buttons take a photo first, then save the find with it. Each colour stands for a range of target numbers from your detector, so the find is saved with roughly the right number. You can change the ranges in Settings." },
         { page: 'Compass', target: () => { const b = TOUR_FINDBTN(); const p = b && b.closest('.rounded-xl'); return p ? ([...p.querySelectorAll('button')].find(x => /STAKE/.test(x.textContent)) || p) : null; },
-          text: "Tap STAKE to mark a spot without logging a find: a hotspot to come back to, a gate, or where you parked. Stakes show on the map in purple." },
+          text: "Tap STAKE to mark a spot without logging a find: a hotspot to revisit, a gate, or where you parked. Stakes show on the map in purple." },
         { page: 'Finds', setup: () => { expandedFindIds.add('__tf1'); }, target: () => TOUR_FC('__tf1'),
           text: "On the Finds tab, tap a find to open it. The badges show its stage and its type at a glance." },
         { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('.grid-cols-3.text-xs') : null; },
@@ -3794,7 +3799,7 @@ const TOURS = {
         { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('a[href*="google.com/maps"]') : null; },
           text: "Tap Google Maps to open the find's spot in Google Maps. It's useful for getting back to a field by car, or sending someone the exact place." },
         { img: TOUR_GM_PICTURE,
-          text: "In Google Maps, tap Directions, choose driving or walking, then tap Start. Google Maps needs signal. Out in the field, Detekta's own map shows you where your finds are, even with no signal." },
+          text: "In Google Maps, tap Directions, choose driving or walking, then tap Start. Google Maps needs an internet connection. Out in the field, Detekta's own map shows you where your finds are, even with no internet connection." },
         { page: 'Finds', target: () => document.querySelector('[onclick="openInlineFindQr(\'__tf1\')"]'),
           text: "Tap Show QR, and a friend can scan it to add this find to their own Detekta. Share Find sends it by WhatsApp, email or any other app." },
         { page: 'Finds', setup: () => { findsFilterExpanded = true; }, target: () => { const b = document.querySelector('[onclick="toggleFindsFilter()"]'); return b ? (b.closest('.rounded-xl') || b) : null; },
@@ -3831,13 +3836,13 @@ const TOURS = {
         { text: "Detekta has two ways of working a field: Detect, for searching properly and digging, and Scout, for a quick walk over new ground to see where it's worth searching." },
         { page: 'Compass', target: () => { const b = document.querySelector('[onclick="setMapMode(\'detect\')"]'); return b ? b.parentElement : null; },
           text: "Tap Detect or Scout to switch. Detect gives you the find buttons and the Tile Grid." },
-        { page: 'Compass', setup: () => { mapMode = 'scout'; }, target: () => { const b = document.querySelector('[onclick="logScoutDot(\'iron\')"]'); return b ? b.parentElement : null; },
+        { page: 'Compass', setup: () => { mapMode = 'scout'; }, target: () => { const b = tourVisible('[onclick="logScoutDot(\'iron\')"]'); return b ? b.parentElement : null; },
           text: "In Scout, walk quickly and tap IRON for every iron signal, without digging. Tap GOOD SIGNAL for anything promising. Iron shows where people lived and worked, so lots of iron is a good sign, and no iron means move on." },
         { page: 'Compass', target: () => tourVisible('#target-map-container'),
           text: "Each tap leaves a dot on the map: grey for iron and green for good signals. Where the dots cluster together is your hotspot." },
-        { page: 'Compass', target: () => document.querySelector('[onclick="undoScoutDot()"]'),
+        { page: 'Compass', target: () => tourVisible('[onclick="undoScoutDot()"]'),
           text: "Tapped by mistake? Undo last removes the last dot." },
-        { page: 'Compass', target: () => document.querySelector('[onclick="gridHere()"]'),
+        { page: 'Compass', target: () => tourVisible('[onclick="gridHere()"]'),
           text: "When you're standing in a cluster, tap Grid here. Detekta puts a fifteen-metre Tile Grid around you and switches to Detect, so you can search the hotspot properly.", say: "When you're standing in a cluster, tap Grid here. Detekta puts a fifteen metre Tile Grid around you and switches to Detect, so you can search the hotspot properly." },
         { page: 'Compass', setup: () => { mapMode = 'detect'; }, target: () => { const b = document.querySelector('[onclick="setMapMode(\'detect\')"]'); return b ? b.parentElement : null; },
           text: "Tap Detect any time to go back to searching and logging finds. That's Detect and Scout." }
@@ -3864,7 +3869,7 @@ const TOURS = {
         { page: 'Compass', setup: () => { try { pocketLock(true); } catch (e) {} }, target: () => document.getElementById('pocket-lock-info'),
           text: "The screen goes black, which saves battery, and ignores every touch. It shows the time, how long you've been tracking, and the distance, so you can check without unlocking." },
         { page: 'Compass', target: () => document.getElementById('pocket-unlock'),
-          text: "To unlock, hold your finger on the padlock for five seconds, until the green ring is complete. A brush from a pocket can't do that, so it only unlocks when you mean it to." },
+          text: "To unlock, hold your finger on the padlock for five seconds, until the green ring is complete. A brush from a pocket can't do that, so it only unlocks when you really want it unlocked." },
         { page: 'Settings', setup: () => { try { pocketLock(false); } catch (e) {} }, target: () => { const c = document.querySelector('input[onchange="setPocketAutoLockEnabled(this.checked)"]'); return c ? c.closest('label') : null; },
           text: "In Settings you can have the pocket lock come on by itself, after thirty seconds without a touch while you're tracking. First a countdown appears for ten seconds, with Not now and Not this session buttons, in case you're still looking at the screen." },
         { page: 'Settings', target: () => { const c = document.querySelector('input[onchange="setPocketBuzzOn(this.checked)"]'); return c ? c.closest('label') : null; },
@@ -4023,6 +4028,7 @@ function tourBuildLayer() {
 }
 function tourShowStep() {
     if (!tourState) return;
+    tourStopCycle();
     { const c = document.getElementById('tour-card'); if (c) c.style.opacity = '0'; }   // hidden while the page changes
     clearTimeout(tourState.timer); tourStopVoice();
     const step = tourCurrentStep();
@@ -4037,7 +4043,7 @@ function tourShowStep() {
         const t = step.target ? step.target() : null;
         tourState.el = t || null; tourState.resolve = step.target || null;   // found again if the page redraws
         if (t) t.scrollIntoView({ block: 'center', behavior: 'instant' });
-        setTimeout(() => { tourPlace(); tourDrawCard(); tourSpeak(step.say || step.text); tourArmAuto(step.say || step.text); }, 260);
+        setTimeout(() => { tourPlace(); tourDrawCard(); tourSpeak(step.say || step.text); tourStartCycle(step, step.say || step.text); tourArmAuto(step.say || step.text); }, 260);
     }, step.page ? 450 : 50);
 }
 function tourPlace() {
@@ -4138,9 +4144,28 @@ function tourSpeak(text) {
         if (tourVoice) { u.voice = tourVoice; u.lang = tourVoice.lang; } else u.lang = 'en-GB';
         u.rate = 1; u.pitch = 1;
         u.onend = () => { if (tourState && tourState.auto && tourState.speaking === u) tourState.timer = setTimeout(() => { if (tourState && tourState.pendingTab) tourTabGo(); else tourNext(); }, tourState.pendingTab ? 600 : 1200); };
+        u.onboundary = e => { if (tourState && tourState.speaking === u && typeof e.charIndex === 'number') tourCycleBoundary(e.charIndex); };
         if (tourState) tourState.speaking = u;
         speechSynthesis.speak(u);
     } catch (e) {}
+}
+/** V2.69: move the highlight along as the voice reaches each word in step.cycle (e.g. each tab in turn).
+ *  Uses the voice's own word timings where the phone gives them, otherwise an estimate. */
+function tourStopCycle() { if (tourState) { (tourState.cycleTimers || []).forEach(clearTimeout); tourState.cycleTimers = []; tourState.cycleMarks = null; } }
+function tourCycleTo(fn) { if (!tourState) return; const el = fn(); if (el) { tourState.el = el; tourState.resolve = fn; tourPlace(); } }
+function tourStartCycle(step, text) {
+    tourStopCycle(); if (!tourState || !step.cycle || tourState.pendingTab) return;
+    let from = 0;
+    const marks = step.cycle.map(([frag, fn]) => { const i = text.indexOf(frag, from); if (i >= 0) from = i + frag.length; return [i, fn]; }).filter(m => m[0] >= 0);
+    tourState.cycleMarks = marks; tourState.cycleAt = -1;
+    const secs = text.split(/\s+/).length * (tourMuted() ? 0.4 : 60 / 165);
+    marks.forEach(([i, fn], k) => tourState.cycleTimers.push(setTimeout(() => { if (tourState && tourState.cycleMarks === marks) { tourState.cycleAt = k; tourCycleTo(fn); } }, 250 + (i / text.length) * secs * 1000)));
+}
+function tourCycleBoundary(charIndex) {
+    if (!tourState || !tourState.cycleMarks) return;
+    (tourState.cycleTimers || []).forEach(clearTimeout); tourState.cycleTimers = [];
+    let k = -1; tourState.cycleMarks.forEach(([i], j) => { if (i <= charIndex) k = j; });
+    if (k >= 0 && k !== tourState.cycleAt) { tourState.cycleAt = k; tourCycleTo(tourState.cycleMarks[k][1]); }
 }
 /** Play all: move on after the voice has finished, or after reading time when the voice is off. */
 function tourArmAuto(text) {
@@ -4170,7 +4195,7 @@ function renderToursPage() {
         <label class="flex items-center gap-3 bg-white rounded-xl border border-gray-100 p-4 shadow">
             <input type="checkbox" class="h-5 w-5" ${tourMuted() ? '' : 'checked'} onchange="tourSetMuted(!this.checked)">
             <span><span class="font-semibold text-gray-800">Read the tours aloud</span>
-                <span class="block text-sm text-gray-600">Uses your phone's own voice, so it works with no signal.${'speechSynthesis' in window ? '' : ' This browser has no voice, so the captions are shown on their own.'}</span></span></label>
+                <span class="block text-sm text-gray-600">Uses your phone's own voice, so it works with no internet connection.${'speechSynthesis' in window ? '' : ' This browser has no voice, so the captions are shown on their own.'}</span></span></label>
     </div>`;
 }
 function tourWelcomeHtml() {
@@ -4203,7 +4228,7 @@ function renderMorePage() {
     return `
     <div class="p-4 space-y-3">
         <h2 class="text-3xl font-bold text-primary mb-2">More</h2>
-        <p class="text-xs text-gray-500 -mt-1 mb-3">Detekta V2.68 · A Metal Detecting App</p>
+        <p class="text-xs text-gray-500 -mt-1 mb-3">Detekta V2.70 · A Metal Detecting App</p>
         ${item('Tours', 'fa-play-circle', 'Guided tours', 'Spoken tours of Detekta, step by step', 'bg-green-600')}
         ${item('Settings', 'fa-cog', 'Settings', 'Colours, profile, detector, quick buttons, photos, about', 'bg-slate-600')}
         ${item('Export', 'fa-file-export', 'Export &amp; Import', 'Backups, galleries, GPX, PDF report', 'bg-emerald-600')}
