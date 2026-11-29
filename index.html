@@ -354,7 +354,7 @@ return maplibregl$1;
     <header class="bg-white shadow-md fixed top-0 left-0 right-0 z-40" style="display:none" aria-hidden="true"><!-- V1.94: hidden - Sunlight sits beside each page title -->
         <div class="container mx-auto max-w-lg">
             <div class="flex items-center justify-between p-4">
-              <h1 class="text-xl font-extrabold text-primary leading-tight">Detekta V2.75
+              <h1 class="text-xl font-extrabold text-primary leading-tight">Detekta V2.76
                   <span class="block text-xs font-semibold text-gray-500">A Metal Detecting App</span></h1>
 
                 <div class="hidden sm:flex space-x-2">
@@ -2046,7 +2046,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '2.75.0';         // change whenever you publish
+const APP_VERSION = '2.76.0';         // change whenever you publish
 const APP_BUILD = '2026-11-04';      // optional, you can keep as a date string
 
         
@@ -4239,7 +4239,7 @@ function renderMorePage() {
     return `
     <div class="p-4 space-y-3">
         <h2 class="text-3xl font-bold text-primary mb-2">More</h2>
-        <p class="text-xs text-gray-500 -mt-1 mb-3">Detekta V2.75 · A Metal Detecting App</p>
+        <p class="text-xs text-gray-500 -mt-1 mb-3">Detekta V2.76 · A Metal Detecting App</p>
         ${item('Tours', 'fa-play-circle', 'Guided tours', 'Spoken tours of Detekta, step by step', 'bg-green-600')}
         ${item('Settings', 'fa-cog', 'Settings', 'Colours, profile, detector, quick buttons, photos, about', 'bg-slate-600')}
         ${item('Export', 'fa-file-export', 'Export &amp; Import', 'Backups, galleries, GPX, PDF report', 'bg-emerald-600')}
@@ -18951,7 +18951,7 @@ function fitExploreBetweenBars() {
     pg.style.bottom = (navShown ? Math.max(0, Math.round(window.innerHeight - nav.getBoundingClientRect().top)) : 0) + 'px';
     try { if (exploreMap) exploreMap.resize(); } catch (e) {}
 }
-window.addEventListener('resize', () => { if (currentPage === 'Explore') fitExploreBetweenBars(); });
+window.addEventListener('resize', () => { if (currentPage === 'Explore') { fitExploreBetweenBars(); fitExploreButtons(); } });
 
 /** Binoculars on the map: open Explore looking at exactly the same place and zoom. */
 function exploreFromMap() {
@@ -19233,6 +19233,7 @@ function syncExploreMap() {
     const slot = document.getElementById('explore-map-slot');
     if (!slot) return;
     fitExploreBetweenBars();
+    fitExploreButtons(); setTimeout(fitExploreButtons, 300);
     setTimeout(startExploreGps, 0);
     if (!ensureExploreMap(slot)) {
         slot.innerHTML = '<p class="p-6 text-center text-gray-600">This phone or browser cannot show the map.</p>';
@@ -19413,6 +19414,19 @@ function exploreSaveStake() {
 // V2.75: quick stakes. A tap puts "Stake 1", "Stake 2"... at the cross, straight into the open dig.
 // Press and hold for the full form (a name, or a research dig). No dig open: the form, as before.
 let stakeHoldTimer = null, stakeHoldFired = false, stakeSnackTimer = null;
+let exploreBasePick = false;   // V2.76: the map-background choices are showing
+/** V2.76: if a short screen would put the right-hand buttons under the search bar, shrink them a little to fit. */
+function fitExploreButtons() {
+    const col = document.getElementById('explore-btn-col'), inp = document.getElementById('explore-search-input');
+    if (!col || !inp) return;
+    const form = inp.closest('form') || inp, limit = form.getBoundingClientRect().bottom + 6;
+    const btns = [...col.children].map(c => c.tagName === 'BUTTON' ? c : c.querySelector('#explore-base-btn')).filter(Boolean);
+    for (const [size, gap] of [[48, 8], [42, 6], [38, 5], [34, 4]]) {
+        btns.forEach(b => { b.style.width = size + 'px'; b.style.height = size + 'px'; b.style.fontSize = Math.round(size * 0.38) + 'px'; });
+        col.style.gap = gap + 'px';
+        if (col.getBoundingClientRect().top >= limit) break;
+    }
+}
 function exploreOpenStakeForm() {
     exploreSelected = null; exploreStakeBoxOpen = true; render();
     setTimeout(() => { const i = document.getElementById('explore-stake-name'); if (i) i.focus(); }, 60);
@@ -19632,7 +19646,7 @@ function renderExplorePage() {
                     <button type="button" onclick="toggleExploreCredits()" title="Map credits" aria-label="Map credits"
                             class="fs-ctl w-8 h-8 rounded-full flex items-center justify-center text-sm"><i class="fas fa-info"></i></button>
                 </div>
-                <div class="flex flex-col items-end gap-2" style="pointer-events:auto;">
+                <div id="explore-btn-col" class="flex flex-col items-end gap-2" style="pointer-events:auto;">
                     <button type="button" onclick="toggleExploreFullscreen()" title="${exploreFullscreen ? 'Leave full screen' : 'Full screen'}" aria-label="${exploreFullscreen ? 'Leave full screen' : 'Full screen'}"
                             class="fs-ctl w-12 h-12 rounded-xl flex items-center justify-center ${exploreFullscreen ? 'fs-ctl-on' : ''}"><i class="fas ${exploreFullscreen ? 'fa-compress' : 'fa-expand'}"></i></button>
                     <button type="button" onclick="pocketLock(true)" title="Pocket lock" aria-label="Pocket lock"
@@ -19640,13 +19654,17 @@ function renderExplorePage() {
                     <button type="button" id="explore-stake-btn" title="Stake here (tap). Press and hold for more choices." aria-label="Stake here"
                             onpointerdown="stakeBtnDown(event)" onpointerup="stakeBtnUp(event)" onpointerleave="stakeBtnCancel()" onpointercancel="stakeBtnCancel()" oncontextmenu="return false"
                             class="w-12 h-12 rounded-xl flex items-center justify-center shadow bg-purple-600 text-white text-lg" style="touch-action:none;-webkit-touch-callout:none;user-select:none;"><i class="fas fa-map-marker-alt"></i></button>
-                    <div class="fs-panel rounded-xl p-1 flex flex-col gap-1">
-                        ${[['outdoor', 'fa-mountain', 'Outdoor map'], ['satellite', 'fa-globe-europe', 'Satellite'], ['oldmap', 'fa-scroll', 'Old map']].map(([k, ic, t]) => {
-                            const on = getExploreBase() === k;
-                            return `<button type="button" onclick="setExploreBase('${k}')" title="${t}" aria-label="${t}" aria-pressed="${on}"
-                                    class="w-10 h-10 rounded-lg flex items-center justify-center ${on ? 'text-white' : 'text-gray-700'}"
-                                    style="${on ? 'background-color: rgb(var(--color-primary));' : ''}"><i class="fas ${ic}"></i></button>`;
-                        }).join('')}
+                    <!-- V2.76: one button for the map background; the three choices pop out beside it -->
+                    <div style="position:relative;">
+                        ${(() => { const B = [['outdoor', 'fa-mountain', 'Outdoor'], ['satellite', 'fa-globe-europe', 'Satellite'], ['oldmap', 'fa-scroll', 'Old map']], cur = B.find(x => x[0] === getExploreBase()) || B[0];
+                            return `<button type="button" id="explore-base-btn" onclick="exploreBasePick=!exploreBasePick;render()" title="Map background: ${cur[2]}" aria-label="Map background: ${cur[2]}" aria-expanded="${exploreBasePick}"
+                                    class="fs-ctl w-12 h-12 rounded-xl flex items-center justify-center ${exploreBasePick ? 'fs-ctl-on' : ''}"><i class="fas ${cur[1]}"></i></button>
+                            ${exploreBasePick ? `<div class="fs-panel rounded-xl p-1 flex gap-1" style="position:absolute;right:calc(100% + 8px);top:50%;transform:translateY(-50%);">
+                                ${B.map(([k, ic, t]) => { const on = getExploreBase() === k;
+                                    return `<button type="button" onclick="exploreBasePick=false;setExploreBase('${k}')" title="${t}" aria-label="${t}" aria-pressed="${on}"
+                                            class="rounded-lg flex flex-col items-center justify-center ${on ? 'text-white' : 'text-gray-700'}"
+                                            style="width:58px;height:52px;font-size:11px;font-weight:700;line-height:1.1;${on ? 'background-color: rgb(var(--color-primary));' : ''}"><i class="fas ${ic}" style="font-size:18px;margin-bottom:3px;"></i>${t}</button>`; }).join('')}
+                            </div>` : ''}`; })()}
                     </div>
                     <button type="button" onclick="exploreGoToMe()" title="Go to my position" class="fs-ctl w-12 h-12 rounded-xl flex items-center justify-center"><i class="fas fa-location-arrow"></i></button>
                     ${mapRotateBtnHtml('', true)}
