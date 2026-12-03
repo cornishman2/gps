@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Detekta: Wales LiDAR test</title>
+<style>body{font-family:system-ui,sans-serif;margin:16px;background:#f4f1ea;color:#222}h1{font-size:20px}.ok{color:#17803d;font-weight:700}.bad{color:#b42318;font-weight:700}#log p{margin:6px 0}canvas{width:100%;max-width:420px;border:1px solid #999;margin-top:8px;image-rendering:auto}button{font-size:16px;padding:10px 14px;margin:4px 4px 4px 0}</style>
+<script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script></head>
+<body><h1>Wales LiDAR test</h1>
+<p>This checks whether Detekta can now read the Welsh Government's LiDAR, after their change today. It needs an internet connection.</p>
+<button onclick="run('caerphilly')">Caerphilly Castle</button><button onclick="run('dyke')">Offa's Dyke (Knighton)</button><button onclick="run('bryn')">Bryn Celli Ddu, Anglesey</button>
+<div id="log"></div><canvas id="c" width="512" height="512"></canvas>
+<script>
+const URL_HS='https://dmwproductionblob.blob.core.windows.net/cogs/dtm_1m_wales_hillshade_2020_23_cubic_cog.tif';
+const SITES={caerphilly:[315500,187100,'Caerphilly Castle'],dyke:[328500,272500,"Offa's Dyke near Knighton"],bryn:[250800,370200,'Bryn Celli Ddu']};
+const log=(t,c)=>{const p=document.createElement('p');p.innerHTML=t;if(c)p.className=c;document.getElementById('log').appendChild(p)};
+let tiff=null;
+async function run(k){document.getElementById('log').innerHTML='';const [x,y,name]=SITES[k];
+ try{log('1. Asking the Welsh storage account for the start of the file...');
+  const r=await fetch(URL_HS,{headers:{Range:'bytes=0-1023'}});
+  log('Reply: '+r.status+' '+(r.headers.get('content-range')||''), r.status===206?'ok':'bad');
+  if(r.status!==206&&r.status!==200)return;
+  log('✅ The phone was allowed to read it, so the CORS rule works.','ok');
+  log('2. Opening the LiDAR file...');
+  if(!tiff)tiff=await GeoTIFF.fromUrl(URL_HS);
+  const im=await tiff.getImage();const bb=im.getBoundingBox();
+  log('File: '+im.getWidth()+' × '+im.getHeight()+' pixels, '+(await tiff.getImageCount())+' levels, grid '+(im.geoKeys.ProjectedCSTypeGeoKey||'?')+', covers '+bb.map(v=>Math.round(v)).join(', '));
+  log('3. Drawing 1 km around '+name+'...');
+  const h=500,t0=performance.now();
+  const d=await tiff.readRasters({bbox:[x-h,y-h,x+h,y+h],width:512,height:512,samples:[0]});
+  const c=document.getElementById('c'),g=c.getContext('2d'),img=g.createImageData(512,512),a=d[0];
+  let lo=1e9,hi=-1e9;for(const v of a){if(v>0){lo=Math.min(lo,v);hi=Math.max(hi,v)}}
+  for(let i=0;i<a.length;i++){const v=hi>lo?Math.round((a[i]-lo)/(hi-lo)*255):a[i];img.data[i*4]=img.data[i*4+1]=img.data[i*4+2]=v;img.data[i*4+3]=255}
+  g.putImageData(img,0,0);log('✅ Drawn in '+Math.round(performance.now()-t0)+' ms. If you can see the hillshade below, Wales LiDAR can go into Detekta.','ok');
+ }catch(e){log('❌ '+(e&&e.message||e),'bad');log('If this says "Failed to fetch", the storage account is still blocking other websites.','bad')}}
+</script></body></html>
