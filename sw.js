@@ -1,4 +1,4 @@
-const CACHE_NAME = "detekta-cache-v166"; // <-- bump this on every deployment
+const CACHE_NAME = "detekta-cache-v167"; // <-- bump this on every deployment
 // Since V1.31 every library is built into index.html, so this list is
 // everything the app needs to run with no signal.
 const APP_SHELL = [
@@ -6,7 +6,6 @@ const APP_SHELL = [
   "./index.html",
   "./manifest.json",
   "./assets/icon-192.png",
-  "./assets/geotiff.js",
   "./assets/icon-512.png",
   "./assets/dig-it-hero.png",
   "./assets/shot-digs.jpg",
