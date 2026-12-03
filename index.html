@@ -2058,7 +2058,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '2.80.0';         // change whenever you publish
+const APP_VERSION = '2.81.0';         // change whenever you publish
 const APP_BUILD = '2026-11-04';      // optional, you can keep as a date string
 
         
@@ -18466,14 +18466,28 @@ async function fetchMapPicture(url, signal) {
 /** V2.80: Wales LiDAR is one huge picture in the British grid (a Cloud Optimised GeoTIFF).
  *  Detekta reads just the part it needs and turns it into an ordinary map square. */
 let geoTiffLoading = null; const cogFiles = {};
+// V2.81: only a few Welsh squares are read at once (the rest wait their turn), and a failed read is tried again
+let cogBusy = 0; const cogWaiting = [];
+async function cogTurn(fn) {
+    if (cogBusy >= 4) await new Promise(r => cogWaiting.push(r));
+    cogBusy++;
+    try { return await fn(); } finally { cogBusy--; const next = cogWaiting.shift(); if (next) next(); }
+}
 function loadGeoTiff() {
     if (window.GeoTIFF) return Promise.resolve();
     return geoTiffLoading || (geoTiffLoading = new Promise((ok, bad) => { const s = document.createElement('script'); s.src = './assets/geotiff.js'; s.onload = ok; s.onerror = () => { geoTiffLoading = null; bad(new Error('Map reader failed to load')); }; document.head.appendChild(s); }));
 }
 async function cogTilePicture(url, signal) {
+    for (let i = 0; ; i++) {
+        try { return await cogTurn(() => cogTilePicture1(url, signal)); }
+        catch (e) { if ((e && e.name === 'AbortError') || (signal && signal.aborted) || i >= 2) throw e; await new Promise(r => setTimeout(r, 700 * (i + 1))); }
+    }
+}
+async function cogTilePicture1(url, signal) {
+    if (signal && signal.aborted) throw new DOMException('Aborted', 'AbortError');
     await loadGeoTiff();
     const [base, t] = url.replace(/^detektamap:\/\//, 'https://').split('#tile='), [z, x, y] = t.split('/').map(Number);
-    const tiff = await (cogFiles[base] || (cogFiles[base] = GeoTIFF.fromUrl(base).catch(e => { delete cogFiles[base]; throw e; })));
+    const tiff = await (cogFiles[base] || (cogFiles[base] = GeoTIFF.fromUrl(base, { cacheSize: 400, blockSize: 131072 }).catch(e => { delete cogFiles[base]; throw e; })));
     const n = 2 ** z, lonOf = X => X / n * 360 - 180, latOf = Y => 180 / Math.PI * Math.atan(Math.sinh(Math.PI * (1 - 2 * Y / n)));
     const S = 256, G = 8, grid = [];   // British grid position of a few points across the square; in between is filled in smoothly
     for (let j = 0; j <= G; j++) for (let i = 0; i <= G; i++) grid.push(OSGB.wgs84ToEN(latOf(y + j / G), lonOf(x + i / G)));
