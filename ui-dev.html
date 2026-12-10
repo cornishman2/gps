@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.09.0';         // change whenever you publish
+const APP_VERSION = '3.10.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -13791,6 +13791,7 @@ function placeMapZoomBy(f, px, py) {
     placeMapApplyView();
 }
 function placeMapPointerDown(e) {
+    if (mapLocked) return;   // V3.10: locked: the page scrolls, the map stays put
     placePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     placeGesture = { moved: false, start: { x: e.clientX, y: e.clientY } };
 }
@@ -13822,7 +13823,7 @@ function placeMapPointerUp(e) {
         setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 50);
     }
 }
-function placeMapWheel(e) { e.preventDefault(); placeMapZoomBy(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX, e.clientY); }
+function placeMapWheel(e) { if (mapLocked) return; e.preventDefault(); placeMapZoomBy(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX, e.clientY); }
 /** V3.06: everything about the tapped find, shown on the place map page (so you never lose the map). */
 function placeFindDetailsHtml(f, dig) {
     const st = getFindStage(f), stCol = { Signal: '#3b82f6', Kept: '#16a34a', Junk: '#6b7280' }[st] || '#6b7280';
@@ -13920,12 +13921,13 @@ function renderPlaceMapPage() {
         const nice = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000];
         const barM = nice.reduce((b, n) => (n <= viewM / 4 ? n : b), 1);
         mapHtml = `
-            <div id="place-map-container" class="relative w-full overflow-hidden rounded-xl border border-gray-200" style="position:relative;aspect-ratio:1/1;background:#f8fafc;overflow:hidden;touch-action:none;"
+            <div id="place-map-container" class="relative w-full overflow-hidden rounded-xl border border-gray-200" style="position:relative;aspect-ratio:1/1;background:#f8fafc;overflow:hidden;touch-action:${mapLocked ? 'auto' : 'none'};"
                  onpointerdown="placeMapPointerDown(event)" onpointermove="placeMapPointerMove(event)" onpointerup="placeMapPointerUp(event)" onpointercancel="placeMapPointerUp(event)" onwheel="placeMapWheel(event)">
                 <div class="absolute inset-0" style="position:absolute;inset:0;z-index:1;">${dots}</div>
                 <div class="absolute left-2 top-2 text-xs font-bold text-gray-500" style="position:absolute;left:8px;top:8px;z-index:2;background:rgba(255,255,255,.85);padding:0 4px;border-radius:4px;">N ↑</div>
                 <div class="flex flex-col gap-1.5" style="position:absolute;right:8px;top:8px;z-index:4;">
                     ${ctlBtnHtml('placeBgOpen=!placeBgOpen;render()', '<i class="fas fa-layer-group"></i>', 'Map background', placeBgOpen, 'w-11 h-11')}
+                    ${lockCtlHtml('w-11 h-11')}
                     ${ctlBtnHtml('placeMapZoom=1;placeMapPan={x:0,y:0};render()', '<i class="fas fa-vector-square"></i>', 'Fit everything', false, 'w-11 h-11')}
                 </div>
                 <div class="absolute left-2 bottom-2 text-xs text-gray-600" style="position:absolute;left:8px;bottom:8px;width:60%;z-index:2;">
@@ -14489,7 +14491,7 @@ const POCKET_ICO = '<span class="ico-badged"><i class="fas fa-mobile-alt"></i><i
 // Explore: full screen, background, lock, monuments   (the tabs at the bottom move between them)
 // ---------------------------------------------------------------------
 let lockPick = false;   // the lock button's two choices are showing
-function ctlRerender() { if (currentPage === 'Explore') render(); else rerenderCompassIfActive(); }
+function ctlRerender() { if (currentPage === 'Explore' || currentPage === 'PlaceMap') render(); else rerenderCompassIfActive(); }
 function ctlBtnHtml(onclick, ico, title, on, sz, extra) {
     return `<button type="button" onclick="${onclick}" title="${title}" aria-label="${title}"${extra || ''}
         class="fs-ctl ${sz || 'w-12 h-12'} rounded-xl flex items-center justify-center flex-none ${on ? 'fs-ctl-on' : ''}">${ico}</button>`;
