@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.15.0';         // change whenever you publish
+const APP_VERSION = '3.16.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -4211,6 +4211,7 @@ function tourSpeak(text) {
         u.rate = 1; u.pitch = 1;
         u.onend = () => { if (tourState && tourState.auto && tourState.speaking === u) tourState.timer = setTimeout(() => { if (tourState && tourState.pendingTab) tourTabGo(); else tourNext(); }, tourState.pendingTab ? 600 : 1200); };
         u.onboundary = e => { if (tourState && tourState.speaking === u && typeof e.charIndex === 'number') tourCycleBoundary(e.charIndex); };
+        u.onstart = () => { if (tourState && tourState.speaking === u && tourState.cycleWaiting) tourScheduleCycle(150); };   // V3.16
         if (tourState) tourState.speaking = u;
         speechSynthesis.speak(u);
     } catch (e) {}
@@ -4223,15 +4224,24 @@ function tourStartCycle(step, text) {
     tourStopCycle(); if (!tourState || !step.cycle || tourState.pendingTab) return;
     let from = 0;
     const marks = step.cycle.map(([frag, fn]) => { const i = text.indexOf(frag, from); if (i >= 0) from = i + frag.length; return [i, fn]; }).filter(m => m[0] >= 0);
-    tourState.cycleMarks = marks; tourState.cycleAt = -1;
-    const secs = text.split(/\s+/).length * (tourMuted() ? 0.4 : 60 / 165);
-    marks.forEach(([i, fn], k) => tourState.cycleTimers.push(setTimeout(() => { if (tourState && tourState.cycleMarks === marks) { tourState.cycleAt = k; tourCycleTo(fn); } }, 250 + (i / text.length) * secs * 1000)));
+    tourState.cycleMarks = marks; tourState.cycleAt = -1; tourState.cycleText = text;
+    // V3.16: with the voice on, the highlight waits for the voice to start (it can take a moment), then keeps pace with it
+    if (tourMuted() || !('speechSynthesis' in window) || !tourState.speaking) tourScheduleCycle(0);
+    else tourState.cycleWaiting = true;
+}
+function tourScheduleCycle(delay) {
+    if (!tourState || !tourState.cycleMarks) return;
+    const marks = tourState.cycleMarks, text = tourState.cycleText || '';
+    (tourState.cycleTimers || []).forEach(clearTimeout); tourState.cycleTimers = [];
+    tourState.cycleWaiting = false;
+    const secs = text.split(/\s+/).length * (tourMuted() ? 0.4 : 60 / 140);   // a phone voice speaks about 140 words a minute
+    marks.forEach(([i, fn], k) => tourState.cycleTimers.push(setTimeout(() => { if (tourState && tourState.cycleMarks === marks && k > tourState.cycleAt) { tourState.cycleAt = k; tourCycleTo(fn); } }, delay + (i / text.length) * secs * 1000)));
 }
 function tourCycleBoundary(charIndex) {
     if (!tourState || !tourState.cycleMarks) return;
     (tourState.cycleTimers || []).forEach(clearTimeout); tourState.cycleTimers = [];
     let k = -1; tourState.cycleMarks.forEach(([i], j) => { if (i <= charIndex) k = j; });
-    if (k >= 0 && k !== tourState.cycleAt) { tourState.cycleAt = k; tourCycleTo(tourState.cycleMarks[k][1]); }
+    if (k > tourState.cycleAt) { tourState.cycleAt = k; tourCycleTo(tourState.cycleMarks[k][1]); }
 }
 /** Play all: move on after the voice has finished, or after reading time when the voice is off. */
 function tourArmAuto(text) {
