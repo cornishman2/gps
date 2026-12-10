@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '2.89.0';         // change whenever you publish
+const APP_VERSION = '2.90.0';         // change whenever you publish
 const APP_BUILD = '2026-11-04';      // optional, you can keep as a date string
 
         
@@ -2138,6 +2138,28 @@ function realLatLon(lat, lon) {
     return isFinite(a) && isFinite(o) && Math.abs(a) <= 90 && Math.abs(o) <= 180 && !(Math.abs(a) < 0.01 && Math.abs(o) < 0.01);
 }
 /** V2.89: take the grid away completely: the current grid and its completed squares. */
+/** V2.90: every Tile Grid button, together in the Tile Grid panel. */
+function gridControlsHtml() {
+    const s = getCompassOpenSurvey(), t = s && s.gridTile;
+    const placed = !!(t && realLatLon(t.centerLat, t.centerLon)), shown = !!(t && t.enabled), tracking = isAnyTrackRecording();
+    const has = placed || !!(s && (s.gridTileCompletedAreas || []).length);
+    const size = n => tracking
+        ? `<button type="button" disabled class="flex-1 h-11 rounded-xl bg-rose-200 text-rose-400 font-bold text-sm shadow select-none cursor-not-allowed" title="Stop tracking to place a new grid">${n}m</button>`
+        : `<button type="button" ${n === 15 ? 'id="gridtile-set-gps-btn" ' : ''}class="flex-1 h-11 rounded-xl bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white font-bold text-sm shadow select-none"
+              onclick="try{setGridTileToCurrentGps(${n});}catch(e){console.error(e)}" title="Place a ${n} m grid with you in the middle">${n}m</button>`;
+    const btn = 'flex-1 h-11 rounded-xl font-bold text-sm shadow select-none';
+    return `
+        ${tracking ? '<p class="text-xs text-center text-amber-600 font-semibold mb-2"><i class="fas fa-lock mr-1"></i>Grid controls locked while tracking</p>'
+                   : placed && !shown ? '<p class="text-xs text-center text-gray-400 mb-2">Show the grid to move or turn it</p>' : ''}
+        <p class="text-xs font-semibold text-gray-600 mb-1">${placed ? 'Place a new grid here' : 'Place a grid here'}</p>
+        <div class="flex gap-2 mb-2">${size(10)}${size(15)}${size(20)}</div>
+        <div class="flex gap-2">
+            <button id="tile-grid-complete-btn" type="button" class="${btn} text-white hover:opacity-90" style="background-color: rgb(var(--color-primary));" onclick="markTileGridComplete()" ${placed ? '' : 'disabled'}>Complete</button>
+            <button id="tile-grid-clear-btn" type="button" class="${btn} bg-gray-200 hover:bg-gray-300" onclick="clearTileCoverage()" ${placed ? '' : 'disabled'}>Clear</button>
+            <button id="gridtile-toggle-btn" type="button" class="${btn} bg-gray-200 hover:bg-gray-300" onclick="try{toggleGridTileEnabled();}catch(e){console.error(e)}" ${placed ? '' : 'disabled'}>${shown ? 'Hide' : 'Show'}</button>
+            <button type="button" onclick="removeGridCompletely()" title="Remove the grid completely" class="${btn} bg-white border-2 border-rose-600 text-rose-700" ${has && !tracking ? '' : 'disabled style="opacity:.4"'}>Remove</button>
+        </div>`;
+}
 function removeGridCompletely() {
     const s = getCompassOpenSurvey();
     if (!s) return;
@@ -3917,7 +3939,7 @@ const TOURS = {
     ] },
     grid: { title: 'The Tile Grid', mins: 3, icon: 'fa-th', steps: [
         { text: "The Tile Grid helps you search a hotspot properly. It lays a grid of one-metre squares on the ground around you, and fills in each square as you walk over it, so you can see exactly what you've missed." },
-        { page: 'Compass', target: () => { const b = document.querySelector('[onclick*="setGridTileToCurrentGps(10)"]'); return b ? b.parentElement : null; },
+        { page: 'Compass', setup: () => { try { tileGridExpanded = true; } catch (e) {} }, target: () => { const b = document.querySelector('[onclick*="setGridTileToCurrentGps(10)"]'); return b ? b.parentElement : null; },
           text: "Stand in the middle of the hotspot and tap 10, 15 or 20 metres. The grid is placed with you in the middle. Push a flag into the ground at your feet, so you know where the middle is.", say: "Stand in the middle of the hotspot and tap 10, 15 or 20 metres. The grid is placed with you in the middle. Push a flag into the ground at your feet, so you know where the middle is." },
         { page: 'Compass', target: () => tourVisible('#target-map-container'),
           text: "The grid shows on the map with a red edge and a red arrow in the middle. The arrow points up the grid, north to begin with." },
@@ -21673,55 +21695,6 @@ if (!openSurvey) {
             <div style="${mapMode === 'scout' ? 'display:none' : ''}">
                     ${buildFindButtonsPanelHtml(getQuickTargetRangesEffective())}
 
-            <!-- Tile grid (always shown in Detect mode) -->
-            <div class="mt-3"></div>
-            <!-- Row 3: Tile size + Hide/Show -->
-            ${(() => {
-                const _s = getCompassOpenSurvey();
-                const _gt = _s && _s.gridTile ? _s.gridTile : null;
-                const _gridPlaced = _gt && isFinite(Number(_gt.centerLat)) && isFinite(Number(_gt.centerLon));
-                const _gridShown  = _gt && _gt.enabled;
-                const _nudgeOk    = !isAnyTrackRecording() && _gridPlaced && _gridShown;
-                return `<p class="text-xs text-center ${isAnyTrackRecording() ? 'text-amber-600 font-semibold' : (_gridPlaced && !_gridShown ? 'text-gray-400' : 'hidden')} mb-1">
-                    ${isAnyTrackRecording()
-                        ? '<i class="fas fa-lock mr-1"></i>Grid controls locked while tracking'
-                        : (_gridPlaced && !_gridShown ? 'Show the grid to enable nudge &amp; rotate' : '')}
-                </p>`;
-            })()}
-            <div class="map-zoom-controls mt-1 mb-1 flex gap-2 justify-center">
-                ${(() => {
-                    const _s = getCompassOpenSurvey();
-                    const _gt = _s && _s.gridTile ? _s.gridTile : null;
-                    const _gridPlaced = _gt && isFinite(Number(_gt.centerLat)) && isFinite(Number(_gt.centerLon));
-                    const _gridShown  = _gt && _gt.enabled;
-                    const _sizeOk = !isAnyTrackRecording();
-                    if (!_sizeOk) return `
-                        <button type="button" disabled class="flex-1 h-11 rounded-xl bg-rose-200 text-rose-400 font-bold text-sm shadow select-none cursor-not-allowed" title="Stop tracking to create a new grid">10m</button>
-                        <button type="button" disabled class="flex-1 h-11 rounded-xl bg-rose-200 text-rose-400 font-bold text-sm shadow select-none cursor-not-allowed" title="Stop tracking to create a new grid">15m</button>
-                        <button type="button" disabled class="flex-1 h-11 rounded-xl bg-rose-200 text-rose-400 font-bold text-sm shadow select-none cursor-not-allowed" title="Stop tracking to create a new grid">20m</button>
-                    `;
-                    return `
-                        <button type="button" class="flex-1 h-11 rounded-xl bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white font-bold text-sm shadow select-none"
-                            onclick="try{setGridTileToCurrentGps(10);}catch(e){console.error(e)}">10m</button>
-                        <button id="gridtile-set-gps-btn" type="button" class="flex-1 h-11 rounded-xl bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white font-bold text-sm shadow select-none"
-                            onclick="try{setGridTileToCurrentGps(15);}catch(e){console.error(e)}">15m</button>
-                        <button type="button" class="flex-1 h-11 rounded-xl bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white font-bold text-sm shadow select-none"
-                            onclick="try{setGridTileToCurrentGps(20);}catch(e){console.error(e)}">20m</button>
-                    `;
-                })()}
-                <button id="gridtile-toggle-btn" type="button" class="flex-1 h-11 rounded-xl bg-gray-200 hover:bg-gray-300 active:bg-gray-400 font-bold text-sm shadow select-none"
-                    onclick="try{toggleGridTileEnabled();}catch(e){console.error(e)}">
-                    ${(() => {
-                      const s = getCompassOpenSurvey();
-                      const t = s && s.gridTile ? s.gridTile : null;
-                      return (t && t.enabled) ? 'Hide' : 'Show';
-                    })()}
-                </button>
-                ${(() => { const s = getCompassOpenSurvey(); const has = s && ((s.gridTile && (s.gridTile.enabled || s.gridTile.centerLat !== null)) || (s.gridTileCompletedAreas || []).length);
-                    return has && !isAnyTrackRecording() ? `<button type="button" onclick="removeGridCompletely()" title="Remove the grid completely"
-                        class="flex-1 h-11 rounded-xl bg-white border-2 border-rose-600 text-rose-700 font-bold text-sm shadow select-none"><i class="fas fa-trash-alt mr-1"></i>Remove</button>` : ''; })()}
-            </div>
-
             <!-- (The grid's move and rotate buttons are just above the map since V1.66) -->
             ${(() => {
                 const _survey = openSurvey;
@@ -21795,15 +21768,7 @@ if (!openSurvey) {
                     + '<canvas id="tile-grid-canvas" class="border border-gray-300 rounded-lg bg-white" style="touch-action: pan-y; display: block; width: 100%; aspect-ratio: 1 / 1;"></canvas>'
                     + '</div>'
                     + _rainbowHtml
-                    + '<div class="flex gap-2">'
-                    + '<button id="tile-grid-complete-btn" type="button"'
-                    + ' class="flex-1 px-4 py-2 rounded-xl text-white font-bold shadow hover:opacity-90 text-sm"'
-                    + ' style="background-color: rgb(var(--color-primary));"'
-                    + ' onclick="markTileGridComplete()">Complete</button>'
-                    + '<button id="tile-grid-clear-btn" type="button"'
-                    + ' class="flex-1 px-4 py-2 rounded-xl bg-gray-200 hover:bg-gray-300 font-bold text-sm shadow"'
-                    + ' onclick="clearTileCoverage()">Clear</button>'
-                    + '</div>'
+                    + gridControlsHtml()
                     + '</div>'
                     : '')
                     + '</div>'
