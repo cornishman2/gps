@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.11.0';         // change whenever you publish
+const APP_VERSION = '3.12.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -6778,6 +6778,49 @@ async function deletePhotoBlob(id) {
 // ---------------------------------------------------------------------
 let photoSafety = { checked: false, persisted: null, missing: 0, total: 0, digs: [] };
 let photoSafetyHidden = false;   // "Hide for now" (this session only)
+// V3.12: PHOTO LOCK. Once photos have gone, or the phone refuses to save, taking photos is switched off
+// until a storage test passes (a test photo is written, read back and removed).
+function photoLocked() { try { return localStorage.getItem('detekta_photo_lock') === '1'; } catch (e) { return false; } }
+function setPhotoLock(on, why) {
+    try { if (on) { localStorage.setItem('detekta_photo_lock', '1'); localStorage.setItem('detekta_photo_lock_why', why || ''); } else { localStorage.removeItem('detekta_photo_lock'); localStorage.removeItem('detekta_photo_lock_why'); } } catch (e) {}
+    try { render(); } catch (e) {}
+}
+function photoLockAckMissing() { try { return Number(localStorage.getItem('detekta_photo_lock_ack') || 0); } catch (e) { return 0; } }
+// Every way of taking or choosing a photo opens a picture file box; while locked, none of them open.
+document.addEventListener('click', e => {
+    const t = e.target && e.target.closest ? e.target.closest('input[type=file]') : null;
+    if (!t || !photoLocked()) return;
+    const acc = String(t.getAttribute('accept') || '');
+    if (acc && !/image/.test(acc)) return;   // backups and GPX files can still be imported
+    e.preventDefault(); e.stopPropagation();
+    showMessage('Photos are switched off: the phone could not keep them. Free some space, then tap Test photo storage on the Digs page.', 'error');
+}, true);
+let photoTestRunning = false;
+async function testPhotoStorage() {
+    if (photoTestRunning) return; photoTestRunning = true; render();
+    let ok = false, why = '';
+    try {
+        // a test "photo" the size of a real one (2 MB), written, read back, checked and removed
+        const n = 2 * 1024 * 1024, bytes = new Uint8Array(n);
+        for (let i = 0; i < n; i += 4096) bytes[i] = (i / 4096) % 251;
+        const id = await savePhotoBlob(new Blob([bytes], { type: 'image/jpeg' }));
+        const back = await loadPhotoBlob(id);
+        const size = back ? (back.size !== undefined ? back.size : (back.blob && back.blob.size)) : 0;
+        await deletePhotoBlob(id);
+        ok = size === n;
+        if (!ok) why = 'the test photo did not come back whole';
+        if (ok && navigator.storage && navigator.storage.estimate) {
+            const est = await navigator.storage.estimate();
+            if (est && est.quota && est.usage !== undefined && est.quota - est.usage < 200 * 1024 * 1024) { ok = false; why = 'there is still very little space for Detekta'; }
+        }
+    } catch (e) { ok = false; why = (e && (e.name || e.message)) || 'the phone refused'; }
+    photoTestRunning = false;
+    if (ok) {
+        try { localStorage.setItem('detekta_photo_lock_ack', String(photoSafety.missing || 0)); } catch (e) {}
+        setPhotoLock(false);
+        showMessage('Test photo saved and read back. Photos are switched on again.', 'success');
+    } else { render(); showMessage('Photos stay off: ' + why + '. Free more space on the phone and try again.', 'error'); }
+}
 async function checkPhotoSafety() {
     try {
         let persisted = null;
@@ -6795,6 +6838,8 @@ async function checkPhotoSafety() {
         const note = (digId, ids) => { const n = [...(ids || [])].filter(x => gone.has(String(x))).length; if (n) digs.set(String(digId), (digs.get(String(digId)) || 0) + n); };
         (surveys || []).forEach(d => { if (d && !d.deleted) note(d.id, collectIndexedDbPhotoIdsFromSurvey(d)); });
         (finds || []).forEach(f => { if (f && !f.deleted) note(f.surveyId, collectIndexedDbPhotoIdsFromFind(f)); });
+        if (gone.size > photoLockAckMissing()) setPhotoLock(true, gone.size + ' photos missing');
+        else if (gone.size < photoLockAckMissing()) { try { localStorage.setItem('detekta_photo_lock_ack', String(gone.size)); } catch (e) {} }   // some restored
         const prev = photoSafety;
         photoSafety = { checked: true, persisted, missing: gone.size, total: inUse.size,
             digs: [...digs.entries()].map(([id, n]) => ({ name: ((surveys || []).find(d => String(d.id) === id) || {}).name || 'A dig', n })) };
@@ -6804,8 +6849,21 @@ async function checkPhotoSafety() {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(checkPhotoSafety, 800); });
 function photoSafetyBannerHtml() {
     const ps = photoSafety;
-    if (!ps.checked) return '';
-    if (ps.missing > 0) {
+    const lock = photoLocked() ? `
+        <div class="mb-4 p-4 rounded-xl border-2 border-red-600 bg-red-50" role="alert">
+            <p class="font-extrabold text-red-700 text-lg mb-1"><i class="fas fa-camera mr-1"></i><i class="fas fa-ban mr-1"></i>Photo taking is switched off</p>
+            <p class="text-sm text-gray-800 mb-3">The phone could not keep Detekta's photos, so new ones would be lost too. Free some space on the phone (a few GB), then test it. Photos come back on only when a test photo is saved and read back.</p>
+            <button type="button" onclick="testPhotoStorage()" ${photoTestRunning ? 'disabled' : ''} class="w-full py-3 rounded-xl bg-red-600 text-white font-bold shadow">
+                <i class="fas ${photoTestRunning ? 'fa-spinner fa-spin' : 'fa-vial'} mr-1"></i>${photoTestRunning ? 'Testing…' : 'Test photo storage'}</button>
+        </div>` : '';
+    if (!ps.checked) return lock;
+    if (lock && ps.missing > 0) return lock + photoSafetyMissingHtml(ps);
+    if (lock) return lock;
+    if (ps.missing > 0) return photoSafetyMissingHtml(ps);
+    return photoSafetyPersistHtml(ps);
+}
+function photoSafetyMissingHtml(ps) {
+    {
         return `
         <div class="mb-4 p-4 rounded-xl border-2 border-red-600 bg-red-50" role="alert">
             <p class="font-extrabold text-red-700 text-lg mb-1"><i class="fas fa-exclamation-triangle mr-1"></i>${ps.missing} photo${ps.missing === 1 ? ' is' : 's are'} missing from this phone</p>
@@ -6815,6 +6873,8 @@ function photoSafetyBannerHtml() {
             <p class="text-sm text-gray-800"><strong>To stop it happening again:</strong> keep a few GB free on the phone, and install Detekta as an app (Chrome menu ⋮ → Add to Home screen → Install).</p>
         </div>`;
     }
+}
+function photoSafetyPersistHtml(ps) {
     if (ps.persisted === false && !photoSafetyHidden) {
         return `
         <div class="mb-4 p-3 rounded-xl border-2 border-amber-500 bg-amber-50">
@@ -8662,6 +8722,7 @@ async function dataDbPut(key, value) {
 function showSaveProblemBanner(show, detail) {
     let el = document.getElementById('save-problem-banner');
     if (!show) { if (el) el.remove(); return; }
+    if (!photoLocked()) setPhotoLock(true, 'the phone refused to save');   // V3.12
     if (!el) {
         el = document.createElement('div');
         el.id = 'save-problem-banner';
@@ -25325,6 +25386,7 @@ async function handleQuickPhotoTargetSelected(event) {
         photoRefs = await saveDataUrlsAsPhotoRefs([photoData]);
     } catch(err) {
         console.error('Failed to store photo in IDB:', err);
+        setPhotoLock(true, 'a photo could not be saved');   // V3.12
         // Fall back to storing in target as legacy data URL
         quickLogTargetByVDI(vdi, `${p.color} ${min}→${max}`, {
             type: 'Unidentified',
