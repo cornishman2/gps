@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '2.96.0';         // change whenever you publish
+const APP_VERSION = '2.97.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -15180,6 +15180,17 @@ function digLibSorted(list) {
     else l.sort((a, b) => used(b) - used(a));
     return l;
 }
+/** V2.97: folders follow Sort by too: by name, by their newest dig, or by their most recently used dig. */
+function digFoldersSorted(names, digs) {
+    const used = d => d.lastOpenedAt || d.dateLastChanged || d.dateCreated || d.creationDate || 0;
+    const made = d => d.dateCreated || d.creationDate || 0;
+    const best = (f, fn) => Math.max(0, ...digs.filter(d => d.folder === f).map(fn));
+    const l = names.slice();
+    if (digLibSort === 'name') l.sort((a, b) => a.localeCompare(b));
+    else if (digLibSort === 'new') l.sort((a, b) => best(b, made) - best(a, made) || a.localeCompare(b));
+    else l.sort((a, b) => best(b, used) - best(a, used) || a.localeCompare(b));
+    return l;
+}
 function digMatches(d, q) {
     const n = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     const k = n(q); return [d.name, d.description, d.folder, d.place, d.permissionFrom].concat(d.aka || []).some(x => n(x).includes(k));
@@ -15250,7 +15261,7 @@ function renderDigLibraryHtml(otherDigs, archivedDigs, openSurvey) {
         const hits = digLibSorted(otherDigs.concat(archivedDigs).filter(d => digMatches(d, q)));
         return toolbar + `<div class="text-sm text-gray-600 mb-2">${hits.length} dig${hits.length === 1 ? '' : 's'} found</div><div class="space-y-2 mb-8">${hits.map(card).join('') || '<p class="text-gray-500 italic p-4">No digs found. Try another word.</p>'}</div>`;
     }
-    const folders = digFolderNames();
+    const folders = digFoldersSorted(digFolderNames(), otherDigs);
     const loose = digLibSorted(otherDigs.filter(d => !d.folder || !folders.includes(d.folder)));
     // V2.96: folders (and Archived) first, then the digs not in a folder
     const looseHtml = `<div class="space-y-2 mb-4">${loose.length ? loose.map(card).join('') : (folders.length ? '' : '<p class="text-gray-500 italic p-4">No digs in this section.</p>')}</div>`;
