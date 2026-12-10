@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '2.90.0';         // change whenever you publish
+const APP_VERSION = '2.91.0';         // change whenever you publish
 const APP_BUILD = '2026-11-04';      // optional, you can keep as a date string
 
         
@@ -2142,7 +2142,7 @@ function realLatLon(lat, lon) {
 function gridControlsHtml() {
     const s = getCompassOpenSurvey(), t = s && s.gridTile;
     const placed = !!(t && realLatLon(t.centerLat, t.centerLon)), shown = !!(t && t.enabled), tracking = isAnyTrackRecording();
-    const has = placed || !!(s && (s.gridTileCompletedAreas || []).length);
+    const has = placed || !!(s && (s.gridTileCompletedAreas || []).filter(a => a && realLatLon(a.centerLat, a.centerLon)).length) || !!(t && t.enabled);
     const size = n => tracking
         ? `<button type="button" disabled class="flex-1 h-11 rounded-xl bg-rose-200 text-rose-400 font-bold text-sm shadow select-none cursor-not-allowed" title="Stop tracking to place a new grid">${n}m</button>`
         : `<button type="button" ${n === 15 ? 'id="gridtile-set-gps-btn" ' : ''}class="flex-1 h-11 rounded-xl bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white font-bold text-sm shadow select-none"
@@ -2154,10 +2154,10 @@ function gridControlsHtml() {
         <p class="text-xs font-semibold text-gray-600 mb-1">${placed ? 'Place a new grid here' : 'Place a grid here'}</p>
         <div class="flex gap-2 mb-2">${size(10)}${size(15)}${size(20)}</div>
         <div class="flex gap-2">
-            <button id="tile-grid-complete-btn" type="button" class="${btn} text-white hover:opacity-90" style="background-color: rgb(var(--color-primary));" onclick="markTileGridComplete()" ${placed ? '' : 'disabled'}>Complete</button>
-            <button id="tile-grid-clear-btn" type="button" class="${btn} bg-gray-200 hover:bg-gray-300" onclick="clearTileCoverage()" ${placed ? '' : 'disabled'}>Clear</button>
-            <button id="gridtile-toggle-btn" type="button" class="${btn} bg-gray-200 hover:bg-gray-300" onclick="try{toggleGridTileEnabled();}catch(e){console.error(e)}" ${placed ? '' : 'disabled'}>${shown ? 'Hide' : 'Show'}</button>
-            <button type="button" onclick="removeGridCompletely()" title="Remove the grid completely" class="${btn} bg-white border-2 border-rose-600 text-rose-700" ${has && !tracking ? '' : 'disabled style="opacity:.4"'}>Remove</button>
+            <button id="tile-grid-complete-btn" type="button" class="${btn} text-white ${placed ? 'hover:opacity-90' : ''}" style="background-color: rgb(var(--color-primary));${placed ? '' : 'opacity:.35;cursor:not-allowed;'}" onclick="markTileGridComplete()" ${placed ? '' : 'disabled'}>Complete</button>
+            <button id="tile-grid-clear-btn" type="button" class="${btn} bg-gray-200 ${placed ? 'hover:bg-gray-300' : ''}" style="${placed ? '' : 'opacity:.35;cursor:not-allowed;'}" onclick="clearTileCoverage()" ${placed ? '' : 'disabled'}>Clear</button>
+            <button id="gridtile-toggle-btn" type="button" class="${btn} bg-gray-200 ${placed ? 'hover:bg-gray-300' : ''}" style="${placed ? '' : 'opacity:.35;cursor:not-allowed;'}" onclick="try{toggleGridTileEnabled();}catch(e){console.error(e)}" ${placed ? '' : 'disabled'}>${shown ? 'Hide' : 'Show'}</button>
+            <button type="button" onclick="removeGridCompletely()" title="Remove the grid completely" class="${btn} bg-white border-2 border-rose-600 text-rose-700" style="${has && !tracking ? '' : 'opacity:.35;cursor:not-allowed;'}" ${has && !tracking ? '' : 'disabled'}>Remove</button>
         </div>`;
 }
 function removeGridCompletely() {
@@ -2517,9 +2517,10 @@ function syncTileGridButtons() {
     }
 
     if (completeBtn) {
+        const placed = realLatLon(tile.centerLat, tile.centerLon);   // V2.91: no grid, no Complete
         completeBtn.textContent = tile.completed ? 'Completed' : 'Complete';
-        completeBtn.disabled = false;
-        completeBtn.style.opacity = '1';
+        completeBtn.disabled = !placed;
+        completeBtn.style.opacity = placed ? '1' : '.35';
     }
 }
 
@@ -2977,7 +2978,7 @@ function drawTileGrid() {
 
     // ── 7. INFO TEXT ──────────────────────────────────────────────────────
     const centreEl = document.getElementById('tile-grid-centre-text');
-    if (centreEl && isFinite(lat0) && isFinite(lon0))
+    if (centreEl && realLatLon(tile.centerLat, tile.centerLon) && isFinite(lat0) && isFinite(lon0))
         centreEl.textContent = `${lat0.toFixed(6)}, ${lon0.toFixed(6)} (${Math.round(sizeM)}m)`;
     const covEl = document.getElementById('tile-grid-coverage-text');
     if (covEl) covEl.textContent = `${getCoveragePercent(tile).toFixed(0)}%`;
@@ -3845,7 +3846,7 @@ const TOURS = {
     finds: { title: 'Finds in depth', mins: 4, icon: 'fa-trophy', steps: [
         { text: "This tour shows how to log finds quickly in the field, then add the details later, and find your way back to them." },
         { page: 'Compass', target: () => TOUR_FINDBTN(),
-          text: "Tap the white Find button to save a find at your position straight away, with no photo. It's the quickest way when your hands are muddy: you can add the details at home." },
+          text: "Tap the white Junk button to log junk at your position straight away, with no photo. A coloured camera button photographs a find and saves it as Dug." },
         { page: 'Compass', target: () => { const b = tourVisible('.compass-photo-btn'); return b ? b.parentElement : null; },
           text: "The coloured buttons take a photo first, then save the find with it. Each colour stands for a range of target numbers from your detector, so the find is saved with roughly the right number. You can change the ranges in Settings." },
         { page: 'Compass', target: () => { const b = TOUR_FINDBTN(); const p = b && b.closest('.rounded-xl'); return p ? ([...p.querySelectorAll('button')].find(x => /STAKE/.test(x.textContent)) || p) : null; },
@@ -4705,7 +4706,7 @@ function renderHelpPage() {
           </div>
           <div class="flex gap-3 items-start">
             <span class="flex-none w-6 h-6 rounded-full bg-blue-700 text-white text-xs font-bold flex items-center justify-center mt-0.5">6</span>
-            <div><strong>Log signals as you detect.</strong> Tap the white <strong>Find</strong> button to record a find instantly at your GPS position (it starts as <em>Junk</em>), or a coloured camera button to photograph it in the same step.</div>
+            <div><strong>Log signals as you detect.</strong> Tap the white <strong>Junk</strong> button to record junk instantly at your GPS position, or a coloured camera button to photograph a find in the same step (it is saved as <em>Dug</em>).</div>
           </div>
           <div class="flex gap-3 items-start">
             <span class="flex-none w-6 h-6 rounded-full bg-blue-700 text-white text-xs font-bold flex items-center justify-center mt-0.5">7</span>
@@ -21759,6 +21760,7 @@ if (!openSurvey) {
                     + '</span><i class="fas ' + _tileChevron + ' text-gray-400 ml-2"></i>'
                     + '</div>'
                     + (tileGridExpanded ? '<div class="mt-3">'
+                    + (realLatLon(_tile.centerLat, _tile.centerLon) ? (''
                     + '<div class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600 mb-2">'
                     + '<div><span class="font-semibold">Tile centre:</span> <span id="tile-grid-centre-text">' + _centreTxt + '</span></div>'
                     + '<div><span class="font-semibold">You:</span> <span id="tile-grid-user-text">No GPS fix</span></div>'
@@ -21767,6 +21769,7 @@ if (!openSurvey) {
                     + '<div class="w-full flex justify-center mb-3">'
                     + '<canvas id="tile-grid-canvas" class="border border-gray-300 rounded-lg bg-white" style="touch-action: pan-y; display: block; width: 100%; aspect-ratio: 1 / 1;"></canvas>'
                     + '</div>'
+                    ) : '<p class="text-sm text-gray-500 text-center my-4">No grid yet. Stand in the middle of the area you want to search and tap 10m, 15m or 20m.</p>')
                     + _rainbowHtml
                     + gridControlsHtml()
                     + '</div>'
@@ -25052,9 +25055,9 @@ function buildFindButtonsRowHtml(ranges) {
                 onclick="_quickPhotoTargetPending={min:'${min}',max:'${max}',targetId:'${tid}',color:'${escapeHtml(color)}'};document.getElementById('quick-photo-target-input').click();">
                 <i class="fas fa-camera text-base"></i><span class="text-[10px] font-bold">${min !== '' && max !== '' ? `${min}→${max}` : ''}</span></button>`;
     }).join('');
-    const white = `<button type="button" onclick="quickLogFindNoPhoto()" title="Log a find here, with no photo"
+    const white = `<button type="button" onclick="quickLogFindNoPhoto()" title="Log junk here, with no photo"
                 class="w-full h-14 rounded-lg bg-white text-gray-800 border-2 border-gray-300 font-extrabold shadow flex flex-col items-center justify-center leading-tight">
-                <i class="fas fa-map-pin text-base text-gray-600"></i><span class="text-[11px]">Find</span></button>`;
+                <i class="fas fa-map-pin text-base text-gray-600"></i><span class="text-[11px]">Junk</span></button>`;
     return `<div class="grid grid-cols-5 gap-2">${white}${cams}</div>`;
 }
 /** The find buttons panel on the Map page, with a chevron to shrink it to a thin bar. */
@@ -25192,6 +25195,7 @@ async function handleQuickPhotoTargetSelected(event) {
         // Fall back to storing in target as legacy data URL
         quickLogTargetByVDI(vdi, `${p.color} ${min}→${max}`, {
             type: 'Unidentified',
+            status: 'Dug',   // V2.91
             targetPhotoData: photoData
         });
         return;
@@ -25199,6 +25203,7 @@ async function handleQuickPhotoTargetSelected(event) {
 
     quickLogTargetByVDI(vdi, `${p.color} ${min}→${max}`, {
         type: 'Unidentified',
+        status: 'Dug',   // V2.91: a find you photographed has been dug
         photos: photoRefs
     });
 }
