@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.04.0';         // change whenever you publish
+const APP_VERSION = '3.05.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -9428,11 +9428,12 @@ switch (currentPage) {
                     </div>` + contentHtml;
             }
             if (currentPage === 'PlaceMap') {
+                const back = ({ Home: 'Digs', Finds: 'Finds', Compass: 'Map', Explore: 'Explore', More: 'More' })[placeMapReturnPage] || 'Back';
                 contentHtml = `
                     <div class="px-4 pt-3">
-                        <button type="button" onclick="currentPage=placeMapReturnPage||'Home';render();"
-                                class="text-sm font-semibold text-primary hover:underline">
-                            <i class="fas fa-chevron-left mr-1"></i> Back
+                        <button type="button" onclick="leavePlaceMap()"
+                                class="h-11 px-4 rounded-xl border-2 border-gray-300 bg-white font-bold text-gray-800 shadow-sm">
+                            <i class="fas fa-arrow-left mr-2"></i>${back}
                         </button>
                     </div>` + contentHtml;
             }
@@ -13705,6 +13706,7 @@ function buildPlaceInputHtml(inputId, value) {
 // ---------- PLACE MAP: every find from every visit to one place ----------
 let placeMapName = '';
 let placeMapReturnPage = 'Home';
+let placeBgOpen = false;   // V3.05: background choices showing
 let placeMapZoom = 1;
 let placeMapSelectedId = null;
 let placeMapColourBy = 'stage';     // 'stage' | 'visit'
@@ -13712,8 +13714,22 @@ let placeMapShow = { Kept: true, Junk: true, Signal: true, Scout: false };   // 
 const PLACE_VISIT_COLOURS = ['#2563eb','#dc2626','#16a34a','#d97706','#9333ea','#0891b2','#db2777','#65a30d','#475569','#ea580c'];
 const PLACE_STAGE_COLOURS = { Kept: '#16a34a', Junk: '#9ca3af', Signal: '#3b82f6' };
 
+// V3.05: the phone's own Back leaves the place map
+let placeBackArmed = false;
+function leavePlaceMap() {
+    placeMapSelectedId = null;
+    currentPage = placeMapReturnPage || 'Home';
+    render(); try { updateActiveNavButtons(); } catch (e) {}
+    if (placeBackArmed) { placeBackArmed = false; try { history.back(); } catch (e) {} }
+}
+window.addEventListener('popstate', () => {
+    if (!placeBackArmed) return;
+    placeBackArmed = false;
+    if (currentPage === 'PlaceMap') { placeMapSelectedId = null; currentPage = placeMapReturnPage || 'Home'; render(); try { updateActiveNavButtons(); } catch (e) {} }
+});
 function openPlaceMap(place, fromPage) {
     if (!place) return;
+    if (!placeBackArmed) { try { history.pushState({ placeMap: 1 }, ''); placeBackArmed = true; } catch (e) {} }
     placeMapName = place;
     placeMapReturnPage = fromPage || currentPage || 'Home';
     placeMapZoom = 1;
@@ -13811,16 +13827,17 @@ function renderPlaceMapPage() {
             <div id="place-map-container" class="relative w-full overflow-hidden rounded-xl border border-gray-200" style="position:relative;aspect-ratio:1/1;background:#f8fafc;overflow:hidden;">
                 <div class="absolute inset-0" style="position:absolute;inset:0;z-index:1;transform:scale(${placeMapZoom});transform-origin:center center;">${dots}</div>
                 <div class="absolute left-2 top-2 text-xs font-bold text-gray-500" style="position:absolute;left:8px;top:8px;z-index:2;background:rgba(255,255,255,.85);padding:0 4px;border-radius:4px;">N ↑</div>
+                <div class="flex flex-col gap-1.5" style="position:absolute;right:8px;top:8px;z-index:4;">
+                    ${ctlBtnHtml('placeBgOpen=!placeBgOpen;render()', '<i class="fas fa-layer-group"></i>', 'Map background', placeBgOpen, 'w-11 h-11')}
+                    ${ctlBtnHtml('placeMapZoom=Math.min(8,placeMapZoom*1.5);render()', '<i class="fas fa-plus"></i>', 'Zoom in', false, 'w-11 h-11')}
+                    ${ctlBtnHtml('placeMapZoom=Math.max(1,placeMapZoom/1.5);render()', '<i class="fas fa-minus"></i>', 'Zoom out', false, 'w-11 h-11')}
+                    ${ctlBtnHtml('placeMapZoom=1;render()', '<i class="fas fa-vector-square"></i>', 'Fit everything', false, 'w-11 h-11')}
+                </div>
                 <div class="absolute left-2 bottom-2 text-xs text-gray-600" style="position:absolute;left:8px;bottom:8px;width:60%;z-index:2;">
                     <div style="width:${(barM / viewM * 100).toFixed(1)}%;min-width:20px;height:4px;background:#374151;box-shadow:0 0 0 2px rgba(255,255,255,.85);"></div><span style="background:rgba(255,255,255,.85);padding:0 4px;border-radius:4px;">${barM} m</span>
                 </div>
             </div>
-            ${renderBgMapControlsHtml(getPlaceMapBg(), 'setPlaceMapBg', getPlaceOverlay(), 'place')}
-            <div class="grid grid-cols-3 gap-2 mt-2">
-                <button type="button" onclick="placeMapZoom=Math.min(8,placeMapZoom*1.5);render();" class="py-2 rounded-xl bg-gray-200 font-bold">+</button>
-                <button type="button" onclick="placeMapZoom=Math.max(1,placeMapZoom/1.5);render();" class="py-2 rounded-xl bg-gray-200 font-bold">−</button>
-                <button type="button" onclick="placeMapZoom=1;render();" class="py-2 rounded-xl bg-gray-200 font-bold text-sm">Reset</button>
-            </div>`;
+            ${placeBgOpen ? renderBgMapControlsHtml(getPlaceMapBg(), 'setPlaceMapBg', getPlaceOverlay(), 'place') : ''}`;
     }
 
     // selected find
@@ -13828,14 +13845,27 @@ function renderPlaceMapPage() {
     const sf = placeMapSelectedId ? digFinds.find(f => f.id === placeMapSelectedId) : null;
     if (sf) {
         const d = digs[digIndex.get(String(sf.surveyId))];
-        const title = sf.description || (sf.vdi !== '' && sf.vdi != null ? 'VDI ' + sf.vdi : 'Find');
+        const title = (sf.description && sf.description.trim()) ? sf.description : (sf.vdi !== '' && sf.vdi != null ? 'VDI ' + sf.vdi : 'Find');
+        const st = getFindStage(sf), stCol = { Signal: '#3b82f6', Kept: '#16a34a', Junk: '#6b7280' }[st] || '#6b7280';
+        const photoUrl = resolvePinCardPhoto(sf), hasPhoto = !!getPinCardPhotoRef(sf);
+        // V3.05: a pop-up card over the bottom of the screen, as on the Map tab
         selHtml = `
-        <div class="mt-3 p-3 bg-white rounded-xl shadow border border-gray-200">
-            <p class="font-bold text-gray-800">${escapeHtml(title)}</p>
-            <p class="text-sm text-gray-600">${escapeHtml(sf.type || '')} · ${FIND_STAGE_LABELS[getFindStage(sf)]}${sf.vdi !== '' && sf.vdi != null ? ' · VDI ' + escapeHtml(String(sf.vdi)) : ''}</p>
-            <p class="text-xs text-gray-500">${escapeHtml(d ? d.name : '')} · ${escapeHtml(formatFindLoggedDateTime(sf))}</p>
-            <button type="button" onclick="currentPage='Finds';findsFilter.surveyId='${escapeHtml(String(sf.surveyId))}';findsFilter.stage='All';expandedFindIds.add('${sf.id}');render();"
-                    class="mt-2 w-full py-2 rounded-lg bg-blue-600 text-white font-bold text-sm">Open in Finds</button>
+        <div class="fixed left-0 right-0 bottom-16 sm:bottom-4 z-40 px-3">
+          <div class="container mx-auto max-w-lg bg-white rounded-2xl shadow-2xl border border-gray-200 p-4 relative">
+            <button type="button" onclick="placeMapSelectedId=null;render();" title="Close" class="absolute top-2 right-2 w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center"><i class="fas fa-times text-gray-600"></i></button>
+            <div class="flex gap-3 pr-10">
+                <div class="${hasPhoto ? '' : 'hidden'} flex-none w-20 h-20 rounded-lg overflow-hidden border border-gray-200 bg-gray-100" onclick="openFindPhotoGallery('${sf.id}')">
+                    <img id="pin-card-img" src="${photoUrl}" alt="" class="w-full h-full object-cover"></div>
+                <div class="min-w-0">
+                    <h3 class="text-lg font-bold text-gray-800 truncate">${escapeHtml(title)}</h3>
+                    <p class="text-sm text-gray-700"><span class="inline-block px-2 rounded text-white text-xs font-bold" style="background:${stCol}">${FIND_STAGE_LABELS[st]}</span>
+                        ${escapeHtml(sf.type || '')}${sf.vdi !== '' && sf.vdi != null ? ' · VDI ' + escapeHtml(String(sf.vdi)) : ''}${sf.depth ? ' · ' + escapeHtml(String(sf.depth)) : ''}</p>
+                    <p class="text-xs text-gray-500">${escapeHtml(d ? d.name : '')} · ${escapeHtml(formatFindLoggedDateTime(sf))}</p>
+                </div>
+            </div>
+            <button type="button" onclick="placeBackArmed&&(placeBackArmed=false,history.back());placeMapSelectedId=null;currentPage='Finds';findsFilter.surveyId='${escapeHtml(String(sf.surveyId))}';findsFilter.stage='All';expandedFindIds.add('${sf.id}');render();try{updateActiveNavButtons()}catch(e){};setTimeout(()=>{const el=document.querySelector('[data-find-id=&quot;${sf.id}&quot;]');if(el)el.scrollIntoView({block:'center'})},100);"
+                    class="mt-3 w-full py-3 rounded-lg bg-blue-600 text-white font-bold text-sm shadow-sm"><i class="fas fa-gem mr-1"></i>Open find</button>
+          </div>
         </div>`;
     }
 
@@ -13875,7 +13905,7 @@ function renderPlaceMapPage() {
         </div>
 
         ${mapHtml}
-        ${selHtml}
+        ${selHtml}${sf ? '<div style="height:200px"></div>' : ''}
 
         <div class="mt-4 bg-white rounded-xl shadow border border-gray-100 p-3">
             <h3 class="font-bold text-gray-700 mb-1">Visits</h3>
