@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '2.97.0';         // change whenever you publish
+const APP_VERSION = '2.98.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -15242,7 +15242,7 @@ function digMenuHtml(d) {
     return `<div onclick="event.stopPropagation()" style="margin-top:12px;padding:12px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;">${body}</div>`;
 }
 function renderDigLibraryHtml(otherDigs, archivedDigs, openSurvey) {
-    const card = d => renderSurveyCard(d, false);
+    const card = d => renderSurveyCard(d, d.status === 'Open');
     const q = digLibQuery.trim();
     setTimeout(() => digSizeCompute(surveys.slice()), 50);
     // V2.95: one control per line; sort reads "Sort by ..."
@@ -15261,14 +15261,14 @@ function renderDigLibraryHtml(otherDigs, archivedDigs, openSurvey) {
         const hits = digLibSorted(otherDigs.concat(archivedDigs).filter(d => digMatches(d, q)));
         return toolbar + `<div class="text-sm text-gray-600 mb-2">${hits.length} dig${hits.length === 1 ? '' : 's'} found</div><div class="space-y-2 mb-8">${hits.map(card).join('') || '<p class="text-gray-500 italic p-4">No digs found. Try another word.</p>'}</div>`;
     }
-    const folders = digFoldersSorted(digFolderNames(), otherDigs);
+    const folders = digFoldersSorted(digFolderNames(), otherDigs.concat(openSurvey ? [openSurvey] : []));
     const loose = digLibSorted(otherDigs.filter(d => !d.folder || !folders.includes(d.folder)));
     // V2.96: folders (and Archived) first, then the digs not in a folder
     const looseHtml = `<div class="space-y-2 mb-4">${loose.length ? loose.map(card).join('') : (folders.length ? '' : '<p class="text-gray-500 italic p-4">No digs in this section.</p>')}</div>`;
     let html = toolbar;
     const js = s => JSON.stringify(s).replace(/"/g, '&quot;');
     folders.forEach(f => {
-        const inF = digLibSorted(otherDigs.filter(d => d.folder === f)), open = digFolderIsOpen(f), key = digFolderKey(f);
+        const inF = digLibSorted(otherDigs.concat(openSurvey ? [openSurvey] : []).filter(d => d.folder === f)),   /* V2.98: the open dig counts in its folder too */ open = digFolderIsOpen(f), key = digFolderKey(f);
         const editing = digMenuOpenId === 'folder:' + f;
         html += `<div class="mb-3 rounded-xl border border-amber-200" style="background:#fffbeb;">
             <div class="flex items-center gap-2 px-3 py-3 cursor-pointer select-none" onclick="digFolderToggle(${js(f)})">
@@ -15282,7 +15282,7 @@ function renderDigLibraryHtml(otherDigs, archivedDigs, openSurvey) {
                 <button type="button" onclick="digFolderRename(${js(f)})" class="px-3 rounded-md text-white font-bold text-sm" style="background:#15803d;">Rename</button>
                 <button type="button" onclick="digFolderRemove(${js(f)})" class="px-3 rounded-md font-bold text-sm" style="border:1px solid #dc2626;color:#dc2626;background:#fff;">Remove folder</button>
                 <p class="w-full text-xs text-gray-600">Removing a folder keeps its digs; they just aren't in a folder any more.</p></div>` : ''}
-            ${open ? `<div class="space-y-4 px-2 pb-3">${inF.map(card).join('') || '<p class="text-sm text-gray-600 px-2">Empty. Use ⋯ on a dig to move it here.</p>'}</div>` : ''}
+            ${open ? `<div class="space-y-4 px-2 pb-3">${inF.map(card).join('') || '<p class="text-sm text-gray-600 px-2">Empty. Open a dig and tap Move to folder.</p>'}</div>` : ''}
         </div>`;
     });
     if (archivedDigs.length) {
