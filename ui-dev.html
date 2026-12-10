@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.07.0';         // change whenever you publish
+const APP_VERSION = '3.08.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -13707,6 +13707,7 @@ function buildPlaceInputHtml(inputId, value) {
 let placeMapName = '';
 let placeMapReturnPage = 'Home';
 let placeBgOpen = false;
+let placeMapPan = { x: 0, y: 0 };   // V3.08: how far the view has been dragged from the middle of the finds, in metres
 let placeCardHidden = false;   // V3.06: the pop-up card steps aside while you read the full details   // V3.05: background choices showing
 let placeMapZoom = 1;
 let placeMapSelectedId = null;
@@ -13733,7 +13734,7 @@ function openPlaceMap(place, fromPage) {
     if (!placeBackArmed) { try { history.pushState({ placeMap: 1 }, ''); placeBackArmed = true; } catch (e) {} }
     placeMapName = place;
     placeMapReturnPage = fromPage || currentPage || 'Home';
-    placeMapZoom = 1;
+    placeMapZoom = 1; placeMapPan = { x: 0, y: 0 };
     placeMapSelectedId = null;
     currentPage = 'PlaceMap';
     render();
@@ -13761,6 +13762,67 @@ function parseLatLonStr(str) {
     return (p.length >= 2 && isFinite(p[0]) && isFinite(p[1])) ? { lat: p[0], lon: p[1] } : null;
 }
 
+// ---- V3.08: drag to move, pinch (or mouse wheel) to zoom, right out to see the place in context ----
+let placeMapGeo = null, placeGesture = null;
+const placePtrs = new Map();
+function placeMapApplyView() {
+    const g = placeMapGeo, box = document.getElementById('place-map-container'); if (!g || !box) return;
+    const vx = g.cx + placeMapPan.x, vy = g.cy + placeMapPan.y, vspan = g.span / placeMapZoom;
+    box.querySelectorAll('.place-pin').forEach(el => {
+        el.style.left = (50 + ((Number(el.dataset.mx) - vx) / vspan) * 100).toFixed(2) + '%';
+        el.style.top = (50 - ((Number(el.dataset.my) - vy) / vspan) * 100).toFixed(2) + '%';
+    });
+    const nice = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000];
+    const barM = nice.reduce((b, n) => (n <= vspan / 4 ? n : b), 1);
+    const bar = document.getElementById('place-scale-bar'), txt = document.getElementById('place-scale-text');
+    if (bar) bar.style.width = Math.max(4, barM / vspan * 100).toFixed(1) + '%';
+    if (txt) txt.textContent = barM >= 1000 ? (barM / 1000) + ' km' : barM + ' m';
+    try { syncBgMap(); } catch (e) {}
+}
+function placeMapZoomBy(f, px, py) {
+    const g = placeMapGeo, box = document.getElementById('place-map-container'); if (!g || !box) return;
+    const r = box.getBoundingClientRect(), old = g.span / placeMapZoom;
+    placeMapZoom = Math.max(0.002, Math.min(40, placeMapZoom * f));
+    const nw = g.span / placeMapZoom;
+    if (px !== undefined) {   // keep the point under the fingers still
+        const fx = (px - r.left) / r.width - 0.5, fy = 0.5 - (py - r.top) / r.height;
+        placeMapPan.x += fx * (old - nw); placeMapPan.y += fy * (old - nw);
+    }
+    placeMapApplyView();
+}
+function placeMapPointerDown(e) {
+    placePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    placeGesture = { moved: false, start: { x: e.clientX, y: e.clientY } };
+}
+function placeMapPointerMove(e) {
+    const p = placePtrs.get(e.pointerId); if (!p || !placeMapGeo) return;
+    const box = document.getElementById('place-map-container'); const w = box ? box.clientWidth : 300;
+    if (placePtrs.size >= 2) {
+        const [a, b] = [...placePtrs.values()];
+        const d0 = Math.hypot(a.x - b.x, a.y - b.y);
+        p.x = e.clientX; p.y = e.clientY;
+        const [a2, b2] = [...placePtrs.values()];
+        const d1 = Math.hypot(a2.x - b2.x, a2.y - b2.y);
+        if (d0 > 0 && d1 > 0) placeMapZoomBy(d1 / d0, (a2.x + b2.x) / 2, (a2.y + b2.y) / 2);
+        placeGesture.moved = true; return;
+    }
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    if (!placeGesture.moved && Math.hypot(e.clientX - placeGesture.start.x, e.clientY - placeGesture.start.y) < 6) return;
+    placeGesture.moved = true;
+    const mpp = (placeMapGeo.span / placeMapZoom) / w;
+    placeMapPan.x -= dx * mpp; placeMapPan.y += dy * mpp;
+    placeMapApplyView();
+}
+function placeMapPointerUp(e) {
+    placePtrs.delete(e.pointerId);
+    if (placeGesture && placeGesture.moved && !placePtrs.size) {   // a drag or pinch is not a tap on a find
+        const stop = ev => { ev.stopPropagation(); ev.preventDefault(); };
+        window.addEventListener('click', stop, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 50);
+    }
+}
+function placeMapWheel(e) { e.preventDefault(); placeMapZoomBy(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX, e.clientY); }
 /** V3.06: everything about the tapped find, shown on the place map page (so you never lose the map). */
 function placeFindDetailsHtml(f, dig) {
     const st = getFindStage(f), stCol = { Signal: '#3b82f6', Kept: '#16a34a', Junk: '#6b7280' }[st] || '#6b7280';
@@ -13829,10 +13891,12 @@ function renderPlaceMapPage() {
         const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
         const span = Math.max(maxX - minX, maxY - minY, 10) * 1.15;
         const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
-        const inv = 1 / placeMapZoom;
+        const inv = 1;
+        const vx = cx + placeMapPan.x, vy = cy + placeMapPan.y, vspan = span / placeMapZoom;
+        placeMapGeo = { mLon, mLat, cx, cy, span };
         const dots = pts.map((q, i) => {
-            const x = 50 + ((xs[i] - cx) / span) * 100;
-            const y = 50 - ((ys[i] - cy) / span) * 100;
+            const x = 50 + ((xs[i] - vx) / vspan) * 100;
+            const y = 50 - ((ys[i] - vy) / vspan) * 100;
             if (q.kind === 'scout') {
                 const good = q.scoutKind === 'good';
                 return `<div class="absolute rounded-full pointer-events-none" style="position:absolute;left:${x.toFixed(2)}%;top:${y.toFixed(2)}%;width:6px;height:6px;
@@ -13840,7 +13904,7 @@ function renderPlaceMapPage() {
             }
             const col = placeMapColourBy === 'visit' ? PLACE_VISIT_COLOURS[q.visit % PLACE_VISIT_COLOURS.length] : PLACE_STAGE_COLOURS[q.stage];
             const sel = placeMapSelectedId === q.id;
-            return `<div class="absolute rounded-full cursor-pointer place-pin" onclick="placeMapSelectedId=(placeMapSelectedId==='${q.id}'?null:'${q.id}');placeCardHidden=false;render();"
+            return `<div class="absolute rounded-full cursor-pointer place-pin" data-mx="${xs[i]}" data-my="${ys[i]}" onclick="placeMapSelectedId=(placeMapSelectedId==='${q.id}'?null:'${q.id}');placeCardHidden=false;render();"
                     style="position:absolute;left:${x.toFixed(2)}%;top:${y.toFixed(2)}%;width:${sel ? 20 : 14}px;height:${sel ? 20 : 14}px;
                            transform:translate(-50%,-50%) scale(${inv});background:${col};border:2px solid ${sel ? '#111' : 'white'};
                            box-shadow:0 1px 3px rgba(0,0,0,.4);z-index:${sel ? 3 : 2}"></div>`;
@@ -13851,22 +13915,21 @@ function renderPlaceMapPage() {
             containerId: 'place-map-container',
             bg: getPlaceMapBg(),
             overlay: getPlaceOverlay(),
-            getCentreAndScale: (w) => ({ lat: cy / mLat, lon: cx / mLon, metresPerPixel: (span / placeMapZoom) / w })
+            getCentreAndScale: (w) => ({ lat: (cy + placeMapPan.y) / mLat, lon: (cx + placeMapPan.x) / mLon, metresPerPixel: (span / placeMapZoom) / w })
         };
         const nice = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000];
         const barM = nice.reduce((b, n) => (n <= viewM / 4 ? n : b), 1);
         mapHtml = `
-            <div id="place-map-container" class="relative w-full overflow-hidden rounded-xl border border-gray-200" style="position:relative;aspect-ratio:1/1;background:#f8fafc;overflow:hidden;">
-                <div class="absolute inset-0" style="position:absolute;inset:0;z-index:1;transform:scale(${placeMapZoom});transform-origin:center center;">${dots}</div>
+            <div id="place-map-container" class="relative w-full overflow-hidden rounded-xl border border-gray-200" style="position:relative;aspect-ratio:1/1;background:#f8fafc;overflow:hidden;touch-action:none;"
+                 onpointerdown="placeMapPointerDown(event)" onpointermove="placeMapPointerMove(event)" onpointerup="placeMapPointerUp(event)" onpointercancel="placeMapPointerUp(event)" onwheel="placeMapWheel(event)">
+                <div class="absolute inset-0" style="position:absolute;inset:0;z-index:1;">${dots}</div>
                 <div class="absolute left-2 top-2 text-xs font-bold text-gray-500" style="position:absolute;left:8px;top:8px;z-index:2;background:rgba(255,255,255,.85);padding:0 4px;border-radius:4px;">N ↑</div>
                 <div class="flex flex-col gap-1.5" style="position:absolute;right:8px;top:8px;z-index:4;">
                     ${ctlBtnHtml('placeBgOpen=!placeBgOpen;render()', '<i class="fas fa-layer-group"></i>', 'Map background', placeBgOpen, 'w-11 h-11')}
-                    ${ctlBtnHtml('placeMapZoom=Math.min(8,placeMapZoom*1.5);render()', '<i class="fas fa-plus"></i>', 'Zoom in', false, 'w-11 h-11')}
-                    ${ctlBtnHtml('placeMapZoom=Math.max(1,placeMapZoom/1.5);render()', '<i class="fas fa-minus"></i>', 'Zoom out', false, 'w-11 h-11')}
-                    ${ctlBtnHtml('placeMapZoom=1;render()', '<i class="fas fa-vector-square"></i>', 'Fit everything', false, 'w-11 h-11')}
+                    ${ctlBtnHtml('placeMapZoom=1;placeMapPan={x:0,y:0};render()', '<i class="fas fa-vector-square"></i>', 'Fit everything', false, 'w-11 h-11')}
                 </div>
                 <div class="absolute left-2 bottom-2 text-xs text-gray-600" style="position:absolute;left:8px;bottom:8px;width:60%;z-index:2;">
-                    <div style="width:${(barM / viewM * 100).toFixed(1)}%;min-width:20px;height:4px;background:#374151;box-shadow:0 0 0 2px rgba(255,255,255,.85);"></div><span style="background:rgba(255,255,255,.85);padding:0 4px;border-radius:4px;">${barM} m</span>
+                    <div id="place-scale-bar" style="width:${(barM / viewM * 100).toFixed(1)}%;min-width:20px;height:4px;background:#374151;box-shadow:0 0 0 2px rgba(255,255,255,.85);"></div><span id="place-scale-text" style="background:rgba(255,255,255,.85);padding:0 4px;border-radius:4px;">${barM} m</span>
                 </div>
             </div>
             ${placeBgOpen ? renderBgMapControlsHtml(getPlaceMapBg(), 'setPlaceMapBg', getPlaceOverlay(), 'place') : ''}`;
