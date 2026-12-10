@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.10.0';         // change whenever you publish
+const APP_VERSION = '3.11.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -6772,6 +6772,59 @@ async function deletePhotoBlob(id) {
 // ========================
 
 /** Every photo id used anywhere (digs, finds, stakes - including deleted-but-not-purged ones). */
+// ---------------------------------------------------------------------
+// V3.11: PHOTO SAFETY. The phone's browser may delete a website's stored data when the phone runs
+// low on space, unless it has agreed to keep it permanently. Detekta checks both, and says so loudly.
+// ---------------------------------------------------------------------
+let photoSafety = { checked: false, persisted: null, missing: 0, total: 0, digs: [] };
+let photoSafetyHidden = false;   // "Hide for now" (this session only)
+async function checkPhotoSafety() {
+    try {
+        let persisted = null;
+        try { if (navigator.storage && navigator.storage.persisted) persisted = await navigator.storage.persisted(); } catch (e) {}
+        const inUse = collectAllPhotoIdsInUse({ visibleOnly: true });
+        let keys = [];
+        if (inUse.size) {
+            const db = await openPhotoDB();
+            keys = await new Promise((res, rej) => { try { const r = db.transaction(PHOTO_STORE_NAME, 'readonly').objectStore(PHOTO_STORE_NAME).getAllKeys(); r.onsuccess = () => res(r.result || []); r.onerror = () => rej(r.error); } catch (e) { rej(e); } });
+        }
+        const have = new Set(keys.map(String));
+        const gone = new Set([...inUse].map(String).filter(k => !have.has(k)));
+        // which digs lost photos
+        const digs = new Map();
+        const note = (digId, ids) => { const n = [...(ids || [])].filter(x => gone.has(String(x))).length; if (n) digs.set(String(digId), (digs.get(String(digId)) || 0) + n); };
+        (surveys || []).forEach(d => { if (d && !d.deleted) note(d.id, collectIndexedDbPhotoIdsFromSurvey(d)); });
+        (finds || []).forEach(f => { if (f && !f.deleted) note(f.surveyId, collectIndexedDbPhotoIdsFromFind(f)); });
+        const prev = photoSafety;
+        photoSafety = { checked: true, persisted, missing: gone.size, total: inUse.size,
+            digs: [...digs.entries()].map(([id, n]) => ({ name: ((surveys || []).find(d => String(d.id) === id) || {}).name || 'A dig', n })) };
+        if (prev.missing !== photoSafety.missing || prev.persisted !== photoSafety.persisted || !prev.checked) { try { if (currentPage === 'Home') render(); } catch (e) {} }
+    } catch (e) { console.warn('Photo safety check failed', e); }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(checkPhotoSafety, 800); });
+function photoSafetyBannerHtml() {
+    const ps = photoSafety;
+    if (!ps.checked) return '';
+    if (ps.missing > 0) {
+        return `
+        <div class="mb-4 p-4 rounded-xl border-2 border-red-600 bg-red-50" role="alert">
+            <p class="font-extrabold text-red-700 text-lg mb-1"><i class="fas fa-exclamation-triangle mr-1"></i>${ps.missing} photo${ps.missing === 1 ? ' is' : 's are'} missing from this phone</p>
+            <p class="text-sm text-gray-800 mb-2">The phone's web browser deleted ${ps.missing === 1 ? 'it' : 'them'}, usually because the phone ran low on space. Your digs and finds are safe; only the photos have gone.</p>
+            ${ps.digs.length ? `<p class="text-sm text-gray-800 mb-2"><strong>Affected:</strong> ${ps.digs.slice(0, 6).map(d => escapeHtml(d.name) + ' (' + d.n + ')').join(', ')}${ps.digs.length > 6 ? ' and more' : ''}.</p>` : ''}
+            <p class="text-sm text-gray-800 mb-1"><strong>To get them back:</strong> import your latest backup of each dig (More → Export → Import Dig). Backups are the ZIP files in your Downloads.</p>
+            <p class="text-sm text-gray-800"><strong>To stop it happening again:</strong> keep a few GB free on the phone, and install Detekta as an app (Chrome menu ⋮ → Add to Home screen → Install).</p>
+        </div>`;
+    }
+    if (ps.persisted === false && !photoSafetyHidden) {
+        return `
+        <div class="mb-4 p-3 rounded-xl border-2 border-amber-500 bg-amber-50">
+            <p class="font-bold text-amber-800 mb-1"><i class="fas fa-shield-alt mr-1"></i>Your photos are not protected yet</p>
+            <p class="text-sm text-gray-800 mb-2">If the phone runs low on space, its web browser can delete them without asking. To protect them, install Detekta as an app (Chrome menu ⋮ → Add to Home screen → Install), keep a few GB free, and back up your digs.</p>
+            <button type="button" onclick="photoSafetyHidden=true;render()" class="text-sm font-semibold text-amber-800 underline">Hide for now</button>
+        </div>`;
+    }
+    return '';
+}
 function collectAllPhotoIdsInUse({ visibleOnly = false } = {}) {
     const ids = new Set();
     const walk = (v, depth) => {
@@ -8690,8 +8743,9 @@ async function loadDataFromDataDbAtStartup() {
         _dataDirty = true;
     }
     _dataIdbReady = true;
-    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (_) {}
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(() => checkPhotoSafety()); } catch (_) {}
     await flushDataSave();
+    setTimeout(checkPhotoSafety, 1500);   // V3.11
     try { render(); updateActiveNavButtons(); } catch (_) {}
 }
 
@@ -15539,6 +15593,7 @@ function renderHomePage() {
 <div class="p-4">
 
     <h2 class="text-3xl font-bold text-primary mb-3">Digs</h2>
+    ${photoSafetyBannerHtml()}
     ${tourWelcomeHtml()}
 
 
