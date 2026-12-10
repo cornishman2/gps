@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.02.0';         // change whenever you publish
+const APP_VERSION = '3.12.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -6772,6 +6772,119 @@ async function deletePhotoBlob(id) {
 // ========================
 
 /** Every photo id used anywhere (digs, finds, stakes - including deleted-but-not-purged ones). */
+// ---------------------------------------------------------------------
+// V3.11: PHOTO SAFETY. The phone's browser may delete a website's stored data when the phone runs
+// low on space, unless it has agreed to keep it permanently. Detekta checks both, and says so loudly.
+// ---------------------------------------------------------------------
+let photoSafety = { checked: false, persisted: null, missing: 0, total: 0, digs: [] };
+let photoSafetyHidden = false;   // "Hide for now" (this session only)
+// V3.12: PHOTO LOCK. Once photos have gone, or the phone refuses to save, taking photos is switched off
+// until a storage test passes (a test photo is written, read back and removed).
+function photoLocked() { try { return localStorage.getItem('detekta_photo_lock') === '1'; } catch (e) { return false; } }
+function setPhotoLock(on, why) {
+    try { if (on) { localStorage.setItem('detekta_photo_lock', '1'); localStorage.setItem('detekta_photo_lock_why', why || ''); } else { localStorage.removeItem('detekta_photo_lock'); localStorage.removeItem('detekta_photo_lock_why'); } } catch (e) {}
+    try { render(); } catch (e) {}
+}
+function photoLockAckMissing() { try { return Number(localStorage.getItem('detekta_photo_lock_ack') || 0); } catch (e) { return 0; } }
+// Every way of taking or choosing a photo opens a picture file box; while locked, none of them open.
+document.addEventListener('click', e => {
+    const t = e.target && e.target.closest ? e.target.closest('input[type=file]') : null;
+    if (!t || !photoLocked()) return;
+    const acc = String(t.getAttribute('accept') || '');
+    if (acc && !/image/.test(acc)) return;   // backups and GPX files can still be imported
+    e.preventDefault(); e.stopPropagation();
+    showMessage('Photos are switched off: the phone could not keep them. Free some space, then tap Test photo storage on the Digs page.', 'error');
+}, true);
+let photoTestRunning = false;
+async function testPhotoStorage() {
+    if (photoTestRunning) return; photoTestRunning = true; render();
+    let ok = false, why = '';
+    try {
+        // a test "photo" the size of a real one (2 MB), written, read back, checked and removed
+        const n = 2 * 1024 * 1024, bytes = new Uint8Array(n);
+        for (let i = 0; i < n; i += 4096) bytes[i] = (i / 4096) % 251;
+        const id = await savePhotoBlob(new Blob([bytes], { type: 'image/jpeg' }));
+        const back = await loadPhotoBlob(id);
+        const size = back ? (back.size !== undefined ? back.size : (back.blob && back.blob.size)) : 0;
+        await deletePhotoBlob(id);
+        ok = size === n;
+        if (!ok) why = 'the test photo did not come back whole';
+        if (ok && navigator.storage && navigator.storage.estimate) {
+            const est = await navigator.storage.estimate();
+            if (est && est.quota && est.usage !== undefined && est.quota - est.usage < 200 * 1024 * 1024) { ok = false; why = 'there is still very little space for Detekta'; }
+        }
+    } catch (e) { ok = false; why = (e && (e.name || e.message)) || 'the phone refused'; }
+    photoTestRunning = false;
+    if (ok) {
+        try { localStorage.setItem('detekta_photo_lock_ack', String(photoSafety.missing || 0)); } catch (e) {}
+        setPhotoLock(false);
+        showMessage('Test photo saved and read back. Photos are switched on again.', 'success');
+    } else { render(); showMessage('Photos stay off: ' + why + '. Free more space on the phone and try again.', 'error'); }
+}
+async function checkPhotoSafety() {
+    try {
+        let persisted = null;
+        try { if (navigator.storage && navigator.storage.persisted) persisted = await navigator.storage.persisted(); } catch (e) {}
+        const inUse = collectAllPhotoIdsInUse({ visibleOnly: true });
+        let keys = [];
+        if (inUse.size) {
+            const db = await openPhotoDB();
+            keys = await new Promise((res, rej) => { try { const r = db.transaction(PHOTO_STORE_NAME, 'readonly').objectStore(PHOTO_STORE_NAME).getAllKeys(); r.onsuccess = () => res(r.result || []); r.onerror = () => rej(r.error); } catch (e) { rej(e); } });
+        }
+        const have = new Set(keys.map(String));
+        const gone = new Set([...inUse].map(String).filter(k => !have.has(k)));
+        // which digs lost photos
+        const digs = new Map();
+        const note = (digId, ids) => { const n = [...(ids || [])].filter(x => gone.has(String(x))).length; if (n) digs.set(String(digId), (digs.get(String(digId)) || 0) + n); };
+        (surveys || []).forEach(d => { if (d && !d.deleted) note(d.id, collectIndexedDbPhotoIdsFromSurvey(d)); });
+        (finds || []).forEach(f => { if (f && !f.deleted) note(f.surveyId, collectIndexedDbPhotoIdsFromFind(f)); });
+        if (gone.size > photoLockAckMissing()) setPhotoLock(true, gone.size + ' photos missing');
+        else if (gone.size < photoLockAckMissing()) { try { localStorage.setItem('detekta_photo_lock_ack', String(gone.size)); } catch (e) {} }   // some restored
+        const prev = photoSafety;
+        photoSafety = { checked: true, persisted, missing: gone.size, total: inUse.size,
+            digs: [...digs.entries()].map(([id, n]) => ({ name: ((surveys || []).find(d => String(d.id) === id) || {}).name || 'A dig', n })) };
+        if (prev.missing !== photoSafety.missing || prev.persisted !== photoSafety.persisted || !prev.checked) { try { if (currentPage === 'Home') render(); } catch (e) {} }
+    } catch (e) { console.warn('Photo safety check failed', e); }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(checkPhotoSafety, 800); });
+function photoSafetyBannerHtml() {
+    const ps = photoSafety;
+    const lock = photoLocked() ? `
+        <div class="mb-4 p-4 rounded-xl border-2 border-red-600 bg-red-50" role="alert">
+            <p class="font-extrabold text-red-700 text-lg mb-1"><i class="fas fa-camera mr-1"></i><i class="fas fa-ban mr-1"></i>Photo taking is switched off</p>
+            <p class="text-sm text-gray-800 mb-3">The phone could not keep Detekta's photos, so new ones would be lost too. Free some space on the phone (a few GB), then test it. Photos come back on only when a test photo is saved and read back.</p>
+            <button type="button" onclick="testPhotoStorage()" ${photoTestRunning ? 'disabled' : ''} class="w-full py-3 rounded-xl bg-red-600 text-white font-bold shadow">
+                <i class="fas ${photoTestRunning ? 'fa-spinner fa-spin' : 'fa-vial'} mr-1"></i>${photoTestRunning ? 'Testing…' : 'Test photo storage'}</button>
+        </div>` : '';
+    if (!ps.checked) return lock;
+    if (lock && ps.missing > 0) return lock + photoSafetyMissingHtml(ps);
+    if (lock) return lock;
+    if (ps.missing > 0) return photoSafetyMissingHtml(ps);
+    return photoSafetyPersistHtml(ps);
+}
+function photoSafetyMissingHtml(ps) {
+    {
+        return `
+        <div class="mb-4 p-4 rounded-xl border-2 border-red-600 bg-red-50" role="alert">
+            <p class="font-extrabold text-red-700 text-lg mb-1"><i class="fas fa-exclamation-triangle mr-1"></i>${ps.missing} photo${ps.missing === 1 ? ' is' : 's are'} missing from this phone</p>
+            <p class="text-sm text-gray-800 mb-2">The phone's web browser deleted ${ps.missing === 1 ? 'it' : 'them'}, usually because the phone ran low on space. Your digs and finds are safe; only the photos have gone.</p>
+            ${ps.digs.length ? `<p class="text-sm text-gray-800 mb-2"><strong>Affected:</strong> ${ps.digs.slice(0, 6).map(d => escapeHtml(d.name) + ' (' + d.n + ')').join(', ')}${ps.digs.length > 6 ? ' and more' : ''}.</p>` : ''}
+            <p class="text-sm text-gray-800 mb-1"><strong>To get them back:</strong> import your latest backup of each dig (More → Export → Import Dig). Backups are the ZIP files in your Downloads.</p>
+            <p class="text-sm text-gray-800"><strong>To stop it happening again:</strong> keep a few GB free on the phone, and install Detekta as an app (Chrome menu ⋮ → Add to Home screen → Install).</p>
+        </div>`;
+    }
+}
+function photoSafetyPersistHtml(ps) {
+    if (ps.persisted === false && !photoSafetyHidden) {
+        return `
+        <div class="mb-4 p-3 rounded-xl border-2 border-amber-500 bg-amber-50">
+            <p class="font-bold text-amber-800 mb-1"><i class="fas fa-shield-alt mr-1"></i>Your photos are not protected yet</p>
+            <p class="text-sm text-gray-800 mb-2">If the phone runs low on space, its web browser can delete them without asking. To protect them, install Detekta as an app (Chrome menu ⋮ → Add to Home screen → Install), keep a few GB free, and back up your digs.</p>
+            <button type="button" onclick="photoSafetyHidden=true;render()" class="text-sm font-semibold text-amber-800 underline">Hide for now</button>
+        </div>`;
+    }
+    return '';
+}
 function collectAllPhotoIdsInUse({ visibleOnly = false } = {}) {
     const ids = new Set();
     const walk = (v, depth) => {
@@ -8609,6 +8722,7 @@ async function dataDbPut(key, value) {
 function showSaveProblemBanner(show, detail) {
     let el = document.getElementById('save-problem-banner');
     if (!show) { if (el) el.remove(); return; }
+    if (!photoLocked()) setPhotoLock(true, 'the phone refused to save');   // V3.12
     if (!el) {
         el = document.createElement('div');
         el.id = 'save-problem-banner';
@@ -8690,8 +8804,9 @@ async function loadDataFromDataDbAtStartup() {
         _dataDirty = true;
     }
     _dataIdbReady = true;
-    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (_) {}
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(() => checkPhotoSafety()); } catch (_) {}
     await flushDataSave();
+    setTimeout(checkPhotoSafety, 1500);   // V3.11
     try { render(); updateActiveNavButtons(); } catch (_) {}
 }
 
@@ -9428,11 +9543,12 @@ switch (currentPage) {
                     </div>` + contentHtml;
             }
             if (currentPage === 'PlaceMap') {
+                const back = ({ Home: 'Digs', Finds: 'Finds', Compass: 'Map', Explore: 'Explore', More: 'More' })[placeMapReturnPage] || 'Back';
                 contentHtml = `
                     <div class="px-4 pt-3">
-                        <button type="button" onclick="currentPage=placeMapReturnPage||'Home';render();"
-                                class="text-sm font-semibold text-primary hover:underline">
-                            <i class="fas fa-chevron-left mr-1"></i> Back
+                        <button type="button" onclick="leavePlaceMap()"
+                                class="h-11 px-4 rounded-xl border-2 border-gray-300 bg-white font-bold text-gray-800 shadow-sm">
+                            <i class="fas fa-arrow-left mr-2"></i>${back}
                         </button>
                     </div>` + contentHtml;
             }
@@ -12889,8 +13005,23 @@ async function confirmInlineSurveyDelete(surveyId) {
 
 function toggleSurveyCard(surveyId) {
     if (expandedSurveyIds.has(surveyId)) {
+        // V3.04: closing a dig while its Edit form is showing saves the changes first
+        const f = document.getElementById('edit-survey-form');
+        if (editSurveyPanelOpen && f && String(f['surveyId'] && f['surveyId'].value) === String(surveyId)) {
+            if (!f['surveyName'].value.trim()) { showMessage('Give the dig a name before closing it.', 'error'); return; }
+            try { handleEditSurveySubmit({ preventDefault() {}, target: f }); } catch (e) { console.warn(e); }
+            expandedSurveyIds.delete(surveyId);
+            setTimeout(() => { editSurveyPanelOpen = false; render(); }, 0);
+            return;
+        }
         expandedSurveyIds.delete(surveyId);
     } else {
+        // V3.03: only one other dig open at a time (the open dig can stay open beside it)
+        const open = surveys.find(s => s.status === 'Open');
+        if (!open || String(open.id) !== String(surveyId)) {
+            [...expandedSurveyIds].forEach(id => { if (!String(id).startsWith('__') && (!open || String(id) !== String(open.id))) expandedSurveyIds.delete(id); });
+            digMenuOpenId = null; digMenuMode = '';
+        }
         expandedSurveyIds.add(surveyId);
     }
     render();
@@ -13690,6 +13821,9 @@ function buildPlaceInputHtml(inputId, value) {
 // ---------- PLACE MAP: every find from every visit to one place ----------
 let placeMapName = '';
 let placeMapReturnPage = 'Home';
+let placeBgOpen = false;
+let placeMapPan = { x: 0, y: 0 };   // V3.08: how far the view has been dragged from the middle of the finds, in metres
+let placeCardHidden = false;   // V3.06: the pop-up card steps aside while you read the full details   // V3.05: background choices showing
 let placeMapZoom = 1;
 let placeMapSelectedId = null;
 let placeMapColourBy = 'stage';     // 'stage' | 'visit'
@@ -13697,11 +13831,25 @@ let placeMapShow = { Kept: true, Junk: true, Signal: true, Scout: false };   // 
 const PLACE_VISIT_COLOURS = ['#2563eb','#dc2626','#16a34a','#d97706','#9333ea','#0891b2','#db2777','#65a30d','#475569','#ea580c'];
 const PLACE_STAGE_COLOURS = { Kept: '#16a34a', Junk: '#9ca3af', Signal: '#3b82f6' };
 
+// V3.05: the phone's own Back leaves the place map
+let placeBackArmed = false;
+function leavePlaceMap() {
+    placeMapSelectedId = null;
+    currentPage = placeMapReturnPage || 'Home';
+    render(); try { updateActiveNavButtons(); } catch (e) {}
+    if (placeBackArmed) { placeBackArmed = false; try { history.back(); } catch (e) {} }
+}
+window.addEventListener('popstate', () => {
+    if (!placeBackArmed) return;
+    placeBackArmed = false;
+    if (currentPage === 'PlaceMap') { placeMapSelectedId = null; currentPage = placeMapReturnPage || 'Home'; render(); try { updateActiveNavButtons(); } catch (e) {} }
+});
 function openPlaceMap(place, fromPage) {
     if (!place) return;
+    if (!placeBackArmed) { try { history.pushState({ placeMap: 1 }, ''); placeBackArmed = true; } catch (e) {} }
     placeMapName = place;
     placeMapReturnPage = fromPage || currentPage || 'Home';
-    placeMapZoom = 1;
+    placeMapZoom = 1; placeMapPan = { x: 0, y: 0 };
     placeMapSelectedId = null;
     currentPage = 'PlaceMap';
     render();
@@ -13729,6 +13877,99 @@ function parseLatLonStr(str) {
     return (p.length >= 2 && isFinite(p[0]) && isFinite(p[1])) ? { lat: p[0], lon: p[1] } : null;
 }
 
+// ---- V3.08: drag to move, pinch (or mouse wheel) to zoom, right out to see the place in context ----
+let placeMapGeo = null, placeGesture = null;
+const placePtrs = new Map();
+function placeMapApplyView() {
+    const g = placeMapGeo, box = document.getElementById('place-map-container'); if (!g || !box) return;
+    const vx = g.cx + placeMapPan.x, vy = g.cy + placeMapPan.y, vspan = g.span / placeMapZoom;
+    box.querySelectorAll('.place-pin').forEach(el => {
+        el.style.left = (50 + ((Number(el.dataset.mx) - vx) / vspan) * 100).toFixed(2) + '%';
+        el.style.top = (50 - ((Number(el.dataset.my) - vy) / vspan) * 100).toFixed(2) + '%';
+    });
+    const nice = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000];
+    const barM = nice.reduce((b, n) => (n <= vspan / 4 ? n : b), 1);
+    const bar = document.getElementById('place-scale-bar'), txt = document.getElementById('place-scale-text');
+    if (bar) bar.style.width = Math.max(4, barM / vspan * 100).toFixed(1) + '%';
+    if (txt) txt.textContent = barM >= 1000 ? (barM / 1000) + ' km' : barM + ' m';
+    try { syncBgMap(); } catch (e) {}
+}
+function placeMapZoomBy(f, px, py) {
+    const g = placeMapGeo, box = document.getElementById('place-map-container'); if (!g || !box) return;
+    const r = box.getBoundingClientRect(), old = g.span / placeMapZoom;
+    placeMapZoom = Math.max(0.002, Math.min(40, placeMapZoom * f));
+    const nw = g.span / placeMapZoom;
+    if (px !== undefined) {   // keep the point under the fingers still
+        const fx = (px - r.left) / r.width - 0.5, fy = 0.5 - (py - r.top) / r.height;
+        placeMapPan.x += fx * (old - nw); placeMapPan.y += fy * (old - nw);
+    }
+    placeMapApplyView();
+}
+function placeMapPointerDown(e) {
+    if (mapLocked) return;   // V3.10: locked: the page scrolls, the map stays put
+    placePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    placeGesture = { moved: false, start: { x: e.clientX, y: e.clientY } };
+}
+function placeMapPointerMove(e) {
+    const p = placePtrs.get(e.pointerId); if (!p || !placeMapGeo) return;
+    const box = document.getElementById('place-map-container'); const w = box ? box.clientWidth : 300;
+    if (placePtrs.size >= 2) {
+        const [a, b] = [...placePtrs.values()];
+        const d0 = Math.hypot(a.x - b.x, a.y - b.y);
+        p.x = e.clientX; p.y = e.clientY;
+        const [a2, b2] = [...placePtrs.values()];
+        const d1 = Math.hypot(a2.x - b2.x, a2.y - b2.y);
+        if (d0 > 0 && d1 > 0) placeMapZoomBy(d1 / d0, (a2.x + b2.x) / 2, (a2.y + b2.y) / 2);
+        placeGesture.moved = true; return;
+    }
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    if (!placeGesture.moved && Math.hypot(e.clientX - placeGesture.start.x, e.clientY - placeGesture.start.y) < 6) return;
+    placeGesture.moved = true;
+    const mpp = (placeMapGeo.span / placeMapZoom) / w;
+    placeMapPan.x -= dx * mpp; placeMapPan.y += dy * mpp;
+    placeMapApplyView();
+}
+function placeMapPointerUp(e) {
+    placePtrs.delete(e.pointerId);
+    if (placeGesture && placeGesture.moved && !placePtrs.size) {   // a drag or pinch is not a tap on a find
+        const stop = ev => { ev.stopPropagation(); ev.preventDefault(); };
+        window.addEventListener('click', stop, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 50);
+    }
+}
+function placeMapWheel(e) { if (mapLocked) return; e.preventDefault(); placeMapZoomBy(e.deltaY < 0 ? 1.2 : 1 / 1.2, e.clientX, e.clientY); }
+/** V3.06: everything about the tapped find, shown on the place map page (so you never lose the map). */
+function placeFindDetailsHtml(f, dig) {
+    const st = getFindStage(f), stCol = { Signal: '#3b82f6', Kept: '#16a34a', Junk: '#6b7280' }[st] || '#6b7280';
+    const title = (f.description && f.description.trim()) ? f.description : (f.vdi !== '' && f.vdi != null ? 'VDI ' + f.vdi : 'Find');
+    const nPhotos = Array.isArray(f.photos) && f.photos.length ? f.photos.length : (getPinCardPhotoRef(f) ? 1 : 0);
+    const photoUrl = resolvePinCardPhoto(f);
+    const row = (k, v) => v === undefined || v === null || String(v).trim() === '' ? '' :
+        `<tr><td class="py-1 pr-3 text-gray-500 font-semibold align-top whitespace-nowrap">${k}</td><td class="py-1 text-gray-800">${escapeHtml(String(v))}</td></tr>`;
+    return `
+    <div id="place-find-details" class="mt-3 bg-white rounded-xl shadow-sm border border-gray-200 p-4" style="scroll-margin-top:12px;">
+        <div class="flex items-start justify-between gap-2">
+            <h3 class="text-xl font-bold text-gray-800">${escapeHtml(title)}</h3>
+            <span class="flex-none px-2 py-0.5 rounded text-white text-xs font-bold" style="background:${stCol}">${FIND_STAGE_LABELS[st]}</span>
+        </div>
+        ${nPhotos ? `<div class="mt-3 rounded-lg overflow-hidden border border-gray-200 bg-gray-100" onclick="openFindPhotoGallery('${f.id}')">
+            <img id="pin-card-img-big" src="${photoUrl}" alt="" class="w-full object-cover" style="max-height:260px;"></div>
+            <p class="text-xs text-gray-500 mt-1">${nPhotos} photo${nPhotos === 1 ? '' : 's'} · tap to see ${nPhotos === 1 ? 'it' : 'them'} full size</p>` : ''}
+        <table class="w-full text-sm mt-3"><tbody>
+            ${row('Type', f.type)}${row('VDI', f.vdi)}${row('Depth', f.depth)}
+            ${row('Identified as', f.identification)}${row('Material', f.material)}${row('Condition', f.condition)}${row('Period', f.period)}
+            ${row('Weight', f.weightG ? f.weightG + ' g' : '')}${row('Size', f.dimensionsMm)}${row('Where kept', f.whereKept)}
+            ${row('Possible treasure', f.possibleTreasure ? 'Yes' : '')}${row('What happened to it', f.disposition)}
+            ${row('Dig', dig ? dig.name : f.surveyName)}${row('Logged', formatFindLoggedDateTime(f))}${row('Found by', f.user)}${row('Detector', f.detector)}
+        </tbody></table>
+        ${renderCopyCoordsFromString(f.coordinates, { cls: 'mt-2', full: true })}
+        <div class="grid grid-cols-2 gap-2 mt-3">
+            <button type="button" onclick="window.scrollTo({top:0,behavior:'smooth'})" class="py-3 rounded-lg bg-gray-200 font-bold text-sm"><i class="fas fa-arrow-up mr-1"></i>Back to the map</button>
+            <button type="button" onclick="placeBackArmed&&(placeBackArmed=false,history.back());editFindFromPinCard('${f.id}')" class="py-3 rounded-lg bg-blue-600 text-white font-bold text-sm"><i class="fas fa-pen mr-1"></i>Edit</button>
+        </div>
+    </div>`;
+}
 function renderPlaceMapPage() {
     const place = placeMapName;
     const digs = getPlaceDigs(place);
@@ -13766,10 +14007,12 @@ function renderPlaceMapPage() {
         const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
         const span = Math.max(maxX - minX, maxY - minY, 10) * 1.15;
         const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
-        const inv = 1 / placeMapZoom;
+        const inv = 1;
+        const vx = cx + placeMapPan.x, vy = cy + placeMapPan.y, vspan = span / placeMapZoom;
+        placeMapGeo = { mLon, mLat, cx, cy, span };
         const dots = pts.map((q, i) => {
-            const x = 50 + ((xs[i] - cx) / span) * 100;
-            const y = 50 - ((ys[i] - cy) / span) * 100;
+            const x = 50 + ((xs[i] - vx) / vspan) * 100;
+            const y = 50 - ((ys[i] - vy) / vspan) * 100;
             if (q.kind === 'scout') {
                 const good = q.scoutKind === 'good';
                 return `<div class="absolute rounded-full pointer-events-none" style="position:absolute;left:${x.toFixed(2)}%;top:${y.toFixed(2)}%;width:6px;height:6px;
@@ -13777,7 +14020,7 @@ function renderPlaceMapPage() {
             }
             const col = placeMapColourBy === 'visit' ? PLACE_VISIT_COLOURS[q.visit % PLACE_VISIT_COLOURS.length] : PLACE_STAGE_COLOURS[q.stage];
             const sel = placeMapSelectedId === q.id;
-            return `<div class="absolute rounded-full cursor-pointer place-pin" onclick="placeMapSelectedId=(placeMapSelectedId==='${q.id}'?null:'${q.id}');render();"
+            return `<div class="absolute rounded-full cursor-pointer place-pin" data-mx="${xs[i]}" data-my="${ys[i]}" onclick="placeMapSelectedId=(placeMapSelectedId==='${q.id}'?null:'${q.id}');placeCardHidden=false;render();"
                     style="position:absolute;left:${x.toFixed(2)}%;top:${y.toFixed(2)}%;width:${sel ? 20 : 14}px;height:${sel ? 20 : 14}px;
                            transform:translate(-50%,-50%) scale(${inv});background:${col};border:2px solid ${sel ? '#111' : 'white'};
                            box-shadow:0 1px 3px rgba(0,0,0,.4);z-index:${sel ? 3 : 2}"></div>`;
@@ -13788,24 +14031,25 @@ function renderPlaceMapPage() {
             containerId: 'place-map-container',
             bg: getPlaceMapBg(),
             overlay: getPlaceOverlay(),
-            getCentreAndScale: (w) => ({ lat: cy / mLat, lon: cx / mLon, metresPerPixel: (span / placeMapZoom) / w })
+            getCentreAndScale: (w) => ({ lat: (cy + placeMapPan.y) / mLat, lon: (cx + placeMapPan.x) / mLon, metresPerPixel: (span / placeMapZoom) / w })
         };
         const nice = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000];
         const barM = nice.reduce((b, n) => (n <= viewM / 4 ? n : b), 1);
         mapHtml = `
-            <div id="place-map-container" class="relative w-full overflow-hidden rounded-xl border border-gray-200" style="position:relative;aspect-ratio:1/1;background:#f8fafc;overflow:hidden;">
-                <div class="absolute inset-0" style="position:absolute;inset:0;z-index:1;transform:scale(${placeMapZoom});transform-origin:center center;">${dots}</div>
+            <div id="place-map-container" class="relative w-full overflow-hidden rounded-xl border border-gray-200" style="position:relative;aspect-ratio:1/1;background:#f8fafc;overflow:hidden;touch-action:${mapLocked ? 'auto' : 'none'};"
+                 onpointerdown="placeMapPointerDown(event)" onpointermove="placeMapPointerMove(event)" onpointerup="placeMapPointerUp(event)" onpointercancel="placeMapPointerUp(event)" onwheel="placeMapWheel(event)">
+                <div class="absolute inset-0" style="position:absolute;inset:0;z-index:1;">${dots}</div>
                 <div class="absolute left-2 top-2 text-xs font-bold text-gray-500" style="position:absolute;left:8px;top:8px;z-index:2;background:rgba(255,255,255,.85);padding:0 4px;border-radius:4px;">N ↑</div>
+                <div class="flex flex-col gap-1.5" style="position:absolute;right:8px;top:8px;z-index:4;">
+                    ${ctlBtnHtml('placeBgOpen=!placeBgOpen;render()', '<i class="fas fa-layer-group"></i>', 'Map background', placeBgOpen, 'w-11 h-11')}
+                    ${lockCtlHtml('w-11 h-11')}
+                    ${ctlBtnHtml('placeMapZoom=1;placeMapPan={x:0,y:0};render()', '<i class="fas fa-vector-square"></i>', 'Fit everything', false, 'w-11 h-11')}
+                </div>
                 <div class="absolute left-2 bottom-2 text-xs text-gray-600" style="position:absolute;left:8px;bottom:8px;width:60%;z-index:2;">
-                    <div style="width:${(barM / viewM * 100).toFixed(1)}%;min-width:20px;height:4px;background:#374151;box-shadow:0 0 0 2px rgba(255,255,255,.85);"></div><span style="background:rgba(255,255,255,.85);padding:0 4px;border-radius:4px;">${barM} m</span>
+                    <div id="place-scale-bar" style="width:${(barM / viewM * 100).toFixed(1)}%;min-width:20px;height:4px;background:#374151;box-shadow:0 0 0 2px rgba(255,255,255,.85);"></div><span id="place-scale-text" style="background:rgba(255,255,255,.85);padding:0 4px;border-radius:4px;">${barM} m</span>
                 </div>
             </div>
-            ${renderBgMapControlsHtml(getPlaceMapBg(), 'setPlaceMapBg', getPlaceOverlay(), 'place')}
-            <div class="grid grid-cols-3 gap-2 mt-2">
-                <button type="button" onclick="placeMapZoom=Math.min(8,placeMapZoom*1.5);render();" class="py-2 rounded-xl bg-gray-200 font-bold">+</button>
-                <button type="button" onclick="placeMapZoom=Math.max(1,placeMapZoom/1.5);render();" class="py-2 rounded-xl bg-gray-200 font-bold">−</button>
-                <button type="button" onclick="placeMapZoom=1;render();" class="py-2 rounded-xl bg-gray-200 font-bold text-sm">Reset</button>
-            </div>`;
+            ${placeBgOpen ? renderBgMapControlsHtml(getPlaceMapBg(), 'setPlaceMapBg', getPlaceOverlay(), 'place') : ''}`;
     }
 
     // selected find
@@ -13813,14 +14057,27 @@ function renderPlaceMapPage() {
     const sf = placeMapSelectedId ? digFinds.find(f => f.id === placeMapSelectedId) : null;
     if (sf) {
         const d = digs[digIndex.get(String(sf.surveyId))];
-        const title = sf.description || (sf.vdi !== '' && sf.vdi != null ? 'VDI ' + sf.vdi : 'Find');
+        const title = (sf.description && sf.description.trim()) ? sf.description : (sf.vdi !== '' && sf.vdi != null ? 'VDI ' + sf.vdi : 'Find');
+        const st = getFindStage(sf), stCol = { Signal: '#3b82f6', Kept: '#16a34a', Junk: '#6b7280' }[st] || '#6b7280';
+        const photoUrl = resolvePinCardPhoto(sf), hasPhoto = !!getPinCardPhotoRef(sf);
+        // V3.05: a pop-up card over the bottom of the screen, as on the Map tab
         selHtml = `
-        <div class="mt-3 p-3 bg-white rounded-xl shadow border border-gray-200">
-            <p class="font-bold text-gray-800">${escapeHtml(title)}</p>
-            <p class="text-sm text-gray-600">${escapeHtml(sf.type || '')} · ${FIND_STAGE_LABELS[getFindStage(sf)]}${sf.vdi !== '' && sf.vdi != null ? ' · VDI ' + escapeHtml(String(sf.vdi)) : ''}</p>
-            <p class="text-xs text-gray-500">${escapeHtml(d ? d.name : '')} · ${escapeHtml(formatFindLoggedDateTime(sf))}</p>
-            <button type="button" onclick="currentPage='Finds';findsFilter.surveyId='${escapeHtml(String(sf.surveyId))}';findsFilter.stage='All';expandedFindIds.add('${sf.id}');render();"
-                    class="mt-2 w-full py-2 rounded-lg bg-blue-600 text-white font-bold text-sm">Open in Finds</button>
+        <div class="fixed left-0 right-0 bottom-16 sm:bottom-4 z-40 px-3">
+          <div class="container mx-auto max-w-lg bg-white rounded-2xl shadow-2xl border border-gray-200 p-4 relative">
+            <button type="button" onclick="placeMapSelectedId=null;render();" title="Close" class="absolute top-2 right-2 w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center"><i class="fas fa-times text-gray-600"></i></button>
+            <div class="flex gap-3 pr-10">
+                <div class="${hasPhoto ? '' : 'hidden'} flex-none w-20 h-20 rounded-lg overflow-hidden border border-gray-200 bg-gray-100" onclick="openFindPhotoGallery('${sf.id}')">
+                    <img id="pin-card-img" src="${photoUrl}" alt="" class="w-full h-full object-cover"></div>
+                <div class="min-w-0">
+                    <h3 class="text-lg font-bold text-gray-800 truncate">${escapeHtml(title)}</h3>
+                    <p class="text-sm text-gray-700"><span class="inline-block px-2 rounded text-white text-xs font-bold" style="background:${stCol}">${FIND_STAGE_LABELS[st]}</span>
+                        ${escapeHtml(sf.type || '')}${sf.vdi !== '' && sf.vdi != null ? ' · VDI ' + escapeHtml(String(sf.vdi)) : ''}${sf.depth ? ' · ' + escapeHtml(String(sf.depth)) : ''}</p>
+                    <p class="text-xs text-gray-500">${escapeHtml(d ? d.name : '')} · ${escapeHtml(formatFindLoggedDateTime(sf))}</p>
+                </div>
+            </div>
+            <button type="button" onclick="placeCardHidden=true;render();setTimeout(()=>{const e=document.getElementById('place-find-details');if(e)e.scrollIntoView({behavior:'smooth',block:'start'})},30);"
+                    class="mt-3 w-full py-3 rounded-lg bg-blue-600 text-white font-bold text-sm shadow-sm"><i class="fas fa-arrow-down mr-1"></i>Full details below the map</button>
+          </div>
         </div>`;
     }
 
@@ -13860,7 +14117,8 @@ function renderPlaceMapPage() {
         </div>
 
         ${mapHtml}
-        ${selHtml}
+        ${sf ? placeFindDetailsHtml(sf, digs[digIndex.get(String(sf.surveyId))]) : ''}
+        ${sf ? '' : '<p class="text-sm text-gray-500 mt-3 text-center">Tap a find on the map to see its details here.</p>'}
 
         <div class="mt-4 bg-white rounded-xl shadow border border-gray-100 p-3">
             <h3 class="font-bold text-gray-700 mb-1">Visits</h3>
@@ -14348,7 +14606,7 @@ const POCKET_ICO = '<span class="ico-badged"><i class="fas fa-mobile-alt"></i><i
 // Explore: full screen, background, lock, monuments   (the tabs at the bottom move between them)
 // ---------------------------------------------------------------------
 let lockPick = false;   // the lock button's two choices are showing
-function ctlRerender() { if (currentPage === 'Explore') render(); else rerenderCompassIfActive(); }
+function ctlRerender() { if (currentPage === 'Explore' || currentPage === 'PlaceMap') render(); else rerenderCompassIfActive(); }
 function ctlBtnHtml(onclick, ico, title, on, sz, extra) {
     return `<button type="button" onclick="${onclick}" title="${title}" aria-label="${title}"${extra || ''}
         class="fs-ctl ${sz || 'w-12 h-12'} rounded-xl flex items-center justify-center flex-none ${on ? 'fs-ctl-on' : ''}">${ico}</button>`;
@@ -14913,6 +15171,7 @@ function resolvePinCardPhoto(f) {
         pinCardPhotoCache[key] = url || '';
         const img = document.getElementById('pin-card-img');
         if (img && url) { img.src = url; img.parentElement.classList.remove('hidden'); }
+        const big = document.getElementById('pin-card-img-big'); if (big && url) big.src = url;
     }).catch(() => {});
     return '';
 }
@@ -15395,6 +15654,7 @@ function renderHomePage() {
 <div class="p-4">
 
     <h2 class="text-3xl font-bold text-primary mb-3">Digs</h2>
+    ${photoSafetyBannerHtml()}
     ${tourWelcomeHtml()}
 
 
@@ -25126,6 +25386,7 @@ async function handleQuickPhotoTargetSelected(event) {
         photoRefs = await saveDataUrlsAsPhotoRefs([photoData]);
     } catch(err) {
         console.error('Failed to store photo in IDB:', err);
+        setPhotoLock(true, 'a photo could not be saved');   // V3.12
         // Fall back to storing in target as legacy data URL
         quickLogTargetByVDI(vdi, `${p.color} ${min}→${max}`, {
             type: 'Unidentified',
