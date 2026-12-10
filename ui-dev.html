@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.05.0';         // change whenever you publish
+const APP_VERSION = '3.06.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -13706,7 +13706,8 @@ function buildPlaceInputHtml(inputId, value) {
 // ---------- PLACE MAP: every find from every visit to one place ----------
 let placeMapName = '';
 let placeMapReturnPage = 'Home';
-let placeBgOpen = false;   // V3.05: background choices showing
+let placeBgOpen = false;
+let placeCardHidden = false;   // V3.06: the pop-up card steps aside while you read the full details   // V3.05: background choices showing
 let placeMapZoom = 1;
 let placeMapSelectedId = null;
 let placeMapColourBy = 'stage';     // 'stage' | 'visit'
@@ -13760,6 +13761,37 @@ function parseLatLonStr(str) {
     return (p.length >= 2 && isFinite(p[0]) && isFinite(p[1])) ? { lat: p[0], lon: p[1] } : null;
 }
 
+/** V3.06: everything about the tapped find, shown on the place map page (so you never lose the map). */
+function placeFindDetailsHtml(f, dig) {
+    const st = getFindStage(f), stCol = { Signal: '#3b82f6', Kept: '#16a34a', Junk: '#6b7280' }[st] || '#6b7280';
+    const title = (f.description && f.description.trim()) ? f.description : (f.vdi !== '' && f.vdi != null ? 'VDI ' + f.vdi : 'Find');
+    const nPhotos = Array.isArray(f.photos) && f.photos.length ? f.photos.length : (getPinCardPhotoRef(f) ? 1 : 0);
+    const photoUrl = resolvePinCardPhoto(f);
+    const row = (k, v) => v === undefined || v === null || String(v).trim() === '' ? '' :
+        `<tr><td class="py-1 pr-3 text-gray-500 font-semibold align-top whitespace-nowrap">${k}</td><td class="py-1 text-gray-800">${escapeHtml(String(v))}</td></tr>`;
+    return `
+    <div id="place-find-details" class="mt-3 bg-white rounded-xl shadow-sm border border-gray-200 p-4" style="scroll-margin-top:12px;">
+        <div class="flex items-start justify-between gap-2">
+            <h3 class="text-xl font-bold text-gray-800">${escapeHtml(title)}</h3>
+            <span class="flex-none px-2 py-0.5 rounded text-white text-xs font-bold" style="background:${stCol}">${FIND_STAGE_LABELS[st]}</span>
+        </div>
+        ${nPhotos ? `<div class="mt-3 rounded-lg overflow-hidden border border-gray-200 bg-gray-100" onclick="openFindPhotoGallery('${f.id}')">
+            <img id="pin-card-img-big" src="${photoUrl}" alt="" class="w-full object-cover" style="max-height:260px;"></div>
+            <p class="text-xs text-gray-500 mt-1">${nPhotos} photo${nPhotos === 1 ? '' : 's'} · tap to see ${nPhotos === 1 ? 'it' : 'them'} full size</p>` : ''}
+        <table class="w-full text-sm mt-3"><tbody>
+            ${row('Type', f.type)}${row('VDI', f.vdi)}${row('Depth', f.depth)}
+            ${row('Identified as', f.identification)}${row('Material', f.material)}${row('Condition', f.condition)}${row('Period', f.period)}
+            ${row('Weight', f.weightG ? f.weightG + ' g' : '')}${row('Size', f.dimensionsMm)}${row('Where kept', f.whereKept)}
+            ${row('Possible treasure', f.possibleTreasure ? 'Yes' : '')}${row('What happened to it', f.disposition)}
+            ${row('Dig', dig ? dig.name : f.surveyName)}${row('Logged', formatFindLoggedDateTime(f))}${row('Found by', f.user)}${row('Detector', f.detector)}
+        </tbody></table>
+        ${renderCopyCoordsFromString(f.coordinates, { cls: 'mt-2' })}
+        <div class="grid grid-cols-2 gap-2 mt-3">
+            <button type="button" onclick="window.scrollTo({top:0,behavior:'smooth'})" class="py-3 rounded-lg bg-gray-200 font-bold text-sm"><i class="fas fa-arrow-up mr-1"></i>Back to the map</button>
+            <button type="button" onclick="placeBackArmed&&(placeBackArmed=false,history.back());editFindFromPinCard('${f.id}')" class="py-3 rounded-lg bg-blue-600 text-white font-bold text-sm"><i class="fas fa-pen mr-1"></i>Edit</button>
+        </div>
+    </div>`;
+}
 function renderPlaceMapPage() {
     const place = placeMapName;
     const digs = getPlaceDigs(place);
@@ -13808,7 +13840,7 @@ function renderPlaceMapPage() {
             }
             const col = placeMapColourBy === 'visit' ? PLACE_VISIT_COLOURS[q.visit % PLACE_VISIT_COLOURS.length] : PLACE_STAGE_COLOURS[q.stage];
             const sel = placeMapSelectedId === q.id;
-            return `<div class="absolute rounded-full cursor-pointer place-pin" onclick="placeMapSelectedId=(placeMapSelectedId==='${q.id}'?null:'${q.id}');render();"
+            return `<div class="absolute rounded-full cursor-pointer place-pin" onclick="placeMapSelectedId=(placeMapSelectedId==='${q.id}'?null:'${q.id}');placeCardHidden=false;render();"
                     style="position:absolute;left:${x.toFixed(2)}%;top:${y.toFixed(2)}%;width:${sel ? 20 : 14}px;height:${sel ? 20 : 14}px;
                            transform:translate(-50%,-50%) scale(${inv});background:${col};border:2px solid ${sel ? '#111' : 'white'};
                            box-shadow:0 1px 3px rgba(0,0,0,.4);z-index:${sel ? 3 : 2}"></div>`;
@@ -13863,8 +13895,8 @@ function renderPlaceMapPage() {
                     <p class="text-xs text-gray-500">${escapeHtml(d ? d.name : '')} · ${escapeHtml(formatFindLoggedDateTime(sf))}</p>
                 </div>
             </div>
-            <button type="button" onclick="placeBackArmed&&(placeBackArmed=false,history.back());placeMapSelectedId=null;currentPage='Finds';findsFilter.surveyId='${escapeHtml(String(sf.surveyId))}';findsFilter.stage='All';expandedFindIds.add('${sf.id}');render();try{updateActiveNavButtons()}catch(e){};setTimeout(()=>{const el=document.querySelector('[data-find-id=&quot;${sf.id}&quot;]');if(el)el.scrollIntoView({block:'center'})},100);"
-                    class="mt-3 w-full py-3 rounded-lg bg-blue-600 text-white font-bold text-sm shadow-sm"><i class="fas fa-gem mr-1"></i>Open find</button>
+            <button type="button" onclick="placeCardHidden=true;render();setTimeout(()=>{const e=document.getElementById('place-find-details');if(e)e.scrollIntoView({behavior:'smooth',block:'start'})},30);"
+                    class="mt-3 w-full py-3 rounded-lg bg-blue-600 text-white font-bold text-sm shadow-sm"><i class="fas fa-arrow-down mr-1"></i>Full details below the map</button>
           </div>
         </div>`;
     }
@@ -13905,7 +13937,8 @@ function renderPlaceMapPage() {
         </div>
 
         ${mapHtml}
-        ${selHtml}${sf ? '<div style="height:200px"></div>' : ''}
+        ${sf ? placeFindDetailsHtml(sf, digs[digIndex.get(String(sf.surveyId))]) : ''}
+        ${placeCardHidden ? '' : selHtml}${sf && !placeCardHidden ? '<div style="height:200px"></div>' : ''}
 
         <div class="mt-4 bg-white rounded-xl shadow border border-gray-100 p-3">
             <h3 class="font-bold text-gray-700 mb-1">Visits</h3>
@@ -14958,6 +14991,7 @@ function resolvePinCardPhoto(f) {
         pinCardPhotoCache[key] = url || '';
         const img = document.getElementById('pin-card-img');
         if (img && url) { img.src = url; img.parentElement.classList.remove('hidden'); }
+        const big = document.getElementById('pin-card-img-big'); if (big && url) big.src = url;
     }).catch(() => {});
     return '';
 }
