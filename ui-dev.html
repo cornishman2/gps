@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.01.0';         // change whenever you publish
+const APP_VERSION = '3.02.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -13674,12 +13674,12 @@ function getKnownPlaces() {
     return [...seen.values()].sort((a, b) => b.t - a.t).map(x => x.name);
 }
 
-function buildPlaceInputHtml(inputId) {
+function buildPlaceInputHtml(inputId, value) {
     const opts = getKnownPlaces().map(p => `<option value="${escapeHtml(p)}"></option>`).join('');
     return `
                 <div class="mb-4">
                     <label for="${inputId}" class="block text-sm font-medium text-gray-700">Place <span class="text-gray-400">(optional)</span></label>
-                    <input type="text" id="${inputId}" name="surveyPlace" list="${inputId}-list" autocomplete="off"
+                    <input type="text" id="${inputId}" name="surveyPlace" list="${inputId}-list" autocomplete="off" value="${escapeHtml(value || '')}"
                            class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-primary focus:border-primary"
                            placeholder="e.g. Perranporth beach, Smith's farm">
                     <datalist id="${inputId}-list">${opts}</datalist>
@@ -15165,7 +15165,7 @@ async function digSizeCompute(list) {
             digSizeCache[d.id] = { at: d.dateLastChanged || 0, bytes }; changed = true;
         }
     } finally { digSizeBusy = false; }
-    if (changed && currentPage === 'Home') render();
+    // V3.02: no redraw here: sizes aren't shown on the Digs page, and a redraw emptied any form you were filling in
 }
 function digSizeText(d) { const c = digSizeCache[d.id]; if (!c) return ''; const b = c.bytes; return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
 function digLibSearchInput(el) {
@@ -15244,7 +15244,6 @@ function digMenuHtml(d) {
 function renderDigLibraryHtml(otherDigs, archivedDigs, openSurvey) {
     const card = d => renderSurveyCard(d, d.status === 'Open');
     const q = digLibQuery.trim();
-    setTimeout(() => digSizeCompute(surveys.slice()), 50);
     // V2.95: one control per line; sort reads "Sort by ..."
     const toolbar = `
     <div class="relative mb-2"><i class="fas fa-search" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#9ca3af;"></i>
@@ -15826,10 +15825,10 @@ function renderSurveyCard(survey, isOpen = false) {
                         <input type="hidden" id="edit-survey-id" name="surveyId">
                         <div class="mb-4">
                             <label for="edit-survey-name" class="block text-sm font-medium text-gray-700">Dig Name *</label>
-                            <input type="text" id="edit-survey-name" name="surveyName" required
+                            <input type="text" id="edit-survey-name" name="surveyName" required value="${escapeHtml(survey.name || '')}"
                                    class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-primary focus:border-primary">
                         </div>
-                        ${buildPlaceInputHtml('edit-survey-place')}
+                        ${buildPlaceInputHtml('edit-survey-place', survey.place)}
                         <div class="mb-4">
                             <label class="block text-sm font-medium text-gray-700">Dig Photo (optional)</label>
                             <p id="edit-survey-photo-status" class="text-xs text-gray-500 mt-1">No photo captured yet.</p>
