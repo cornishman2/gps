@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '2.93.0';         // change whenever you publish
+const APP_VERSION = '2.94.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -15185,24 +15185,25 @@ function digMatches(d, q) {
     const k = n(q); return [d.name, d.description, d.folder, d.place, d.permissionFrom].concat(d.aka || []).some(x => n(x).includes(k));
 }
 function digMenuHtml(d) {
-    if (digMenuOpenId !== d.id) return '';
+    // V2.94: no ••• button; these choices sit inside the opened dig
+    const mode = digMenuOpenId === d.id ? digMenuMode : '';
     const isOpen = d.status === 'Open';
     const btn = (on, icon, label, col) => `<button type="button" onclick="${on}" style="display:flex;align-items:center;gap:8px;justify-content:center;padding:10px 8px;border-radius:10px;border:1px solid ${col};color:${col};background:#fff;font-weight:700;font-size:14px;"><i class="fas ${icon}"></i>${label}</button>`;
     const nF = digFindsOf(d.id).length;
     let body = '';
-    if (digMenuMode === 'rename') {
+    if (mode === 'rename') {
         body = `<div style="font-size:13px;font-weight:700;color:#374151;margin-bottom:6px;">New name</div>
             <input id="dig-rename-${d.id}" type="text" value="${escapeHtml(d.name || '')}" class="w-full border border-gray-300 rounded-md p-2 text-sm">
             <p style="font-size:12px;color:#6b7280;margin-top:4px;">${nF ? `Its ${nF} find${nF === 1 ? '' : 's'} will show the new name. ` : ''}The old name is remembered, so searching for it still finds this dig. Reports already saved keep the old name.</p>
             <div style="display:flex;gap:8px;margin-top:8px;">${btn(`digMenuMode='';render()`, 'fa-arrow-left', 'Back', '#6b7280')}${btn(`digRename('${d.id}')`, 'fa-check', 'Save', '#15803d')}</div>`;
-    } else if (digMenuMode === 'duplicate') {
+    } else if (mode === 'duplicate') {
         body = `<div style="display:grid;gap:8px;">
             ${btn(`digDuplicate('${d.id}', true)`, 'fa-seedling', 'New season', '#1d4ed8')}
             <p style="font-size:12px;color:#6b7280;margin:-4px 0 4px;">Same permission details, place, grid and notes. No signals, tracks or finds: a fresh start on the same field.</p>
             ${btn(`digDuplicate('${d.id}', false)`, 'fa-copy', 'Copy everything', '#1d4ed8')}
             <p style="font-size:12px;color:#6b7280;margin:-4px 0 4px;">Signals, stakes, tracks and grid too. Finds are never copied: each one is a real object, so it stays with this dig.</p>
             ${btn(`digMenuMode='';render()`, 'fa-arrow-left', 'Back', '#6b7280')}</div>`;
-    } else if (digMenuMode === 'folder') {
+    } else if (mode === 'folder') {
         const fs = digFolderNames();
         body = `<div style="font-size:13px;font-weight:700;color:#374151;margin-bottom:6px;">Move to folder</div>
             <select id="dig-folder-sel-${d.id}" class="w-full border border-gray-300 rounded-md p-2 text-sm bg-white">
@@ -15210,22 +15211,22 @@ function digMenuHtml(d) {
                 ${fs.map(f => `<option value="${escapeHtml(f)}" ${d.folder === f ? 'selected' : ''}>${escapeHtml(f)}</option>`).join('')}</select>
             <input id="dig-folder-new-${d.id}" type="text" placeholder="…or type a new folder name" class="w-full border border-gray-300 rounded-md p-2 text-sm" style="margin-top:6px;">
             <div style="display:flex;gap:8px;margin-top:8px;">${btn(`digMenuMode='';render()`, 'fa-arrow-left', 'Back', '#6b7280')}${btn(`digMoveToFolder('${d.id}')`, 'fa-folder', 'Move', '#b45309')}</div>`;
-    } else if (digMenuMode === 'delete') {
+    } else if (mode === 'delete') {
         body = `<p style="font-size:14px;color:#374151;">Delete <strong>${escapeHtml(d.name || 'this dig')}</strong> with its signals, stakes, tracks and photos? It goes to <strong>Recently deleted</strong> at the bottom of Digs for ${DIG_BIN_DAYS} days, so you can still restore it.</p>
             ${nF ? `<label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-size:14px;color:#374151;"><input id="dig-del-finds-${d.id}" type="checkbox" style="width:18px;height:18px;margin-top:2px;">
                 <span>Also delete its <strong>${nF} find${nF === 1 ? '' : 's'}</strong>. Leave this unticked to keep them in your Finds list.</span></label>` : ''}
             <div style="display:flex;gap:8px;margin-top:8px;">${btn(`digMenuMode='';render()`, 'fa-arrow-left', 'Cancel', '#6b7280')}${btn(`(function(){const c=document.getElementById('dig-del-finds-${d.id}');digMoveToBin('${d.id}', !!(c&&c.checked));render();})()`, 'fa-trash', 'Delete', '#dc2626')}</div>`;
     } else {
         body = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-            ${btn(`digMenuMode='rename';render()`, 'fa-pen', 'Rename', '#374151')}
-            ${btn(`digMenuMode='duplicate';render()`, 'fa-copy', 'Duplicate', '#1d4ed8')}
-            ${btn(`digMenuMode='folder';render()`, 'fa-folder', d.folder ? 'Change folder' : 'Move to folder', '#b45309')}
+            ${btn(`digMenuOpenId='${d.id}';digMenuMode='rename';render()`, 'fa-pen', 'Rename', '#374151')}
+            ${btn(`digMenuOpenId='${d.id}';digMenuMode='duplicate';render()`, 'fa-copy', 'Duplicate', '#1d4ed8')}
+            ${btn(`digMenuOpenId='${d.id}';digMenuMode='folder';render()`, 'fa-folder', d.folder ? 'Change folder' : 'Move to folder', '#b45309')}
             ${isOpen ? '' : (d.status === 'Archived' ? btn(`digSetArchived('${d.id}', false)`, 'fa-box-open', 'Restore', '#0f766e') : btn(`digSetArchived('${d.id}', true)`, 'fa-archive', 'Archive', '#0f766e'))}
-            ${btn(`digSaveAsZip('${d.id}')`, 'fa-file-archive', 'Save as ZIP', '#0369a1')}
-            ${isOpen ? '' : btn(`digMenuMode='delete';render()`, 'fa-trash', 'Delete', '#dc2626')}
+            ${isOpen ? '' : btn(`digSaveAsZip('${d.id}')`, 'fa-file-archive', 'Back up', '#15803d')}
+            ${isOpen ? '' : btn(`digMenuOpenId='${d.id}';digMenuMode='delete';render()`, 'fa-trash', 'Delete', '#dc2626')}
             </div>
             ${isOpen ? '<p style="font-size:12px;color:#6b7280;margin-top:6px;">Close the dig to archive or delete it.</p>' : ''}
-            <p style="font-size:12px;color:#6b7280;margin-top:6px;"><strong>To free up space:</strong> Save as ZIP (keep the file on a computer or cloud drive), then Delete. The ZIP can be imported again any time.</p>`;
+            <p style="font-size:12px;color:#6b7280;margin-top:6px;"><strong>To free up space:</strong> Back up (keep the ZIP on a computer or cloud drive), then Delete. The ZIP can be imported again any time.</p>`;
     }
     return `<div onclick="event.stopPropagation()" style="margin-top:12px;padding:12px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;">${body}</div>`;
 }
@@ -16277,18 +16278,13 @@ function renderSurveyCard(survey, isOpen = false) {
                     ${!isExpanded ? summaryBadges : ''}
                 </div>
                 <div class="ml-2 flex-shrink-0 flex items-center gap-1">
-                    ${isOpen ? `<button type="button" onclick="event.stopPropagation();currentPage='Compass';render();try{updateActiveNavButtons()}catch(e){}" title="Open the Map"
-                            class="h-10 px-3 rounded-lg text-white font-bold text-sm" style="background-color: rgb(var(--color-primary));"><i class="fas fa-map-marked-alt mr-1"></i>Map</button>` : ''}
-                    <button type="button" onclick="event.stopPropagation();digMenuToggle('${survey.id}')" title="Rename, duplicate, folder, archive…"
-                            class="w-10 h-10 rounded-lg flex items-center justify-center" style="${digMenuOpenId === survey.id ? 'background:#e5e7eb;' : ''}color:#374151;"><i class="fas fa-ellipsis-h"></i></button>
+
                     ${chevron}</div>
             </div>
 
             <!-- Expandable body -->
             ${isExpanded ? `
             <div class="px-4 pb-4 border-t border-gray-100">
-                ${digMenuHtml(survey)}
-
                 <p class="text-sm text-gray-700 mt-3">${survey.description || ''}</p>
 
                 ${photoHtml}
@@ -16333,6 +16329,7 @@ function renderSurveyCard(survey, isOpen = false) {
                 </div>
 
                 ${actions}
+                ${digMenuHtml(survey)}
             </div>
             ` : ''}
         </div>
