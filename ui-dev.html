@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.03.0';         // change whenever you publish
+const APP_VERSION = '3.04.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -12889,6 +12889,15 @@ async function confirmInlineSurveyDelete(surveyId) {
 
 function toggleSurveyCard(surveyId) {
     if (expandedSurveyIds.has(surveyId)) {
+        // V3.04: closing a dig while its Edit form is showing saves the changes first
+        const f = document.getElementById('edit-survey-form');
+        if (editSurveyPanelOpen && f && String(f['surveyId'] && f['surveyId'].value) === String(surveyId)) {
+            if (!f['surveyName'].value.trim()) { showMessage('Give the dig a name before closing it.', 'error'); return; }
+            try { handleEditSurveySubmit({ preventDefault() {}, target: f }); } catch (e) { console.warn(e); }
+            expandedSurveyIds.delete(surveyId);
+            setTimeout(() => { editSurveyPanelOpen = false; render(); }, 0);
+            return;
+        }
         expandedSurveyIds.delete(surveyId);
     } else {
         // V3.03: only one other dig open at a time (the open dig can stay open beside it)
