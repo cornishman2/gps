@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '2.88.0';         // change whenever you publish
+const APP_VERSION = '2.89.0';         // change whenever you publish
 const APP_BUILD = '2026-11-04';      // optional, you can keep as a date string
 
         
@@ -2131,6 +2131,26 @@ function getCompassOpenSurvey() {
     return surveys.find(s => s.id === compassSurveyIdForMap) || surveys.find(s => s.status === 'Open') || null;
 }
 
+/** V2.89: a real map position. null, '' and 0,0 (off the coast of Africa) are not. */
+function realLatLon(lat, lon) {
+    if (lat === null || lat === undefined || lat === '' || lon === null || lon === undefined || lon === '') return false;
+    const a = Number(lat), o = Number(lon);
+    return isFinite(a) && isFinite(o) && Math.abs(a) <= 90 && Math.abs(o) <= 180 && !(Math.abs(a) < 0.01 && Math.abs(o) < 0.01);
+}
+/** V2.89: take the grid away completely: the current grid and its completed squares. */
+function removeGridCompletely() {
+    const s = getCompassOpenSurvey();
+    if (!s) return;
+    showConfirmationModal('Remove the grid?', 'This removes the Tile Grid from this dig completely, with its completed squares and coverage. Your finds, stakes and tracks stay. You can place a new grid any time with 10m, 15m or 20m.', () => {
+        s.gridTile = { enabled: false, sizeM: Number(s.gridTile && s.gridTile.sizeM) || 15, centerLat: null, centerLon: null };
+        s.gridTileCompletedAreas = [];
+        s.dateLastChanged = Date.now();
+        try { gridAdjusting = false; } catch (e) {}
+        saveSurveysToLocalStorage();
+        render();
+        showMessage('Grid removed.', 'success');
+    });
+}
 function ensureSurveyGridTileDefaults(survey) {
     if (!survey) return;
     if (!survey.gridTile || typeof survey.gridTile !== 'object') {
@@ -14083,7 +14103,7 @@ let gridAdjustSaved = null;     // the grid as it was, for Cancel
 function gridTileIsAdjustable() {
     const s = getCompassOpenSurvey();
     const t = s && s.gridTile;
-    return !!(t && t.enabled && isFinite(Number(t.centerLat)) && isFinite(Number(t.centerLon)) && !isAnyTrackRecording());
+    return !!(t && t.enabled && realLatLon(t.centerLat, t.centerLon) && !isAnyTrackRecording());
 }
 /** The grid's south-west corner (worked out from the centre for older grids that didn't store it). */
 function gridTileSw(t) {
@@ -14098,7 +14118,7 @@ function gridTileSw(t) {
 function zoomMapToGrid() {
     try {
         const s = getCompassOpenSurvey(); const t = s && s.gridTile;
-        if (!t || !isFinite(Number(t.centerLat)) || !isFinite(Number(t.centerLon))) return;
+        if (!t || !realLatLon(t.centerLat, t.centerLon)) return;
         pendingMapView = null;
         mapViewAnchor = { lat: Number(t.centerLat), lon: Number(t.centerLon),
                           metresPerPixel: (Number(t.sizeM) || 15) * 3 / mapWidthEstimate(),
@@ -14274,7 +14294,7 @@ document.addEventListener('pointercancel', endTileDrag, true);
 function gridFineButtonsHtml() {
     const s = getCompassOpenSurvey();
     const t = s && s.gridTile;
-    if (!(t && t.enabled && isFinite(Number(t.centerLat)) && isFinite(Number(t.centerLon)) && !isAnyTrackRecording())) return '';
+    if (!(t && t.enabled && realLatLon(t.centerLat, t.centerLon) && !isAnyTrackRecording())) return '';
     const mv = d => `<button type="button" class="flex-1 h-10 rounded-lg bg-slate-500 hover:bg-slate-600 active:bg-slate-700 text-white font-bold text-sm shadow select-none" title="Move the grid 1 m ${({W:'west',N:'north',S:'south',E:'east'})[d]}"
         ontouchstart="event.preventDefault();_startGridMove('${d}',1)" ontouchend="_stopGridMove()" ontouchcancel="_stopGridMove()"
         onmousedown="_startGridMove('${d}',1)" onmouseup="_stopGridMove()" onmouseleave="_stopGridMove()">${d}</button>`;
@@ -14417,7 +14437,7 @@ function mapScreenRotationDeg() {
     if (gridAdjusting && mapRotationHeld !== null) return mapRotationHeld;
     try {
         const s = getCompassOpenSurvey(); const t = s && s.gridTile;
-        if (!t || !t.enabled || !isFinite(Number(t.centerLat))) return 0;
+        if (!t || !t.enabled || !realLatLon(t.centerLat, t.centerLon)) return 0;
         const r = Number(t.rotationDeg) || 0;
         return r ? -r : 0;
     } catch (e) { return 0; }
@@ -14432,7 +14452,7 @@ function toggleMapGridUp() {
 function mapRotateBtnHtml(extraStyle, big) {
     const rot = mapScreenRotationDeg();
     const s = getCompassOpenSurvey(); const t = s && s.gridTile;
-    if (!rot && !(t && t.enabled && isFinite(Number(t.centerLat)))) return '';
+    if (!rot && !(t && t.enabled && realLatLon(t.centerLat, t.centerLon))) return '';
     const size = big ? 'w-12 h-12' : 'w-11 h-11';
     const pos = extraStyle ? `absolute ` : '';
     if (rot) return `<button type="button" onclick="toggleMapGridUp()" title="North is this way — tap to put north at the top"
@@ -19347,10 +19367,10 @@ function exploreData() {
         try {
             const other = String(s.id) !== openId;
             const t = s.gridTile;
-            if (!other && t && t.enabled && isFinite(Number(t.centerLat)) && isFinite(Number(t.centerLon)))
+            if (!other && t && t.enabled && realLatLon(t.centerLat, t.centerLon))
                 addGrid(Number(t.centerLat), Number(t.centerLon), t.sizeM, t.rotationDeg, { current: true, other });
             (!other && Array.isArray(s.gridTileCompletedAreas) ? s.gridTileCompletedAreas : []).forEach(a => {   // only the open dig's grids
-                if (a && isFinite(Number(a.centerLat)) && isFinite(Number(a.centerLon)))
+                if (a && realLatLon(a.centerLat, a.centerLon))
                     addGrid(Number(a.centerLat), Number(a.centerLon), a.sizeM, a.rotationDeg, { current: false, other });
             });
             (s.tracks || []).forEach(tr => {
@@ -20327,8 +20347,8 @@ function renderTargetPlot(targets, userCoordsOrNull = null) {
     try {
         const tileDig = getCompassOpenSurvey();
         const addSquare = (lat, lon, sizeM) => {
+            if (!realLatLon(lat, lon)) return;   // V2.89
             lat = Number(lat); lon = Number(lon); sizeM = Number(sizeM) || 15;
-            if (!isFinite(lat) || !isFinite(lon)) return;
             const r = sizeM / 2 * 1.42;   // room for a rotated tile
             const dLat = r / M_PER_DEG_LAT, dLon = r / (M_PER_DEG_LON_AT_EQUATOR * Math.cos(lat * Math.PI / 180));
             [[lat - dLat, lon - dLon], [lat + dLat, lon + dLon]].forEach(([a, o]) => allCoords.push({
@@ -20757,7 +20777,7 @@ const toPercent = (x, y) => {
         let completedHtml = '';
         if (completed.length) {
             completedHtml = completed
-                .filter(a => a && isFinite(Number(a.centerLat)) && isFinite(Number(a.centerLon)) && isFinite(Number(a.sizeM)))
+                .filter(a => a && realLatLon(a.centerLat, a.centerLon) && isFinite(Number(a.sizeM)))
                 .map((a, idx) => {
                     const sizeM = Number(a.sizeM) || 15;
                     const rot = Number(a.rotationDeg) || 0;
@@ -21697,6 +21717,9 @@ if (!openSurvey) {
                       return (t && t.enabled) ? 'Hide' : 'Show';
                     })()}
                 </button>
+                ${(() => { const s = getCompassOpenSurvey(); const has = s && ((s.gridTile && (s.gridTile.enabled || s.gridTile.centerLat !== null)) || (s.gridTileCompletedAreas || []).length);
+                    return has && !isAnyTrackRecording() ? `<button type="button" onclick="removeGridCompletely()" title="Remove the grid completely"
+                        class="flex-1 h-11 rounded-xl bg-white border-2 border-rose-600 text-rose-700 font-bold text-sm shadow select-none"><i class="fas fa-trash-alt mr-1"></i>Remove</button>` : ''; })()}
             </div>
 
             <!-- (The grid's move and rotate buttons are just above the map since V1.66) -->
