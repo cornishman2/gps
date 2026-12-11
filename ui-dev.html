@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.22.0';         // change whenever you publish
+const APP_VERSION = '3.23.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -6819,6 +6819,7 @@ async function bkRefreshState() {
     if (!bkDir) bkDir = await bkLoadHandle();
     if (!bkDir) { bkState = 'none'; return bkState; }
     try { const p = await bkDir.queryPermission({ mode: 'readwrite' }); bkState = p === 'granted' ? 'ok' : 'prompt'; } catch (e) { bkState = 'prompt'; }
+    if (bkState === 'ok') lgFlush();
     return bkState;
 }
 /** The user picks Downloads (or a Detekta folder in it); Detekta makes its folders. Needs a tap. */
@@ -6856,16 +6857,153 @@ function bkCsv(v) { const t = String(v == null ? '' : v); return /[",\n]/.test(t
 /** One line in Log/Detekta.csv for every file saved (and for deletions, so Repair can tell). */
 /** V3.22: log date as 2026-12-11 06:33:12 - can't be misread, sorts properly. */
 function bkStamp() { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; }
-async function bkLog(type, folder, name, dig, size, note) {
+// V3.23: THE LOG. Every change to a dig, stake, find, photo or setting, every export, QR code, backup,
+// repair and error gets a line. Lines are kept on the phone first (so nothing is lost before the folder
+// is set up, or while it needs allowing), then added to Downloads/Detekta/Log/Detekta.csv.
+const LG_KEEP = 3000;
+let lgChain = Promise.resolve();
+function lgLines() { try { return JSON.parse(localStorage.getItem('detekta_log_lines') || '[]'); } catch (e) { return []; } }
+function lgUnsent() { return Number(localStorage.getItem('detekta_log_unsent') || 0); }
+function bkLog(type, folder, name, dig, size, note) {
+    const line = [bkStamp(), type, folder, name, dig, size, note || ''].map(bkCsv).join(',');
     try {
-        const d = await bkDir.getDirectoryHandle('Log', { create: true });
-        const fh = await d.getFileHandle('Detekta.csv', { create: true });
-        const f = await fh.getFile();
-        const line = [bkStamp(), type, folder, name, dig, size, note || ''].map(bkCsv).join(',') + '\n';
-        const w = await fh.createWritable({ keepExistingData: true });
-        if (!f.size) await w.write('Date,Type,Folder,File,Dig,Size (bytes),Note\n'); else await w.seek(f.size);
-        await w.write(line); await w.close();
-    } catch (e) { console.warn('Log write failed', e); }
+        let ls = lgLines(); ls.push(line);
+        if (ls.length > LG_KEEP) ls = ls.slice(-LG_KEEP);
+        localStorage.setItem('detekta_log_lines', JSON.stringify(ls));
+        localStorage.setItem('detekta_log_unsent', String(Math.min(ls.length, lgUnsent() + 1)));
+    } catch (e) { console.warn('Log keep failed', e); }
+    return lgFlush();
+}
+/** Add any lines not yet in Detekta.csv. One write at a time, so lines never overwrite each other. */
+function lgFlush() {
+    lgChain = lgChain.then(async () => {
+        if (bkState !== 'ok' || !bkDir) return;
+        const n = lgUnsent(); if (!n) return;
+        const ls = lgLines(), send = ls.slice(-n);
+        try {
+            const d = await bkDir.getDirectoryHandle('Log', { create: true });
+            const fh = await d.getFileHandle('Detekta.csv', { create: true });
+            const f = await fh.getFile();
+            const w = await fh.createWritable({ keepExistingData: true });
+            if (!f.size) await w.write('Date,Type,Folder,File,Dig,Size (bytes),Note\n'); else await w.seek(f.size);
+            await w.write(send.join('\n') + '\n'); await w.close();
+            localStorage.setItem('detekta_log_unsent', String(Math.max(0, lgUnsent() - n)));
+        } catch (e) { console.warn('Log write failed', e); }
+    }).catch(() => {});
+    return lgChain;
+}
+// --- spotting changes: each save is compared with the last one, so every way of changing things is caught ---
+function lgHash(t) { let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+function lgShow(v) {
+    if (v == null || v === '' || (Array.isArray(v) && !v.length)) return '(empty)';
+    let t = typeof v === 'string' ? v : JSON.stringify(v);
+    if (/^data:image/.test(t)) return '(picture)';
+    t = t.replace(/\s+/g, ' ');
+    return t.length > 40 ? t.slice(0, 40) + '…' : t;
+}
+const LG_SKIP = /^(dateLastChanged|lastOpened|lastUsed|lastViewed|lastSeen|demo|_)/i;
+function lgFields(o, only) {
+    const r = {};
+    for (const k in o) {
+        if (only ? !only.includes(k) : (LG_SKIP.test(k) || k === 'targets' || k === 'tracks')) continue;
+        const v = o[k]; if (typeof v === 'function') continue;
+        if (k === 'photos' || k === 'removedPhotoIds') { let ids = []; try { ids = [...bkIdsOf([v])]; } catch (e) {} r[k] = 'ids:' + ids.sort().join(','); continue; }
+        r[k] = lgHash(JSON.stringify(v === undefined ? null : v)) + '|' + lgShow(v);
+    }
+    return r;
+}
+function lgSnapshot() {
+    const m = {};
+    (surveys || []).forEach(d => {
+        if (!d || d.isDemo) return;
+        m['d:' + d.id] = { k: 'Dig', n: d.name || 'Untitled dig', g: d.name || '', f: lgFields(d) };
+        (d.targets || []).forEach(t => { if (t) m['t:' + d.id + ':' + t.id] = { k: String(t.vdi) === '-100' ? 'Stake' : 'Target', n: t.description || '(no name)', g: d.name || '', f: lgFields(t) }; });
+        (d.tracks || []).forEach(t => { if (t) m['k:' + d.id + ':' + t.id] = { k: 'Track', n: t.name || '(track)', g: d.name || '', f: lgFields(t, ['name', 'description', 'isRecording', 'isVisible', 'color']) }; });
+    });
+    (finds || []).forEach(f => { if (f && !String(f.surveyId || '').startsWith('demo')) m['f:' + f.id] = { k: 'Find', n: f.description || '(no name)', g: f.surveyName || '', f: lgFields(f) }; });
+    return m;
+}
+function lgDescribe(a, b) {
+    const out = [];
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+        const x = a[k] || '', y = b[k] || '';
+        if (x === y) continue;
+        if (x.startsWith('ids:') || y.startsWith('ids:')) {
+            const xs = new Set(x.slice(4).split(',').filter(Boolean)), ys = new Set(y.slice(4).split(',').filter(Boolean));
+            const add = [...ys].filter(i => !xs.has(i)), del = [...xs].filter(i => !ys.has(i));
+            const what = k === 'photos' ? 'photos' : 'removed photos on record';
+            if (add.length || del.length) out.push(what + (add.length ? ' +[' + add.join(' ') + ']' : '') + (del.length ? ' −[' + del.join(' ') + ']' : ''));
+            continue;
+        }
+        out.push(k + ': ' + (x.split('|').slice(1).join('|') || '(none)') + ' → ' + (y.split('|').slice(1).join('|') || '(none)'));
+    }
+    return out;
+}
+let lgDiffTimer = null;
+function lgDiffSoon() { clearTimeout(lgDiffTimer); lgDiffTimer = setTimeout(lgDiff, 1200); }
+function lgDiff() {
+    let old = null; try { old = JSON.parse(localStorage.getItem('detekta_log_snap') || 'null'); } catch (e) {}
+    const now = lgSnapshot();
+    try { localStorage.setItem('detekta_log_snap', JSON.stringify(now)); } catch (e) {}
+    if (!old) { bkLog('Log started', '', '', '', '', Object.values(now).filter(v => v.k === 'Dig').length + ' digs, ' + Object.values(now).filter(v => v.k === 'Find').length + ' finds'); return; }
+    for (const key of Object.keys(now)) {
+        const a = old[key], b = now[key];
+        if (!a) { bkLog(b.k + ' created', '', b.n, b.g, '', ''); continue; }
+        const ch = lgDescribe(a.f, b.f);
+        if (ch.length) bkLog(b.k + ' changed', '', b.n, b.g, '', ch.join('; '));
+    }
+    for (const key of Object.keys(old)) if (!now[key]) bkLog(old[key].k + ' deleted', '', old[key].n, old[key].g, '', '');
+}
+/** Wrap a function so using it adds a line to the log (exports, QR codes, photos, settings...). */
+function lgWrap(fname, fn) {
+    const orig = window[fname]; if (typeof orig !== 'function' || orig._lg) return;
+    const w = function (...args) {
+        let r; try { r = orig.apply(this, args); } catch (e) { try { bkLog('Failed', '', fname, '', '', String(e && e.message || e)); } catch (_) {} throw e; }
+        Promise.resolve(r).then(v => { try { fn(args, v); } catch (_) {} }, e => { try { bkLog('Failed', '', fname, '', '', String(e && e.message || e)); } catch (_) {} });
+        return r;
+    };
+    w._lg = true; window[fname] = w;
+}
+function lgDigName() { try { const d = (surveys || []).find(x => x && x.status === 'Open'); return d ? d.name : ''; } catch (e) { return ''; } }
+let lgErrors = 0;
+function lgError(msg) { if (++lgErrors > 30) return; bkLog('Error', '', '', lgDigName(), '', String(msg || '').slice(0, 300)); }
+window.addEventListener('error', e => lgError((e.message || 'error') + (e.filename ? ' @' + String(e.filename).split('/').pop() + ':' + e.lineno : '')));
+window.addEventListener('unhandledrejection', e => lgError('Unhandled: ' + (e.reason && (e.reason.message || e.reason.name) || e.reason)));
+function lgSetupHooks() {
+    lgWrap('savePhotoBlob', (a, id) => bkLog('Photo saved', '', 'photo ' + id, lgDigName(), a[0] && a[0].size, 'in the app'));
+    lgWrap('deletePhotoBlob', (a) => bkLog('Photo removed', '', 'photo ' + a[0], '', '', 'from the app’s storage'));
+    lgWrap('actuallyExportOpenSurvey', () => bkLog('Export', '', 'Back up (ZIP)', lgDigName(), '', ''));
+    lgWrap('actuallyExportOpenSurveyAsGPX', () => bkLog('Export', '', 'GPX', lgDigName(), '', ''));
+    lgWrap('exportSurveyReportPdf', () => bkLog('Export', '', 'PDF report', lgDigName(), '', ''));
+    lgWrap('exportPhotoGallery_Download', () => bkLog('Export', '', 'Photo gallery', lgDigName(), '', ''));
+    lgWrap('exportOpenSurveyPhotoGallery_ToFolder', () => bkLog('Export', '', 'Photo gallery to folder', lgDigName(), '', ''));
+    lgWrap('exportAllSurveysPhotoGalleries_ToFolder', () => bkLog('Export', '', 'All photo galleries to folder', '', '', ''));
+    lgWrap('exportData', () => bkLog('Export', '', 'All data (JSON)', '', '', ''));
+    lgWrap('importData', () => bkLog('Import', '', 'All data (JSON)', '', '', ''));
+    lgWrap('showTargetQrModalFor', (a) => bkLog('QR code', '', (a[0] && a[0].description) || '', (a[1] && a[1].name) || '', '', 'shown'));
+    lgWrap('handleTargetQrScanned', (a) => bkLog('QR scanned', '', '', lgDigName(), '', String(a[0] || '').slice(0, 80)));
+    lgWrap('setPhotoLock', (a) => bkLog('Photo lock', '', a[0] ? 'on' : 'off', '', '', a[1] || ''));
+    lgWrap('testPhotoStorage', (a, v) => bkLog('Storage test', '', '', '', '', v === undefined ? 'run' : String(v)));
+    lgWrap('savePhotoSettingsToLocalStorage', () => { try { bkLog('Settings', '', 'Photo settings', '', '', lgShow(localStorage.getItem('geoFindPhotoSettings') || '')); } catch (e) {} });
+    lgWrap('saveUserMapTilerKey', () => bkLog('Settings', '', 'Map key', '', '', 'changed'));
+    lgWrap('bkRepairDig', (a, v) => bkLog('Repair', '', '', ((surveys || []).find(d => d && String(d.id) === String(a[0])) || {}).name || '', '', (a[1] ? 'lost and deleted photos' : 'lost photos') + (v != null ? ' · result ' + lgShow(v) : '')));
+    lgWrap('bkAllow', () => bkLog('Backup folder', '', '', '', '', 'allow tapped, now ' + bkState));
+    let st = 'browser'; try { if (matchMedia('(display-mode: standalone)').matches) st = 'installed app'; } catch (e) {}
+    bkLog('App started', '', 'V' + APP_VERSION, '', '', st + ' · ' + (navigator.userAgent.match(/Android [\d.]+|iPhone OS [\d_]+|Windows NT [\d.]+|Mac OS X [\d_]+/) || [''])[0] + ' · ' + (navigator.userAgent.match(/Chrome\/\d+/) || [''])[0]);
+    try { if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then(p => { if (!p) bkLog('Storage', '', '', '', '', 'NOT protected - the phone could clear it'); }); } catch (e) {}
+}
+/** Settings: send the log, for help with a problem. Uses the phone's Share, so it can go by email or message. */
+async function lgShareLog() {
+    let blob = null;
+    try { await lgFlush(); if (bkState === 'ok' && bkDir) { const d = await bkDir.getDirectoryHandle('Log'); blob = await (await d.getFileHandle('Detekta.csv')).getFile(); } } catch (e) {}
+    if (!blob) blob = new Blob(['Date,Type,Folder,File,Dig,Size (bytes),Note\n' + lgLines().join('\n') + '\n'], { type: 'text/csv' });
+    const file = new File([blob], 'Detekta log ' + bkStamp().slice(0, 10) + '.csv', { type: 'text/csv' });
+    const text = 'Detekta log - V' + APP_VERSION + ' - ' + navigator.userAgent;
+    try {
+        if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Detekta log', text }); bkLog('Log sent', '', file.name, '', file.size, 'shared'); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+    showMessage('Sharing isn’t available here, so the log was saved to Downloads instead.', 'success');
 }
 function bkSafe(s) { return String(s || '').replace(/\p{Extended_Pictographic}|\uFE0F/gu, '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60); }
 /** Every stored photo, with the find or dig it belongs to (for a name a person can read). */
@@ -6890,6 +7028,7 @@ function bkCountPending() {
 }
 /** Copy every photo not yet copied: verified, logged, remembered. Runs after photos are taken, at start, and on return. */
 async function bkCopyPending() {
+    try { lgFlush(); } catch (e) {}
     if (bkBusy) return;
     try { await bkTrackRemovals(); } catch (e) { console.warn(e); }
     bkCountPending();
@@ -7087,6 +7226,8 @@ function bkSettingsHtml() {
             ? `<button type="button" onclick="bkAllow()" class="w-full py-3 rounded-xl bg-amber-600 text-white font-bold shadow mb-2"><i class="fas fa-check mr-1"></i>Allow Downloads/Detekta</button>`
             : `<button type="button" onclick="bkChooseFolder()" class="w-full py-3 rounded-xl ${bkState === 'ok' ? 'bg-gray-200 text-gray-800' : 'bg-emerald-600 text-white'} font-bold shadow mb-2"><i class="fas fa-folder-open mr-1"></i>${bkState === 'ok' ? 'Choose a different folder' : 'Choose backup folder'}</button>`}
         ${bkState === 'ok' ? `<button type="button" onclick="currentPage='SavedFiles';render();" class="w-full py-3 rounded-xl bg-emerald-600 text-white font-bold shadow"><i class="fas fa-list mr-1"></i>Saved files</button>` : ''}
+        <button type="button" onclick="lgShareLog()" class="w-full py-3 rounded-xl bg-slate-600 text-white font-bold shadow"><i class="fas fa-paper-plane mr-1"></i>Send log to Detekta support</button>
+        <p class="text-xs text-gray-500">The log records every change to digs, finds and photos, plus exports, backups and errors. If something goes wrong, sending it helps find out why. It stays on your phone unless you send it.</p>
         <div class="text-sm text-gray-700 mt-3 p-3 rounded-lg bg-emerald-50 border border-emerald-200">
             <p class="font-bold mb-1">Choosing the folder, step by step</p>
             <ol class="list-decimal ml-5 space-y-1">
@@ -8928,7 +9069,7 @@ function formatSurveyPermissionDate(value) {
         /** Saves the current digs and profile data to Local Storage. */
 function saveFindsToLocalStorage() {
     // (name kept from older versions; digs and finds now go to IndexedDB - see "SAVING DIGS AND FINDS")
-    _dataDirty = true; try { bkCopySoon(); } catch (e) {}
+    _dataDirty = true; try { bkCopySoon(); lgDiffSoon(); } catch (e) {}
     if (_dataIdbReady && !_dataSaveTimer) _dataSaveTimer = setTimeout(() => { _dataSaveTimer = null; flushDataSave(); }, 700);
 }
 
@@ -9171,12 +9312,13 @@ async function loadDataFromDataDbAtStartup() {
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(() => checkPhotoSafety()); } catch (_) {}
     await flushDataSave();
     setTimeout(checkPhotoSafety, 1500);   // V3.11
+    try { lgSetupHooks(); lgDiff(); } catch (e) { console.warn('Log setup', e); }   // V3.23
     try { render(); updateActiveNavButtons(); } catch (_) {}
 }
 
 function saveSurveysToLocalStorage() {
     // (name kept from older versions; digs and finds now go to IndexedDB, see above)
-    _dataDirty = true; try { bkCopySoon(); } catch (e) {}
+    _dataDirty = true; try { bkCopySoon(); lgDiffSoon(); } catch (e) {}
     if (_dataIdbReady && !_dataSaveTimer) _dataSaveTimer = setTimeout(() => { _dataSaveTimer = null; flushDataSave(); }, 700);
     try {
         localStorage.setItem('geoFindProfile', JSON.stringify(userProfile));
