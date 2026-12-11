@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.17.0';         // change whenever you publish
+const APP_VERSION = '3.18.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -6736,7 +6736,7 @@ async function savePhotoBlob(blob) {
         let newId = null;
         request.onsuccess = () => { newId = request.result; };
         // Only report success once the photo is really written to storage
-        tx.oncomplete = () => resolve(newId);
+        tx.oncomplete = () => { resolve(newId); try { bkCopySoon(); } catch (e) {} };   // V3.18: and a copy in Downloads/Detekta
         tx.onerror    = () => reject(tx.error || request.error);
         tx.onabort    = () => reject(tx.error || new Error('Photo save aborted'));
     });
@@ -6783,6 +6783,203 @@ async function deletePhotoBlob(id) {
 // ========================
 
 /** Every photo id used anywhere (digs, finds, stakes - including deleted-but-not-purged ones). */
+// =====================================================================
+// V3.18: BACKUP FOLDER (Downloads/Detekta). A copy of every photo, kept outside the browser,
+// so the phone's browser can't take it away. Folders are the truth; the log is a convenience.
+//   Downloads/Detekta/Photos  Zips  JSON  Galleries  Log/Detekta.csv
+// =====================================================================
+const BK_SUBS = ['Photos', 'Zips', 'JSON', 'Galleries', 'Log'];
+let bkDir = null;              // the Detekta folder (a FileSystemDirectoryHandle)
+let bkState = 'unknown';       // 'unsupported' | 'none' | 'prompt' | 'ok'
+let bkBusy = false, bkPending = 0, bkCopiesBytes = null, bkCopiesCount = null, bkLastError = '';
+function bkSupported() { return typeof window.showDirectoryPicker === 'function'; }
+function bkCopiedSet() { try { return new Set(JSON.parse(localStorage.getItem('detekta_bk_copied') || '[]').map(String)); } catch (e) { return new Set(); } }
+function bkSaveCopiedSet(set) { try { localStorage.setItem('detekta_bk_copied', JSON.stringify([...set])); } catch (e) {} }
+// the folder handle lives in its own tiny database
+function bkDb() { return new Promise((res, rej) => { const r = indexedDB.open('detekta-backup-folder', 1); r.onupgradeneeded = () => r.result.createObjectStore('h'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function bkStoreHandle(h) { const db = await bkDb(); await new Promise((res, rej) => { const t = db.transaction('h', 'readwrite'); t.objectStore('h').put(h, 'dir'); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
+async function bkLoadHandle() { try { const db = await bkDb(); return await new Promise(res => { const r = db.transaction('h', 'readonly').objectStore('h').get('dir'); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); } catch (e) { return null; } }
+async function bkRefreshState() {
+    if (!bkSupported()) { bkState = 'unsupported'; return bkState; }
+    if (!bkDir) bkDir = await bkLoadHandle();
+    if (!bkDir) { bkState = 'none'; return bkState; }
+    try { const p = await bkDir.queryPermission({ mode: 'readwrite' }); bkState = p === 'granted' ? 'ok' : 'prompt'; } catch (e) { bkState = 'prompt'; }
+    return bkState;
+}
+/** The user picks Downloads (or a Detekta folder in it); Detekta makes its folders. Needs a tap. */
+async function bkChooseFolder() {
+    if (!bkSupported()) { showMessage('This phone’s browser can’t save into a chosen folder. Backups still go to Downloads as before.', 'error'); return; }
+    try {
+        let dir = await window.showDirectoryPicker({ id: 'detekta-backup', mode: 'readwrite', startIn: 'downloads' });
+        if (dir.name !== 'Detekta') dir = await dir.getDirectoryHandle('Detekta', { create: true });
+        for (const s of BK_SUBS) await dir.getDirectoryHandle(s, { create: true });
+        bkDir = dir; await bkStoreHandle(dir); bkState = 'ok';
+        // the test the plan asked for: a small file written, read back and checked
+        const ok = await bkWriteVerified('Log', 'folder-test.txt', new Blob(['Detekta can save here. ' + new Date().toISOString()], { type: 'text/plain' }));
+        await bkLog('Test', 'Log', 'folder-test.txt', '', ok.size, ok.ok ? 'verified' : 'FAILED');
+        showMessage(ok.ok ? 'Backup folder ready: Detekta/Photos, Zips, JSON, Galleries and Log made, and a test file saved and checked.' : 'The folder was made, but the test file did not save properly.', ok.ok ? 'success' : 'error');
+        bkCopyPending();
+    } catch (e) { if (e && e.name !== 'AbortError') showMessage('Could not use that folder: ' + (e.message || e.name), 'error'); }
+    render();
+}
+/** After a restart Android may want the folder allowed again: one tap. */
+async function bkAllow() {
+    if (!bkDir) return bkChooseFolder();
+    try { const p = await bkDir.requestPermission({ mode: 'readwrite' }); bkState = p === 'granted' ? 'ok' : 'prompt'; } catch (e) { bkState = 'prompt'; }
+    if (bkState === 'ok') { showMessage('Backup folder allowed. Copying any waiting photos now.', 'success'); bkCopyPending(); }
+    render();
+}
+/** Write a file, then read it back and check its size. A copy that silently failed is a loss postponed. */
+async function bkWriteVerified(sub, name, blob) {
+    const d = await bkDir.getDirectoryHandle(sub, { create: true });
+    const fh = await d.getFileHandle(name, { create: true });
+    const w = await fh.createWritable(); await w.write(blob); await w.close();
+    const back = await fh.getFile();
+    return { ok: back.size === blob.size, size: back.size };
+}
+function bkCsv(v) { const t = String(v == null ? '' : v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }
+/** One line in Log/Detekta.csv for every file saved (and for deletions, so Repair can tell). */
+async function bkLog(type, folder, name, dig, size, note) {
+    try {
+        const d = await bkDir.getDirectoryHandle('Log', { create: true });
+        const fh = await d.getFileHandle('Detekta.csv', { create: true });
+        const f = await fh.getFile();
+        const line = [new Date().toLocaleString('en-GB'), type, folder, name, dig, size, note || ''].map(bkCsv).join(',') + '\n';
+        const w = await fh.createWritable({ keepExistingData: true });
+        if (!f.size) await w.write('Date,Type,Folder,File,Dig,Size (bytes),Note\n'); else await w.seek(f.size);
+        await w.write(line); await w.close();
+    } catch (e) { console.warn('Log write failed', e); }
+}
+function bkSafe(s) { return String(s || '').replace(/\p{Extended_Pictographic}|\uFE0F/gu, '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60); }
+/** Every stored photo, with the find or dig it belongs to (for a name a person can read). */
+function bkPhotoOwners() {
+    const m = new Map();
+    (surveys || []).forEach(d => { if (!d || d.deleted) return; collectIndexedDbPhotoIdsFromSurvey(d).forEach(id => { if (!m.has(String(id))) m.set(String(id), { dig: d, what: 'Dig photo', when: d.creationDate || d.dateCreated }); }); });
+    (finds || []).forEach(f => { if (!f || f.deleted) return; const d = (surveys || []).find(s => String(s.id) === String(f.surveyId));
+        [...collectIndexedDbPhotoIdsFromFind(f)].forEach((id, i) => m.set(String(id), { dig: d, what: (f.description || f.type || 'Find') + ' - ' + (i + 1), when: f.dateCreated || f.dateLogged })); });
+    return m;
+}
+function bkCountPending() {
+    const owners = bkPhotoOwners(), done = bkCopiedSet();
+    bkPending = [...owners.keys()].filter(id => !done.has(id)).length;
+    return bkPending;
+}
+/** Copy every photo not yet copied: verified, logged, remembered. Runs after photos are taken, at start, and on return. */
+async function bkCopyPending() {
+    if (bkBusy) return; bkCountPending();
+    if (!bkPending) { try { if (currentPage === 'Home' || currentPage === 'Settings') render(); } catch (e) {} return; }
+    if ((await bkRefreshState()) !== 'ok') { try { if (currentPage === 'Home' || currentPage === 'Settings') render(); } catch (e) {} return; }
+    bkBusy = true; bkLastError = '';
+    const owners = bkPhotoOwners(), done = bkCopiedSet();
+    for (const [id, o] of owners) {
+        if (done.has(id)) continue;
+        try {
+            const blob = await loadPhotoBlob(isNaN(Number(id)) ? id : Number(id));
+            if (!blob) continue;   // already missing from the phone: nothing to copy
+            const day = new Date(o.when || Date.now()); const ds = isNaN(day) ? '' : day.toISOString().slice(0, 10) + ' ';
+            const ext = /png/.test(blob.type) ? 'png' : 'jpg';
+            const name = `${ds}${bkSafe(o.dig ? (o.dig.place || o.dig.name) : 'Detekta')} - ${bkSafe(o.what)} [${id}].${ext}`;
+            const r = await bkWriteVerified('Photos', name, blob);
+            if (!r.ok || r.size !== blob.size) { bkLastError = 'A photo copy did not check out; it will be tried again.'; continue; }
+            done.add(id); bkSaveCopiedSet(done);
+            await bkLog('Photo', 'Photos', name, o.dig ? o.dig.name : '', r.size, 'verified');
+        } catch (e) { bkLastError = (e && (e.message || e.name)) || 'copy failed'; if (e && /NotAllowed|Security/.test(e.name)) { bkState = 'prompt'; break; } }
+    }
+    bkBusy = false; bkCountPending(); bkCopiesBytes = null;
+    try { if (currentPage === 'Home' || currentPage === 'Settings') render(); } catch (e) {}
+}
+let bkCopyTimer = 0;
+function bkCopySoon() { clearTimeout(bkCopyTimer); bkCopyTimer = setTimeout(bkCopyPending, 2500); }
+setTimeout(bkCopyPending, 3000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') bkCopySoon(); });
+/** What the copies take up (for Settings). */
+async function bkMeasure() {
+    if (bkState !== 'ok') return;
+    try { const d = await bkDir.getDirectoryHandle('Photos', { create: true }); let n = 0, b = 0; for await (const [, h] of d.entries()) { if (h.kind === 'file') { n++; b += (await h.getFile()).size; } } bkCopiesBytes = b; bkCopiesCount = n; } catch (e) { bkCopiesBytes = null; }
+    if (currentPage === 'Settings') render();
+}
+function bkMB(b) { return b == null ? '…' : b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1048576).toFixed(1) + ' MB'; }
+/** The warning on the Digs page: photos not copied yet, and why. */
+function bkBannerHtml() {
+    try { bkCountPending(); } catch (e) {}
+    if (!bkPending || bkState === 'unsupported' || bkState === 'unknown') return '';
+    const n = bkPending, ph = n === 1 ? '1 photo is' : n + ' photos are';
+    if (bkState === 'none') return `
+        <div class="mb-4 p-3 rounded-xl border-2 border-amber-500 bg-amber-50">
+            <p class="font-bold text-amber-800 mb-1"><i class="fas fa-folder-plus mr-1"></i>${ph} only inside Detekta</p>
+            <p class="text-sm text-gray-800 mb-2">Choose a backup folder and Detekta will keep a copy of every photo in Downloads/Detekta, where the phone's browser can't delete it.</p>
+            <button type="button" onclick="bkChooseFolder()" class="w-full py-3 rounded-xl bg-amber-600 text-white font-bold shadow"><i class="fas fa-folder-open mr-1"></i>Choose backup folder</button>
+        </div>`;
+    if (bkState === 'prompt') return `
+        <div class="mb-4 p-3 rounded-xl border-2 border-amber-500 bg-amber-50">
+            <p class="font-bold text-amber-800 mb-1"><i class="fas fa-hand-pointer mr-1"></i>${ph} waiting to be copied</p>
+            <p class="text-sm text-gray-800 mb-2">The phone wants you to allow the backup folder again (it asks after a restart).</p>
+            <button type="button" onclick="bkAllow()" class="w-full py-3 rounded-xl bg-amber-600 text-white font-bold shadow"><i class="fas fa-check mr-1"></i>Allow Downloads/Detekta</button>
+        </div>`;
+    if (bkLastError) return `
+        <div class="mb-4 p-3 rounded-xl border-2 border-red-600 bg-red-50">
+            <p class="font-bold text-red-700 mb-1"><i class="fas fa-exclamation-triangle mr-1"></i>${ph} not copied yet</p>
+            <p class="text-sm text-gray-800 mb-2">${escapeHtml(bkLastError)}</p>
+            <button type="button" onclick="bkCopyPending()" class="w-full py-3 rounded-xl bg-red-600 text-white font-bold shadow"><i class="fas fa-redo mr-1"></i>Try again</button>
+        </div>`;
+    return '';
+}
+/** Settings: the backup folder card. */
+function bkSettingsHtml() {
+    if (bkState === 'ok' && bkCopiesBytes == null) setTimeout(bkMeasure, 50);
+    const status = { unsupported: ['Not available on this phone’s browser', '#6b7280'], none: ['Not chosen yet', '#b45309'], prompt: ['Needs allowing again', '#b45309'], ok: ['Downloads/Detekta ✓', '#15803d'], unknown: ['Checking…', '#6b7280'] }[bkState];
+    return `
+    <div class="bg-white p-4 rounded-xl shadow-lg mb-6 border-l-4 border-emerald-600">
+        <h3 class="text-lg font-bold text-emerald-700 mb-1">Backup folder</h3>
+        <p class="text-sm text-gray-700 mb-3">A copy of every photo is kept in <strong>Downloads/Detekta/Photos</strong>, outside the browser, so it survives even if the phone clears Detekta's storage. Deleting a photo in Detekta never deletes its copy.</p>
+        <div class="grid grid-cols-2 gap-2 mb-3 text-center">
+            <div class="p-2 rounded-lg bg-gray-50 border border-gray-200"><div class="text-xs uppercase text-gray-500">Folder</div><div class="text-sm font-bold" style="color:${status[1]}">${status[0]}</div></div>
+            <div class="p-2 rounded-lg bg-gray-50 border border-gray-200"><div class="text-xs uppercase text-gray-500">Waiting to copy</div><div class="text-sm font-bold ${bkPending ? 'text-amber-700' : 'text-green-700'}">${bkPending ? bkPending + ' photo' + (bkPending === 1 ? '' : 's') : 'None ✓'}</div></div>
+            <div class="p-2 rounded-lg bg-gray-50 border border-gray-200 col-span-2"><div class="text-xs uppercase text-gray-500">The copies use</div><div class="text-sm font-bold">${bkState === 'ok' ? `${bkCopiesCount == null ? '…' : bkCopiesCount} photo${bkCopiesCount === 1 ? '' : 's'} · ${bkMB(bkCopiesBytes)}` : '—'}</div></div>
+        </div>
+        ${bkState === 'unsupported' ? '' : bkState === 'prompt'
+            ? `<button type="button" onclick="bkAllow()" class="w-full py-3 rounded-xl bg-amber-600 text-white font-bold shadow mb-2"><i class="fas fa-check mr-1"></i>Allow Downloads/Detekta</button>`
+            : `<button type="button" onclick="bkChooseFolder()" class="w-full py-3 rounded-xl ${bkState === 'ok' ? 'bg-gray-200 text-gray-800' : 'bg-emerald-600 text-white'} font-bold shadow mb-2"><i class="fas fa-folder-open mr-1"></i>${bkState === 'ok' ? 'Choose a different folder' : 'Choose backup folder'}</button>`}
+        ${bkState === 'ok' ? `<button type="button" onclick="currentPage='SavedFiles';render();" class="w-full py-3 rounded-xl bg-emerald-600 text-white font-bold shadow"><i class="fas fa-list mr-1"></i>Saved files</button>` : ''}
+        <p class="text-xs text-gray-500 mt-2">When you choose the folder, pick <strong>Download</strong> (or a Detekta folder inside it) and allow access. Detekta makes Photos, Zips, JSON, Galleries and Log inside it.</p>
+    </div>`;
+}
+// ---- Saved files: built from the folders themselves (the log is a convenience, the folders are the truth) ----
+let bkFiles = null, bkFilesLoading = false;
+async function bkLoadFiles() {
+    if (bkFilesLoading) return; bkFilesLoading = true; const out = [];
+    try { for (const s of BK_SUBS) { let d; try { d = await bkDir.getDirectoryHandle(s); } catch (e) { continue; }
+        for await (const [name, h] of d.entries()) if (h.kind === 'file') { const f = await h.getFile(); out.push({ sub: s, name, size: f.size, t: f.lastModified, h }); } } } catch (e) { bkLastError = e.message || e.name; }
+    out.sort((a, b) => b.t - a.t); bkFiles = out; bkFilesLoading = false; render();
+}
+async function bkOpenFile(i) { const x = bkFiles && bkFiles[i]; if (!x) return; const f = await x.h.getFile(); const u = URL.createObjectURL(f); window.open(u, '_blank'); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+async function bkShareFile(i) {
+    const x = bkFiles && bkFiles[i]; if (!x) return; const f = await x.h.getFile();
+    const file = new File([f], x.name, { type: f.type || 'application/octet-stream' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: x.name }); } catch (e) {} }
+    else showMessage('Sharing files isn’t available here.', 'error');
+}
+function renderSavedFilesPage() {
+    if (bkState !== 'ok') { setTimeout(async () => { await bkRefreshState(); render(); }, 0); }
+    else if (!bkFiles && !bkFilesLoading) setTimeout(bkLoadFiles, 0);
+    const icon = { Photos: 'fa-image', Zips: 'fa-file-archive', JSON: 'fa-file-code', Galleries: 'fa-images', Log: 'fa-list' };
+    const rows = (bkFiles || []).map((x, i) => `
+        <div class="flex items-center gap-2 p-2 border-b border-gray-100">
+            <i class="fas ${icon[x.sub] || 'fa-file'} text-gray-500 w-5 text-center"></i>
+            <button type="button" onclick="bkOpenFile(${i})" class="flex-1 min-w-0 text-left"><span class="block text-sm font-semibold text-gray-800 truncate">${escapeHtml(x.name)}</span>
+                <span class="block text-xs text-gray-500">${x.sub} · ${bkMB(x.size)} · ${new Date(x.t).toLocaleString('en-GB')}</span></button>
+            <button type="button" onclick="bkShareFile(${i})" title="Share" class="flex-none w-10 h-10 rounded-lg bg-gray-100"><i class="fas fa-share-alt text-gray-700"></i></button>
+        </div>`).join('');
+    return `
+    <div class="p-4">
+        <button type="button" onclick="currentPage='Settings';render();" class="h-11 px-4 mb-3 rounded-xl border-2 border-gray-300 bg-white font-bold text-gray-800 shadow-sm"><i class="fas fa-arrow-left mr-2"></i>Settings</button>
+        <h2 class="text-3xl font-bold text-primary mb-1">Saved files</h2>
+        <p class="text-sm text-gray-600 mb-3">Everything in Downloads/Detekta, newest first. Tap a file to open it, or <i class="fas fa-share-alt"></i> to send it by email, WhatsApp and so on.</p>
+        <button type="button" onclick="bkFiles=null;render();" class="w-full py-2 mb-3 rounded-lg bg-gray-200 font-bold text-sm"><i class="fas fa-sync mr-1"></i>Refresh</button>
+        <div class="bg-white rounded-xl shadow border border-gray-200">${bkState !== 'ok' ? '<p class="p-4 text-sm text-gray-500">Allow the backup folder in Settings first.</p>' : bkFiles === null ? '<p class="p-4 text-sm text-gray-500">Reading the folder…</p>' : rows || '<p class="p-4 text-sm text-gray-500">No files yet.</p>'}</div>
+    </div>`;
+}
+
 // ---------------------------------------------------------------------
 // V3.11: PHOTO SAFETY. The phone's browser may delete a website's stored data when the phone runs
 // low on space, unless it has agreed to keep it permanently. Detekta checks both, and says so loudly.
@@ -9523,6 +9720,9 @@ switch (currentPage) {
         break;
     case 'Settings':
         contentHtml = renderSettingsPage();
+        break;
+    case 'SavedFiles':
+        contentHtml = renderSavedFilesPage();
         break;
     case 'Help':
         contentHtml = renderHelpPage();
@@ -15670,6 +15870,7 @@ function renderHomePage() {
     </div>
     <h2 class="text-3xl font-bold text-primary mb-3">Digs</h2>
     ${photoSafetyBannerHtml()}
+    ${bkBannerHtml()}
     ${tourWelcomeHtml()}
 
 
@@ -22337,6 +22538,8 @@ return `
             class="px-4 py-2 rounded-lg bg-sky-600 text-white font-bold shadow hover:bg-sky-700">Save</button>
   </div>
 </div>
+
+            ${bkSettingsHtml()}
 
             <!-- 4. TOTALS -->
             ${totalsSection}
