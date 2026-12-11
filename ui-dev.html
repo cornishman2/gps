@@ -1695,8 +1695,8 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.27.0';         // change whenever you publish
-const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
+const APP_VERSION = '3.28.0';         // change whenever you publish
+const APP_BUILD = '2026-12-11';      // optional, you can keep as a date string
 
         
 // --- GLOBAL STATE & INITIALIZATION ---
@@ -3510,7 +3510,7 @@ const TOURS = {
     backup: { title: 'Keeping your photos safe', mins: 2, icon: 'fa-folder-open', steps: [
         { text: "This tour shows you how to keep a copy of every photo outside Detekta, in a Detekta folder in your phone's Downloads. If the phone ever runs short of space and clears Detekta's storage, your photos are still there, and Detekta can put them back." },
         { page: 'Settings', target: () => { const h = [...document.querySelectorAll('h3')].find(e => e.textContent.trim() === 'Backup folder'); return h ? h.closest('.rounded-xl') : null; },
-          text: "This is the Backup folder box, in Settings. It shows whether the folder is set up, how many photos are waiting to be copied, and how much space the copies use." },
+          text: "This is the Backup folder box, in Settings. It shows whether the folder is set up, how many photos are waiting to be copied, and how much space the copies use. The copies are the same size as the photos in Detekta, set by Photo Settings, not the camera's full size." },
         { page: 'Settings', target: () => document.querySelector('[onclick="bkChooseFolder()"]'),
           text: "Tap Choose backup folder. The phone's own folder picker opens. Tap Download. The phone says it can't use Download itself; that's expected." },
         { page: 'Settings', target: () => document.querySelector('[onclick="bkChooseFolder()"]'),
@@ -4422,6 +4422,7 @@ function renderHelpPage() {
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Local storage &amp; data security</p>
         <p class="text-sm text-gray-700 mb-3">Detekta has no account and no server of its own, and it does not collect your data. All digs, finds, stakes, tracks, and photos are stored only on your device using your browser's local storage and IndexedDB, and never leave it unless you choose to export or share them.</p>
+         <p class="text-sm text-gray-700 mb-3">If you set up the backup folder, copies of your photos, backups and Detekta's log are kept in Downloads/Detekta on your phone. The log records what you do in Detekta, including dig names, places and find descriptions. It stays on your phone unless you send it.</p>
         <p class="text-sm text-gray-700 mb-3"><strong>Map services.</strong> When you use them, Detekta asks these services for map pictures or information about the area you are looking at: <strong>MapTiler</strong> (Satellite and Old map backgrounds, with the National Library of Scotland), <strong>OpenFreeMap</strong> (Outdoor and the Explore map), the <strong>Environment Agency</strong> (LiDAR), <strong>Historic England</strong> (Scheduled Monuments) and <strong>OpenStreetMap Nominatim</strong> (place search — the words you type). Like any website, they see your device's internet address and which area is being viewed. Your digs, finds and positions are never sent to them. Choose Plain and switch off Scheduled Monuments to use none of them. You are responsible for making regular backups and for the security of any exported files.</p>
 
         <hr class="border-t border-gray-100 my-3">
@@ -6753,7 +6754,7 @@ async function lgShareLog() {
     } catch (e) {}
     if (!blob) blob = new Blob([LG_HEAD + lgLines().join('\n') + '\n'], { type: 'text/csv' });
     const file = new File([blob], 'Detekta log ' + bkStamp().slice(0, 10) + '.csv', { type: 'text/csv' });
-    const text = 'Detekta log - V' + APP_VERSION + ' - ' + navigator.userAgent;
+    const text = 'Detekta log for support.detekta@gmail.com - V' + APP_VERSION + ' - ' + navigator.userAgent;
     try {
         if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Detekta log', text }); bkLog('Log sent', '', file.name, '', file.size, 'shared'); return; }
     } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -6950,7 +6951,7 @@ function bkTileHtml() {
     const box = (col, icon, title, text, btn) => `<div onclick="event.stopPropagation()" class="mt-3 p-3 rounded-xl border-2 border-${col}-500 bg-${col}-50">
         <p class="font-bold text-${col}-800 text-sm mb-1"><i class="fas ${icon} mr-1"></i>${title}</p>
         <p class="text-sm text-gray-800 mb-2">${text}</p>${btn}</div>`;
-    if (bkState === 'prompt') return box('amber', 'fa-hand-pointer', 'Backup folder needs allowing', (n ? `${ph} waiting to be copied. ` : '') + 'The phone asks again after Detekta has been closed. Until you allow it, new photos are not copied and the log is not saved to Downloads.',
+    if (bkState === 'prompt') return box('amber', 'fa-hand-pointer', 'Backup folder needs allowing' + (n ? ` - ${ph} not yet copied` : ''), 'The phone asks again after Detekta has been closed. Until you allow it, new photos are not copied and the log is not saved to Downloads.',
         `<button type="button" onclick="event.stopPropagation();bkAllow()" class="w-full py-3 rounded-xl bg-amber-600 text-white font-bold shadow"><i class="fas fa-check mr-1"></i>Allow Downloads/Detekta</button>`);
     if (bkState === 'none' && n) return box('amber', 'fa-folder-plus', `${ph} only inside Detekta`, 'Choose a backup folder so every photo is copied to Downloads/Detekta, where the phone can’t delete it.',
         `<button type="button" onclick="event.stopPropagation();bkChooseFolder()" class="w-full py-3 rounded-xl bg-amber-600 text-white font-bold shadow"><i class="fas fa-folder-open mr-1"></i>Choose backup folder</button>`);
@@ -7001,7 +7002,7 @@ function bkSettingsHtml() {
             : `<button type="button" onclick="bkChooseFolder()" class="w-full py-3 rounded-xl ${bkState === 'ok' ? 'bg-gray-200 text-gray-800' : 'bg-emerald-600 text-white'} font-bold shadow mb-2"><i class="fas fa-folder-open mr-1"></i>${bkState === 'ok' ? 'Choose a different folder' : 'Choose backup folder'}</button>`}
         ${bkState === 'ok' ? `<button type="button" onclick="currentPage='SavedFiles';render();" class="w-full py-3 rounded-xl bg-emerald-600 text-white font-bold shadow"><i class="fas fa-list mr-1"></i>Saved files</button>` : ''}
         <button type="button" onclick="lgShareLog()" class="w-full py-3 rounded-xl bg-slate-600 text-white font-bold shadow"><i class="fas fa-paper-plane mr-1"></i>Send log to Detekta support</button>
-        <p class="text-xs text-gray-500">The log records every change to digs, finds and photos, plus exports, backups and errors. If something goes wrong, sending it helps find out why. It stays on your phone unless you send it.</p>
+        <p class="text-xs text-gray-500">The log records every change to digs, finds and photos, plus exports, backups and errors. If something goes wrong, sending it helps find out why. Send it to <strong>support.detekta@gmail.com</strong>: tap the button, choose your email app, and put that address in To. It stays on your phone unless you send it.</p>
         <div class="text-sm text-gray-700 mt-3 p-3 rounded-lg bg-emerald-50 border border-emerald-200">
             <p class="font-bold mb-1">Choosing the folder, step by step</p>
             <ol class="list-decimal ml-5 space-y-1">
