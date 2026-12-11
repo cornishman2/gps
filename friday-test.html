@@ -1,0 +1,30 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Folder test</title>
+<style>body{font-family:system-ui,sans-serif;margin:20px;font-size:18px}button{display:block;width:100%;padding:16px;margin:12px 0;font-size:18px;font-weight:bold;border-radius:12px;border:0;color:#fff;background:#0369a1}#out{white-space:pre-wrap;background:#f3f4f6;padding:12px;border-radius:8px;font-size:15px}</style></head><body>
+<h2>Folder test</h2>
+<p>Tries to make <b>Download/Friday -test</b> with a text file in it, <b>without</b> choosing a folder first.</p>
+<button onclick="t1()">1. Ordinary download, named "Friday -test/hello.txt"</button>
+<button onclick="t2()">2. Ask the phone to save "hello.txt" (save box)</button>
+<button onclick="t3()">3. Make the folder directly, no picker</button>
+<p>After each one, look in your Files app under Download, then tell Claude what appeared.</p>
+<div id="out">Results appear here.</div>
+<script>
+const out = m => { document.getElementById('out').textContent += '\n' + m; };
+const txt = () => new Blob(['Hello from the folder test, ' + new Date().toLocaleString('en-GB')], { type: 'text/plain' });
+function t1() {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(txt()); a.download = 'Friday -test/hello.txt';
+  document.body.appendChild(a); a.click(); a.remove(); out('1: download started. Did a "Friday -test" folder appear, or a file like "Friday -test_hello.txt"?');
+}
+async function t2() {
+  if (!window.showSaveFilePicker) { out('2: this browser has no save box.'); return; }
+  try { const h = await showSaveFilePicker({ suggestedName: 'hello.txt', startIn: 'downloads' }); const w = await h.createWritable(); await w.write(txt()); await w.close(); out('2: saved as ' + h.name + ' wherever you chose.'); }
+  catch (e) { out('2: ' + e.name + ': ' + e.message); }
+}
+async function t3() {
+  try {
+    if (!navigator.storage || !navigator.storage.getDirectory) { out('3: not possible here.'); return; }
+    const root = await navigator.storage.getDirectory(); const d = await root.getDirectoryHandle('Friday -test', { create: true });
+    const f = await d.getFileHandle('hello.txt', { create: true }); const w = await f.createWritable(); await w.write(txt()); await w.close();
+    out('3: made "Friday -test/hello.txt", but inside the browser\'s own private storage, not Download. Check Download: it will not be there.');
+  } catch (e) { out('3: ' + e.name + ': ' + e.message); }
+}
+</script></body></html>
