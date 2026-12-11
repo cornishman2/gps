@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.21.0';         // change whenever you publish
+const APP_VERSION = '3.22.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -6854,12 +6854,14 @@ async function bkWriteVerified(sub, name, blob) {
 }
 function bkCsv(v) { const t = String(v == null ? '' : v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }
 /** One line in Log/Detekta.csv for every file saved (and for deletions, so Repair can tell). */
+/** V3.22: log date as 2026-12-11 06:33:12 - can't be misread, sorts properly. */
+function bkStamp() { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; }
 async function bkLog(type, folder, name, dig, size, note) {
     try {
         const d = await bkDir.getDirectoryHandle('Log', { create: true });
         const fh = await d.getFileHandle('Detekta.csv', { create: true });
         const f = await fh.getFile();
-        const line = [new Date().toLocaleString('en-GB'), type, folder, name, dig, size, note || ''].map(bkCsv).join(',') + '\n';
+        const line = [bkStamp(), type, folder, name, dig, size, note || ''].map(bkCsv).join(',') + '\n';
         const w = await fh.createWritable({ keepExistingData: true });
         if (!f.size) await w.write('Date,Type,Folder,File,Dig,Size (bytes),Note\n'); else await w.seek(f.size);
         await w.write(line); await w.close();
