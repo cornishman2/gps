@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.18.0';         // change whenever you publish
+const APP_VERSION = '3.19.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -6854,7 +6854,14 @@ function bkSafe(s) { return String(s || '').replace(/\p{Extended_Pictographic}|\
 /** Every stored photo, with the find or dig it belongs to (for a name a person can read). */
 function bkPhotoOwners() {
     const m = new Map();
-    (surveys || []).forEach(d => { if (!d || d.deleted) return; collectIndexedDbPhotoIdsFromSurvey(d).forEach(id => { if (!m.has(String(id))) m.set(String(id), { dig: d, what: 'Dig photo', when: d.creationDate || d.dateCreated }); }); });
+    // V3.18: a dig can have several photos of its own, and its stakes can have photos too
+    (surveys || []).forEach(d => { if (!d || d.deleted) return;
+        const own = new Set(); [].concat(d.photos || [], d.surveyPhotoRef ? [d.surveyPhotoRef] : []).forEach(r => collectIndexedDbPhotoIdsFromRefs(r).forEach(id => own.add(String(id))));
+        [...own].forEach((id, i) => m.set(id, { dig: d, what: 'Dig photo - ' + (i + 1), when: d.creationDate || d.dateCreated }));
+        (d.targets || []).forEach(t => { if (!t || t.deleted) return; const tids = new Set(); [].concat(t.photos || [], t.targetPhotoRef ? [t.targetPhotoRef] : []).forEach(r => collectIndexedDbPhotoIdsFromRefs(r).forEach(id => tids.add(String(id))));
+            [...tids].forEach((id, i) => { if (!m.has(id)) m.set(id, { dig: d, what: (t.description || 'Stake') + ' - ' + (i + 1), when: t.time || t.dateCreated || d.creationDate }); }); });
+        collectIndexedDbPhotoIdsFromSurvey(d).forEach(id => { if (!m.has(String(id))) m.set(String(id), { dig: d, what: 'Dig photo', when: d.creationDate || d.dateCreated }); });   // anything else in the dig
+    });
     (finds || []).forEach(f => { if (!f || f.deleted) return; const d = (surveys || []).find(s => String(s.id) === String(f.surveyId));
         [...collectIndexedDbPhotoIdsFromFind(f)].forEach((id, i) => m.set(String(id), { dig: d, what: (f.description || f.type || 'Find') + ' - ' + (i + 1), when: f.dateCreated || f.dateLogged })); });
     return m;
