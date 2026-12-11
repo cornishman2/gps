@@ -2057,7 +2057,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.19.0';         // change whenever you publish
+const APP_VERSION = '3.20.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -6873,7 +6873,9 @@ function bkCountPending() {
 }
 /** Copy every photo not yet copied: verified, logged, remembered. Runs after photos are taken, at start, and on return. */
 async function bkCopyPending() {
-    if (bkBusy) return; bkCountPending();
+    if (bkBusy) return;
+    try { await bkTrackRemovals(); } catch (e) { console.warn(e); }
+    bkCountPending();
     if (!bkPending) { try { if (currentPage === 'Home' || currentPage === 'Settings') render(); } catch (e) {} return; }
     if ((await bkRefreshState()) !== 'ok') { try { if (currentPage === 'Home' || currentPage === 'Settings') render(); } catch (e) {} return; }
     bkBusy = true; bkLastError = '';
@@ -6899,6 +6901,126 @@ let bkCopyTimer = 0;
 function bkCopySoon() { clearTimeout(bkCopyTimer); bkCopyTimer = setTimeout(bkCopyPending, 2500); }
 setTimeout(bkCopyPending, 3000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') bkCopySoon(); });
+// ---- V3.20: REMOVED PHOTOS. Every photo a dig, stake or find has ever had stays on record: what it has now, and what you removed. ----
+function bkOwnerKey(kind, o, d) { return kind === 'find' ? 'f:' + o.id : kind === 'stake' ? 't:' + (d && d.id) + ':' + o.id : 'd:' + o.id; }
+function bkIdsOf(refsList) { const s = new Set(); refsList.forEach(r => { try { collectIndexedDbPhotoIdsFromRefs(r).forEach(id => s.add(String(id))); } catch (e) {} }); return s; }
+function bkCurrentByOwner() {
+    const m = new Map();
+    (surveys || []).forEach(d => { if (!d || d.deleted) return;
+        m.set(bkOwnerKey('dig', d), { o: d, ids: bkIdsOf([].concat(d.photos || [], d.surveyPhotoRef ? [d.surveyPhotoRef] : [])), dig: d });
+        (d.targets || []).forEach(t => { if (t && !t.deleted) m.set(bkOwnerKey('stake', t, d), { o: t, ids: bkIdsOf([].concat(t.photos || [], t.targetPhotoRef ? [t.targetPhotoRef] : [])), dig: d }); }); });
+    (finds || []).forEach(f => { if (f && !f.deleted) m.set(bkOwnerKey('find', f), { o: f, ids: new Set([...collectIndexedDbPhotoIdsFromFind(f)].map(String)), dig: (surveys || []).find(s => String(s.id) === String(f.surveyId)) }); });
+    return m;
+}
+async function bkTrackRemovals() {
+    let known = {}; try { known = JSON.parse(localStorage.getItem('detekta_bk_known') || '{}'); } catch (e) {}
+    const cur = bkCurrentByOwner(), next = {}; let changed = false;
+    for (const [k, v] of cur) {
+        next[k] = [...v.ids];
+        const before = known[k] || [];
+        const gone = before.filter(id => !v.ids.has(String(id)));
+        if (gone.length) {
+            v.o.removedPhotoIds = [...new Set([...(v.o.removedPhotoIds || []).map(String), ...gone.map(String)])];
+            changed = true;
+            if (bkState === 'ok') for (const id of gone) await bkLog('Deleted', 'Photos', '[' + id + ']', v.dig ? v.dig.name : '', '', 'removed in Detekta (copy kept)');
+        }
+    }
+    try { localStorage.setItem('detekta_bk_known', JSON.stringify(next)); } catch (e) {}
+    if (changed) { _dataDirty = true; try { flushDataSave(); } catch (e) {} }
+}
+// ---- V3.20: REPAIR a dig from Downloads/Detekta/Photos. Only photos that are lost; deleted ones only if asked. ----
+function bkDigPhotoSets(digId) {
+    const owners = [...bkCurrentByOwner().values()].filter(v => v.dig && String(v.dig.id) === String(digId));
+    const current = new Set(), removed = [];
+    owners.forEach(v => { v.ids.forEach(id => current.add(id)); (v.o.removedPhotoIds || []).forEach(id => { if (!v.ids.has(String(id))) removed.push({ id: String(id), owner: v.o }); }); });
+    return { owners, current, removed };
+}
+function bkMissingInDig(digId) {
+    const gone = new Set((photoSafety.goneIds || []).map(String));
+    return [...bkDigPhotoSets(digId).current].filter(id => gone.has(id));
+}
+async function bkFindCopies(ids) {
+    const want = new Set(ids.map(String)), found = new Map();
+    const d = await bkDir.getDirectoryHandle('Photos', { create: true });
+    for await (const [name, h] of d.entries()) { const m = h.kind === 'file' && name.match(/\[([^\]]+)\]\.[a-z0-9]+$/i); if (m && want.has(m[1])) found.set(m[1], { name, h }); }
+    return found;
+}
+async function bkPutBlobWithId(id, blob) {
+    const db = await openPhotoDB();
+    await new Promise((res, rej) => { const tx = db.transaction(PHOTO_STORE_NAME, 'readwrite'); tx.objectStore(PHOTO_STORE_NAME).put({ id: isNaN(Number(id)) ? id : Number(id), blob, createdAt: Date.now() }); tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error); });
+}
+let bkRepairing = false;
+async function bkRepairDig(digId, alsoDeleted) {
+    if (bkRepairing) return;
+    if ((await bkRefreshState()) !== 'ok') { showMessage(bkState === 'prompt' ? 'Allow the backup folder first (Settings → Backup folder, or the button on the Digs page).' : 'Choose the backup folder first (Settings → Backup folder).', 'error'); return; }
+    bkRepairing = true; render();
+    const dig = (surveys || []).find(s => String(s.id) === String(digId));
+    let restored = 0, back = 0, notFound = 0;
+    try {
+        await checkPhotoSafety();
+        const lost = bkMissingInDig(digId);
+        const sets = bkDigPhotoSets(digId);
+        const deleted = alsoDeleted ? sets.removed : [];
+        const copies = await bkFindCopies(lost.concat(deleted.map(r => r.id)));
+        for (const id of lost) {
+            const c = copies.get(String(id)); if (!c) { notFound++; continue; }
+            const f = await c.h.getFile(); await bkPutBlobWithId(id, f); restored++;
+            await bkLog('Restored', 'Photos', c.name, dig ? dig.name : '', f.size, 'lost photo put back');
+        }
+        for (const r of deleted) {
+            const c = copies.get(String(r.id)); if (!c) { notFound++; continue; }
+            const f = await c.h.getFile(); await bkPutBlobWithId(r.id, f);
+            r.owner.photos = Array.isArray(r.owner.photos) ? r.owner.photos : [];
+            r.owner.photos.push('idb:' + r.id);
+            r.owner.removedPhotoIds = (r.owner.removedPhotoIds || []).filter(x => String(x) !== String(r.id));
+            back++;
+            await bkLog('Restored', 'Photos', c.name, dig ? dig.name : '', f.size, 'deleted photo brought back');
+        }
+        if (back) { _dataDirty = true; await flushDataSave(); try { localStorage.removeItem('detekta_bk_known'); } catch (e) {} await bkTrackRemovals(); }
+        await checkPhotoSafety();
+        if (photoSafety.missing <= photoLockAckMissing()) { try { localStorage.setItem('detekta_photo_lock_ack', String(photoSafety.missing)); } catch (e) {} }
+        const parts = [];
+        if (restored) parts.push(`${restored} lost photo${restored === 1 ? '' : 's'} put back`);
+        if (back) parts.push(`${back} deleted photo${back === 1 ? '' : 's'} brought back`);
+        if (notFound) parts.push(`${notFound} not found in Downloads/Detekta/Photos`);
+        showMessage(parts.length ? 'Repair: ' + parts.join(', ') + '.' : 'Nothing to repair: no photos in this dig are lost.', notFound && !restored && !back ? 'error' : 'success');
+    } catch (e) { showMessage('Repair stopped: ' + (e.message || e.name), 'error'); }
+    bkRepairing = false; digMenuMode = ''; render();
+}
+// ---- V3.20: backups (ZIP), the dig as JSON, and a photo gallery, saved into their folders ----
+async function bkSaveBackupSet(digName, zipBlob, zipName, payload, live) {
+    if ((await bkRefreshState()) !== 'ok') return false;
+    const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '.');
+    const base = `${stamp} ${bkSafe(digName)}`;
+    const z = await bkWriteVerified('Zips', base + '.zip', zipBlob);
+    await bkLog('Backup', 'Zips', base + '.zip', digName, z.size, z.ok ? 'verified' : 'FAILED');
+    const jb = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const j = await bkWriteVerified('JSON', base + '.json', jb);
+    await bkLog('Dig data', 'JSON', base + '.json', digName, j.size, j.ok ? 'verified' : 'FAILED');
+    try { const g = await bkGalleryBlob(digName, live || payload); const gr = await bkWriteVerified('Galleries', base + '.html', g); await bkLog('Gallery', 'Galleries', base + '.html', digName, gr.size, gr.ok ? 'verified' : 'FAILED'); } catch (e) { console.warn('Gallery failed', e); }
+    bkFiles = null;
+    return z.ok && j.ok;
+}
+async function bkThumb(ref) {
+    try { const url = await getPhotoUrlFromRef(ref); if (!url) return '';
+        const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+        const k = Math.min(1, 600 / Math.max(img.naturalWidth, img.naturalHeight)); const c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        return c.toDataURL('image/jpeg', 0.75); } catch (e) { return ''; }
+}
+async function bkGalleryBlob(digName, payload) {
+    const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const d = payload.survey || payload.dig || {}, fs = payload.finds || [];
+    const pics = async refs => (await Promise.all([].concat(refs || []).filter(Boolean).slice(0, 6).map(bkThumb))).filter(Boolean).map(u => `<img src="${u}">`).join('');
+    let body = `<h1>${esc(digName)}</h1><p>${esc(d.place || '')} · ${fs.length} find${fs.length === 1 ? '' : 's'} · made ${esc(new Date().toLocaleString('en-GB'))}</p>`;
+    const dp = await pics([].concat(d.photos || [], d.surveyPhotoRef ? [d.surveyPhotoRef] : [])); if (dp) body += `<h2>Dig photos</h2><div class="p">${dp}</div>`;
+    for (const f of fs) {
+        const p = await pics([].concat(f.photos || [], f.findPhotoRef ? [f.findPhotoRef] : []));
+        body += `<div class="f"><h3>${esc(f.description || f.type || 'Find')}</h3><p>${esc([f.stage, f.type, f.vdi !== '' && f.vdi != null ? 'VDI ' + f.vdi : '', f.depth, f.coordinates, f.dateCreated ? new Date(f.dateCreated).toLocaleString('en-GB') : ''].filter(Boolean).join(' · '))}</p>${p ? `<div class="p">${p}</div>` : ''}</div>`;
+    }
+    return new Blob([`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(digName)} - Detekta</title><style>body{font-family:system-ui,sans-serif;margin:16px;color:#1f2937}h1{color:#1d4ed8;margin:0 0 4px}.f{border-top:1px solid #e5e7eb;padding:10px 0}.f h3{margin:0}.p{display:flex;flex-wrap:wrap;gap:6px}.p img{width:calc(50% - 3px);border-radius:8px}p{color:#4b5563;margin:4px 0}</style></head><body>${body}<p style="margin-top:20px;font-size:12px">Made by Detekta.</p></body></html>`], { type: 'text/html' });
+}
+
 /** What the copies take up (for Settings). */
 async function bkMeasure() {
     if (bkState !== 'ok') return;
@@ -7056,8 +7178,8 @@ async function checkPhotoSafety() {
         if (gone.size > photoLockAckMissing()) setPhotoLock(true, gone.size + ' photos missing');
         else if (gone.size < photoLockAckMissing()) { try { localStorage.setItem('detekta_photo_lock_ack', String(gone.size)); } catch (e) {} }   // some restored
         const prev = photoSafety;
-        photoSafety = { checked: true, persisted, missing: gone.size, total: inUse.size,
-            digs: [...digs.entries()].map(([id, n]) => ({ name: ((surveys || []).find(d => String(d.id) === id) || {}).name || 'A dig', n })) };
+        photoSafety = { checked: true, persisted, missing: gone.size, total: inUse.size, goneIds: [...gone],
+            digs: [...digs.entries()].map(([id, n]) => ({ id, name: ((surveys || []).find(d => String(d.id) === id) || {}).name || 'A dig', n })) };
         if (prev.missing !== photoSafety.missing || prev.persisted !== photoSafety.persisted || !prev.checked) { try { if (currentPage === 'Home' || currentPage === 'Settings') render(); } catch (e) {} }
     } catch (e) { console.warn('Photo safety check failed', e); }
 }
@@ -7083,8 +7205,9 @@ function photoSafetyMissingHtml(ps) {
         <div class="mb-4 p-4 rounded-xl border-2 border-red-600 bg-red-50" role="alert">
             <p class="font-extrabold text-red-700 text-lg mb-1"><i class="fas fa-exclamation-triangle mr-1"></i>${ps.missing} photo${ps.missing === 1 ? ' is' : 's are'} missing from this phone</p>
             <p class="text-sm text-gray-800 mb-2">The phone's web browser deleted ${ps.missing === 1 ? 'it' : 'them'}, usually because the phone ran low on space. Your digs and finds are safe; only the photos have gone.</p>
-            ${ps.digs.length ? `<p class="text-sm text-gray-800 mb-2"><strong>Affected:</strong> ${ps.digs.slice(0, 6).map(d => escapeHtml(d.name) + ' (' + d.n + ')').join(', ')}${ps.digs.length > 6 ? ' and more' : ''}.</p>` : ''}
-            <p class="text-sm text-gray-800 mb-1"><strong>To get them back:</strong> import your latest backup of each dig (More → Export → Import Dig). Backups are the ZIP files in your Downloads.</p>
+            ${ps.digs.length ? `<div class="mb-2">${ps.digs.slice(0, 8).map(d => `<div class="flex items-center justify-between gap-2 py-1"><span class="text-sm font-semibold text-gray-800">${escapeHtml(d.name)} (${d.n})</span>
+                <button type="button" onclick="bkRepairDig('${escapeHtml(String(d.id))}', false)" class="flex-none px-3 py-2 rounded-lg bg-red-600 text-white text-sm font-bold"><i class="fas fa-tools mr-1"></i>Repair</button></div>`).join('')}</div>` : ''}
+            <p class="text-sm text-gray-800 mb-1"><strong>To get them back:</strong> tap Repair: Detekta puts them back from the copies in Downloads/Detekta/Photos. Without copies, import your latest backup ZIP (More → Export → Import Dig).</p>
             <p class="text-sm text-gray-800"><strong>To stop it happening again:</strong> keep a few GB free on the phone, and install Detekta as an app (Chrome menu ⋮ → Add to Home screen → Install).</p>
         </div>`;
     }
@@ -8779,7 +8902,7 @@ function formatSurveyPermissionDate(value) {
         /** Saves the current digs and profile data to Local Storage. */
 function saveFindsToLocalStorage() {
     // (name kept from older versions; digs and finds now go to IndexedDB - see "SAVING DIGS AND FINDS")
-    _dataDirty = true;
+    _dataDirty = true; try { bkCopySoon(); } catch (e) {}
     if (_dataIdbReady && !_dataSaveTimer) _dataSaveTimer = setTimeout(() => { _dataSaveTimer = null; flushDataSave(); }, 700);
 }
 
@@ -9027,7 +9150,7 @@ async function loadDataFromDataDbAtStartup() {
 
 function saveSurveysToLocalStorage() {
     // (name kept from older versions; digs and finds now go to IndexedDB, see above)
-    _dataDirty = true;
+    _dataDirty = true; try { bkCopySoon(); } catch (e) {}
     if (_dataIdbReady && !_dataSaveTimer) _dataSaveTimer = setTimeout(() => { _dataSaveTimer = null; flushDataSave(); }, 700);
     try {
         localStorage.setItem('geoFindProfile', JSON.stringify(userProfile));
@@ -15675,6 +15798,17 @@ function digMatches(d, q) {
 function digMenuHtml(d) {
     // V2.94: no ••• button; these choices sit inside the opened dig
     const mode = digMenuOpenId === d.id ? digMenuMode : '';
+    if (mode === 'repair') {
+        const lostN = bkMissingInDig(d.id).length, delN = bkDigPhotoSets(d.id).removed.length;
+        return `<div class="mt-3 p-3 rounded-xl border-2 border-red-300 bg-red-50">
+            <p class="font-bold text-red-700 mb-1"><i class="fas fa-tools mr-1"></i>Repair photos</p>
+            <p class="text-sm text-gray-800 mb-2">${lostN ? `${lostN} photo${lostN === 1 ? ' is' : 's are'} lost from this dig. Detekta will put ${lostN === 1 ? 'it' : 'them'} back from Downloads/Detekta/Photos.` : 'No photos in this dig are lost.'}</p>
+            ${delN ? `<label class="flex items-center gap-2 text-sm text-gray-800 mb-3"><input type="checkbox" id="repair-deleted-${d.id}" class="h-5 w-5"> Also bring back photos I deleted (${delN})</label>` : ''}
+            <div class="grid grid-cols-2 gap-2">
+                <button type="button" onclick="digMenuMode='';render()" class="py-2 rounded-lg bg-gray-200 font-bold text-sm">Cancel</button>
+                <button type="button" ${bkRepairing ? 'disabled' : ''} onclick="bkRepairDig('${d.id}', !!(document.getElementById('repair-deleted-${d.id}')||{}).checked)" class="py-2 rounded-lg bg-red-600 text-white font-bold text-sm">${bkRepairing ? 'Repairing…' : 'Repair'}</button>
+            </div></div>`;
+    }
     const isOpen = d.status === 'Open';
     const btn = (on, icon, label, col) => `<button type="button" onclick="${on}" style="display:flex;align-items:center;gap:8px;justify-content:center;padding:10px 8px;border-radius:10px;border:1px solid ${col};color:${col};background:#fff;font-weight:700;font-size:14px;"><i class="fas ${icon}"></i>${label}</button>`;
     const nF = digFindsOf(d.id).length;
@@ -15712,6 +15846,8 @@ function digMenuHtml(d) {
             ${isOpen ? '' : (d.status === 'Archived' ? btn(`digSetArchived('${d.id}', false)`, 'fa-box-open', 'Restore', '#0f766e') : btn(`digSetArchived('${d.id}', true)`, 'fa-archive', 'Archive', '#0f766e'))}
             ${isOpen ? '' : btn(`digSaveAsZip('${d.id}')`, 'fa-file-archive', 'Back up', '#15803d')}
             ${isOpen ? '' : btn(`digMenuOpenId='${d.id}';digMenuMode='delete';render()`, 'fa-trash', 'Delete', '#dc2626')}
+            ${(() => { const lostN = bkMissingInDig(d.id).length, delN = bkDigPhotoSets(d.id).removed.length;
+                return lostN || delN ? btn(`digMenuOpenId='${d.id}';digMenuMode='repair';render()`, 'fa-tools', lostN ? `Repair photos (${lostN} lost)` : 'Repair photos', '#b91c1c') : ''; })()}
             </div>
             ${isOpen ? '<p style="font-size:12px;color:#6b7280;margin-top:6px;">Close the dig to archive or delete it.</p>' : ''}
             <p style="font-size:12px;color:#6b7280;margin-top:6px;"><strong>To free up space:</strong> Back up (keep the ZIP on a computer or cloud drive), then Delete. The ZIP can be imported again any time.</p>`;
@@ -24218,22 +24354,25 @@ if (payload.survey) {
             return zipBlob;
         }
 
-        const url = URL.createObjectURL(zipBlob);
-
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-
-        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        // V3.20: into Downloads/Detekta (Zips, JSON and a Gallery), checked and logged; plain Downloads only if the folder isn't set up
+        let inFolder = false;
+        try { inFolder = await bkSaveBackupSet(openSurvey.name || 'Dig', zipBlob, filename, payload, { survey: surveys.find(x => String(x.id) === String(openSurvey.id)) || openSurvey, finds: finds.filter(f => !f.deleted && String(f.surveyId) === String(openSurvey.id)) }); } catch (e) { console.warn('Backup folder save failed', e); }
+        if (!inFolder) {
+            const url = URL.createObjectURL(zipBlob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 2000);
+        }
 
         updateProgressOverlay(100, 'Done.');
         setTimeout(() => hideProgressOverlay(), 400);
 
-        log(`Export complete. "${filename}" saved to Downloads.`);
-        showMessage('Dig export completed (ZIP with photos).', 'success');
+        log(`Export complete. "${filename}" saved.`);
+        showMessage(inFolder ? 'Backed up to Downloads/Detekta: Zips, JSON and Galleries.' : 'Dig backed up (ZIP with photos) to Downloads.', 'success');
 
         // Record the export date on the live survey object
         const liveSurvey = surveys.find(s => s.id === openSurvey.id);
