@@ -352,6 +352,15 @@ return maplibregl$1;
       if (localStorage.getItem('detekta_high_contrast') !== '0') document.documentElement.classList.add('hc');
   } catch (e) { document.documentElement.classList.add('hc'); }
 </script>
+<style id="v325-dig-form">
+/* V3.25: dig forms - every section always open (nothing jumps open or shut), text boxes the size of their text, at most two fields per row, Save always in reach */
+#edit-survey-form details > summary, #new-survey-form details > summary { pointer-events: none; cursor: default; }
+#edit-survey-form .details-chevron, #new-survey-form .details-chevron { display: none; }
+#edit-survey-form .grid-cols-3, #new-survey-form .grid-cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#edit-survey-form textarea, #new-survey-form textarea { resize: none; overflow: hidden; min-height: 0; }
+#dz-floatbar { position: fixed; left: 0; right: 0; bottom: var(--dz-navh, 72px); z-index: 39; background: #fff; padding: 8px 16px; display: flex; gap: 12px; box-shadow: 0 -4px 10px rgba(0,0,0,.18); }
+#dz-floatbar button { flex: 1; padding: 10px; border-radius: 10px; font-weight: 700; }
+</style>
 </head>
 <body class="min-h-screen">
     <!-- Persistent hidden inputs always in DOM -->
@@ -1679,7 +1688,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.24.0';         // change whenever you publish
+const APP_VERSION = '3.25.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -6642,10 +6651,46 @@ function lgKeepForms() {
             if (sv.id === 'edit-survey-form') try { updateEditSurveyPhotoPreview(); } catch (e) {}
             if (sv.act && now[sv.act]) try { now[sv.act].focus({ preventScroll: true }); } catch (e) {}
         });
+        try { lgTidyForms(); } catch (e) {}
         return r;
     };
     w._kf = true; window.render = w;
 }
+/** V3.25: dig forms are laid out flat: sections open, text boxes fit their text, Save/Cancel stay on screen. */
+function lgFitBox(t) { t.style.height = 'auto'; const lh = parseFloat(getComputedStyle(t).lineHeight) || 24; t.style.height = Math.max(t.scrollHeight + 4, lh * 2 + 20) + 'px'; }
+function lgTidyForms() {
+    const nav = document.querySelector('nav.fixed.bottom-0'); if (nav) document.documentElement.style.setProperty('--dz-navh', nav.offsetHeight + 'px');
+    document.querySelectorAll('#edit-survey-form, #new-survey-form').forEach(f => {
+        if (!f.offsetParent) return;
+        f.querySelectorAll('details').forEach(d => { d.open = true; });
+        f.querySelectorAll('textarea').forEach(t => { t.rows = 2; lgFitBox(t); });
+    });
+    lgFloatBar();
+}
+/** While a dig form is on screen and its own Save button isn't, a Cancel / Save bar sits just above the tabs. */
+function lgFloatBar() {
+    const f = [...document.querySelectorAll('#edit-survey-form, #new-survey-form')].find(x => x.offsetParent);
+    let fb = document.getElementById('dz-floatbar');
+    if (!f) { if (fb) fb.remove(); return; }
+    const save = [...f.querySelectorAll('button[type=submit]')].pop();
+    const r = save ? save.getBoundingClientRect() : null, navh = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dz-navh')) || 72;
+    const fr = f.getBoundingClientRect();
+    const show = r && (r.top > innerHeight - navh - 10) && fr.top < innerHeight - navh - 120;
+    if (!show) { if (fb) fb.style.display = 'none'; return; }
+    if (!fb) {
+        fb = document.createElement('div'); fb.id = 'dz-floatbar';
+        fb.innerHTML = '<button type="button" style="background:#e5e7eb;color:#374151;border:2px solid #9ca3af">Cancel</button><button type="button" style="background:#22c55e;color:#fff">Save Changes</button>';
+        document.body.appendChild(fb);
+    }
+    const [c, sv] = fb.querySelectorAll('button');
+    sv.textContent = save.textContent.trim() || 'Save';
+    c.onclick = () => { const cb = [...f.querySelectorAll('button')].find(b => /cancel/i.test(b.textContent)); if (cb) cb.click(); fb.style.display = 'none'; };
+    sv.onclick = () => { if (f.reportValidity()) f.requestSubmit(save); };
+    fb.style.display = 'flex';
+}
+window.addEventListener('scroll', () => { try { lgFloatBar(); } catch (e) {} }, { passive: true, capture: true });
+document.addEventListener('input', e => { const t = e.target; if (t && t.tagName === 'TEXTAREA' && t.closest('#edit-survey-form, #new-survey-form')) lgFitBox(t); });
+document.addEventListener('click', e => { const sm = e.target && e.target.closest && e.target.closest('#edit-survey-form summary, #new-survey-form summary'); if (sm) e.preventDefault(); }, true);
 /** Settings: send the log, for help with a problem. Uses the phone's Share, so it can go by email or message. */
 async function lgShareLog() {
     let blob = null;
