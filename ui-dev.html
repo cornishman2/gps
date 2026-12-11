@@ -354,7 +354,14 @@ return maplibregl$1;
 </script>
 <style id="v325-dig-form">
 /* V3.25: dig forms - every section always open (nothing jumps open or shut), text boxes the size of their text, at most two fields per row, Save always in reach */
-#edit-survey-form details > summary, #new-survey-form details > summary { pointer-events: none; cursor: default; }
+#edit-survey-form .dz-more details > summary, #new-survey-form .dz-more details > summary { pointer-events: none; cursor: default; }
+.dz-more { margin-bottom: 16px; }
+.dz-more > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 14px; border: 2px solid #9ca3af; border-radius: 12px; background: #f9fafb; cursor: pointer; font-weight: 700; color: #374151; }
+.dz-more > summary::-webkit-details-marker { display: none; }
+.dz-more > summary .dz-chev { margin-left: auto; transition: transform .2s; }
+.dz-more[open] > summary .dz-chev { transform: rotate(180deg); }
+.dz-more[open] > summary { margin-bottom: 12px; }
+.dz-more .dz-sub { font-weight: 400; font-size: 13px; color: #6b7280; }
 #edit-survey-form .details-chevron, #new-survey-form .details-chevron { display: none; }
 #edit-survey-form .grid-cols-3, #new-survey-form .grid-cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #edit-survey-form textarea, #new-survey-form textarea { resize: none; overflow: hidden; min-height: 0; }
@@ -1688,7 +1695,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.25.0';         // change whenever you publish
+const APP_VERSION = '3.26.0';         // change whenever you publish
 const APP_BUILD = '2026-12-10';      // optional, you can keep as a date string
 
         
@@ -6432,7 +6439,7 @@ async function deletePhotoBlob(id) {
 // =====================================================================
 // V3.18: BACKUP FOLDER (Downloads/Detekta). A copy of every photo, kept outside the browser,
 // so the phone's browser can't take it away. Folders are the truth; the log is a convenience.
-//   Downloads/Detekta/Photos  Zips  JSON  Galleries  Log/Detekta.csv
+//   Downloads/Detekta/Photos  Zips  JSON  Galleries  Log/Detekta-01.csv ... Detekta-31.csv
 // =====================================================================
 const BK_SUBS = ['Photos', 'Zips', 'JSON', 'Galleries', 'Log'];
 let bkDir = null;              // the Detekta folder (a FileSystemDirectoryHandle)
@@ -6485,12 +6492,12 @@ async function bkWriteVerified(sub, name, blob) {
     return { ok: back.size === blob.size, size: back.size };
 }
 function bkCsv(v) { const t = String(v == null ? '' : v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }
-/** One line in Log/Detekta.csv for every file saved (and for deletions, so Repair can tell). */
+/** One line in Log/Detekta-01.csv ... Detekta-31.csv for every file saved (and for deletions, so Repair can tell). */
 /** V3.22: log date as 2026-12-11 06:33:12 - can't be misread, sorts properly. */
 function bkStamp() { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; }
 // V3.23: THE LOG. Every change to a dig, stake, find, photo or setting, every export, QR code, backup,
 // repair and error gets a line. Lines are kept on the phone first (so nothing is lost before the folder
-// is set up, or while it needs allowing), then added to Downloads/Detekta/Log/Detekta.csv.
+// is set up, or while it needs allowing), then added to Downloads/Detekta/Log/Detekta-01.csv ... Detekta-31.csv.
 const LG_KEEP = 3000;
 let lgChain = Promise.resolve();
 function lgLines() { try { return JSON.parse(localStorage.getItem('detekta_log_lines') || '[]'); } catch (e) { return []; } }
@@ -6505,19 +6512,28 @@ function bkLog(type, folder, name, dig, size, note) {
     } catch (e) { console.warn('Log keep failed', e); }
     return lgFlush();
 }
-/** Add any lines not yet in Detekta.csv. One write at a time, so lines never overwrite each other. */
+/** V3.26: one log file per day of the month, Log/Detekta-01.csv ... Detekta-31.csv. When a day comes round
+ *  again the next month, that file is started afresh, so the log never holds more than 31 days. */
+const LG_HEAD = 'Date,Type,Folder,File,Dig,Size (bytes),Note\n';
+function lgDayFile(date10) { return 'Detekta-' + date10.slice(8, 10) + '.csv'; }
 function lgFlush() {
     lgChain = lgChain.then(async () => {
         if (bkState !== 'ok' || !bkDir) return;
         const n = lgUnsent(); if (!n) return;
-        const ls = lgLines(), send = ls.slice(-n);
+        const send = lgLines().slice(-n);
         try {
             const d = await bkDir.getDirectoryHandle('Log', { create: true });
-            const fh = await d.getFileHandle('Detekta.csv', { create: true });
-            const f = await fh.getFile();
-            const w = await fh.createWritable({ keepExistingData: true });
-            if (!f.size) await w.write('Date,Type,Folder,File,Dig,Size (bytes),Note\n'); else await w.seek(f.size);
-            await w.write(send.join('\n') + '\n'); await w.close();
+            const byDay = new Map();   // lines go to the file of the day they happened (they can wait days for Allow)
+            send.forEach(l => { const day = /^\d{4}-\d\d-\d\d/.test(l) ? l.slice(0, 10) : bkStamp().slice(0, 10); if (!byDay.has(day)) byDay.set(day, []); byDay.get(day).push(l); });
+            for (const [day, lines] of byDay) {
+                const fh = await d.getFileHandle(lgDayFile(day), { create: true });
+                const f = await fh.getFile();
+                let first = ''; if (f.size) { const t = await f.slice(0, 200).text(); first = (t.split('\n')[1] || '').slice(0, 10); }
+                const fresh = !f.size || (first && first !== day);   // last month's file for this day: start again
+                const w = await fh.createWritable({ keepExistingData: !fresh });
+                if (fresh) await w.write(LG_HEAD); else await w.seek(f.size);
+                await w.write(lines.join('\n') + '\n'); await w.close();
+            }
             localStorage.setItem('detekta_log_unsent', String(Math.max(0, lgUnsent() - n)));
         } catch (e) { console.warn('Log write failed', e); }
     }).catch(() => {});
@@ -6658,11 +6674,37 @@ function lgKeepForms() {
 }
 /** V3.25: dig forms are laid out flat: sections open, text boxes fit their text, Save/Cancel stay on screen. */
 function lgFitBox(t) { t.style.height = 'auto'; const lh = parseFloat(getComputedStyle(t).lineHeight) || 24; t.style.height = Math.max(t.scrollHeight + 4, lh * 2 + 20) + 'px'; }
+const lgMoreOpen = {};
+function lgCountMore(f) {
+    const more = f && f.querySelector('.dz-more'); if (!more) return;
+    let n = 0; more.querySelectorAll('input, select, textarea').forEach(el => { if (el.type === 'checkbox' || el.type === 'radio') { if (el.checked) n++; } else if (el.type !== 'hidden' && String(el.value || '').trim()) n++; });
+    const sub = more.querySelector('.dz-sub'); if (sub) sub.textContent = n ? n + ' filled in' : 'Optional - permission, ground, weather, notes';
+}
 function lgTidyForms() {
+    if (!document.querySelector('#edit-survey-form, #new-survey-form')) for (const k in lgMoreOpen) delete lgMoreOpen[k];
     const nav = document.querySelector('nav.fixed.bottom-0'); if (nav) document.documentElement.style.setProperty('--dz-navh', nav.offsetHeight + 'px');
     document.querySelectorAll('#edit-survey-form, #new-survey-form').forEach(f => {
         if (!f.offsetParent) return;
-        f.querySelectorAll('details').forEach(d => { d.open = true; });
+        // V3.26: all the optional details in one box, shut unless opened (most people never fill them in)
+        let more = f.querySelector('.dz-more');
+        if (!more) {
+            const h = [...f.querySelectorAll('h4')].find(x => /Permission\s*&\s*Site Details/i.test(x.textContent));
+            if (h && h.parentElement) {
+                const box = h.parentElement;
+                more = document.createElement('details'); more.className = 'dz-more';
+                more.innerHTML = '<summary><i class="fas fa-clipboard-list"></i><span>Permission &amp; site details<br><span class="dz-sub"></span></span><i class="fas fa-chevron-down dz-chev"></i></summary>';
+                [...box.children].forEach(c => { if (c !== h) more.appendChild(c); });
+                h.replaceWith(more);
+                more.open = !!lgMoreOpen[f.id];
+                more.addEventListener('toggle', () => { lgMoreOpen[f.id] = more.open; });
+            }
+        }
+        f.querySelectorAll('.dz-more details').forEach(d => { d.open = true; });
+        lgCountMore(f);
+        if (false) {
+            let n = 0; more.querySelectorAll('input, select, textarea').forEach(el => { if (el.type === 'checkbox' || el.type === 'radio') { if (el.checked) n++; } else if (el.type !== 'hidden' && String(el.value || '').trim()) n++; });
+            const sub = more.querySelector('.dz-sub'); if (sub) sub.textContent = n ? n + ' filled in' : 'Optional - permission, ground, weather, notes';
+        }
         f.querySelectorAll('textarea').forEach(t => { t.rows = 2; lgFitBox(t); });
     });
     lgFloatBar();
@@ -6689,13 +6731,23 @@ function lgFloatBar() {
     fb.style.display = 'flex';
 }
 window.addEventListener('scroll', () => { try { lgFloatBar(); } catch (e) {} }, { passive: true, capture: true });
-document.addEventListener('input', e => { const t = e.target; if (t && t.tagName === 'TEXTAREA' && t.closest('#edit-survey-form, #new-survey-form')) lgFitBox(t); });
-document.addEventListener('click', e => { const sm = e.target && e.target.closest && e.target.closest('#edit-survey-form summary, #new-survey-form summary'); if (sm) e.preventDefault(); }, true);
+document.addEventListener('click', e => { const sm = e.target && e.target.closest && e.target.closest('.dz-more > summary'); if (!sm) return; e.preventDefault(); e.stopPropagation(); const d = sm.parentElement, f = d.closest('form'); d.open = !d.open; if (f) lgMoreOpen[f.id] = d.open; }, true);
+document.addEventListener('toggle', e => { const d = e.target; if (d && d.classList && d.classList.contains('dz-more') && d.open) d.querySelectorAll('textarea').forEach(lgFitBox); }, true);
+document.addEventListener('change', e => { const f = e.target && e.target.closest && e.target.closest('#edit-survey-form, #new-survey-form'); if (f) lgCountMore(f); });
+document.addEventListener('input', e => { const t = e.target; try { const f = t && t.closest && t.closest('#edit-survey-form, #new-survey-form'); if (f) lgCountMore(f); } catch (_) {} if (t && t.tagName === 'TEXTAREA' && t.closest('#edit-survey-form, #new-survey-form')) lgFitBox(t); });
+document.addEventListener('click', e => { const sm = e.target && e.target.closest && e.target.closest('#edit-survey-form .dz-more details > summary, #new-survey-form .dz-more details > summary'); if (sm) e.preventDefault(); }, true);
 /** Settings: send the log, for help with a problem. Uses the phone's Share, so it can go by email or message. */
 async function lgShareLog() {
     let blob = null;
-    try { await lgFlush(); if (bkState === 'ok' && bkDir) { const d = await bkDir.getDirectoryHandle('Log'); blob = await (await d.getFileHandle('Detekta.csv')).getFile(); } } catch (e) {}
-    if (!blob) blob = new Blob(['Date,Type,Folder,File,Dig,Size (bytes),Note\n' + lgLines().join('\n') + '\n'], { type: 'text/csv' });
+    try {
+        await lgFlush();
+        if (bkState === 'ok' && bkDir) {
+            const d = await bkDir.getDirectoryHandle('Log'); let all = [];
+            for await (const [name, h] of d.entries()) if (/^Detekta(-\d\d)?\.csv$/.test(name)) { const t = await (await h.getFile()).text(); all = all.concat(t.split('\n').filter(l => /^\d{4}-\d\d-\d\d /.test(l))); }
+            if (all.length) { all.sort(); blob = new Blob([LG_HEAD + all.join('\n') + '\n'], { type: 'text/csv' }); }
+        }
+    } catch (e) {}
+    if (!blob) blob = new Blob([LG_HEAD + lgLines().join('\n') + '\n'], { type: 'text/csv' });
     const file = new File([blob], 'Detekta log ' + bkStamp().slice(0, 10) + '.csv', { type: 'text/csv' });
     const text = 'Detekta log - V' + APP_VERSION + ' - ' + navigator.userAgent;
     try {
