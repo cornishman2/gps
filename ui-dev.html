@@ -1425,7 +1425,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.41.0';         // change whenever you publish
+const APP_VERSION = '3.42.0';         // change whenever you publish
 const APP_BUILD = '2026-12-16';      // optional, you can keep as a date string
 
         
@@ -3222,13 +3222,13 @@ const TOURS = {
         { page: 'Compass', target: () => { const b = TOUR_FINDBTN(); const p = b && b.closest('.rounded-xl'); return p ? ([...p.querySelectorAll('button')].find(x => /STAKE/.test(x.textContent)) || p) : null; },
           text: "Tap STAKE to mark a spot without logging a find: a hotspot to revisit, a gate, or where you parked. Stakes show on the map in purple." },
         { page: 'Finds', setup: () => { expandedFindIds.add('__tf1'); }, target: () => TOUR_FC('__tf1'),
-          text: "On the Finds tab, tap a find to open it. The badges show its stage and its type at a glance." },
-        { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('.grid-cols-3.text-xs') : null; },
-          text: "Each find keeps its target number, its depth and its exact GPS position. Tap the position to copy it, for example to send to a friend." },
-        { page: 'Finds', target: () => { const b = document.querySelector('[onclick="setFindStage(\'__tf1\',\'Kept\')"]'); return b ? b.parentElement : null; },
-          text: "Tap a stage: Kept for a keeper, or Junk. Junk is worth logging too: it shows where you've already dug. To mark a signal to come back to, drop a stake instead." },
-        { page: 'Finds', target: () => document.querySelector('[onclick="openEditFindModal(\'__tf1\')"]'),
-          text: "Tap Edit to add the full details: a name, more photos, what it is, its material, condition, period, weight and size, where you keep it, and whether it might be treasure. Good details make a find easy to identify and to report." },
+          text: "On the Finds tab, tap a find to open it. The name, the dig and the date are at the top." },
+        { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('[data-find-name]') : null; },
+          text: "Everything on the card can be changed where you see it. Tap a box and type, or pick from a list. Each change saves itself, and a green Saved tick shows it worked." },
+        { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('[data-find-type]') : null; },
+          text: "Type says what it is, and Stage says Kept or Junk. Junk is worth logging too: it shows where you've already dug. To mark a signal to come back to, drop a stake instead." },
+        { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('details.dz-more') : null; },
+          text: "More details holds the rest: identification, material, condition, period, weight and size, where you keep it, the target number, the depth and the exact GPS position. Good details make a find easy to identify and to report." },
         { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('a[href*="google.com/maps"]') : null; },
           text: "Tap Google Maps to open the find's spot in Google Maps. It's useful for getting back to a field by car, or sending someone the exact place." },
         { img: TOUR_GM_PICTURE,
@@ -4103,7 +4103,7 @@ function renderHelpPage() {
           </div>
           <div class="flex gap-3 items-start">
             <span class="flex-none w-6 h-6 rounded-full bg-blue-700 text-white text-xs font-bold flex items-center justify-center mt-0.5">7</span>
-            <div><strong>Record your finds.</strong> On the Finds tab, open the find and tap <strong>Kept</strong> or <strong>Junk</strong>. For keepers, tap Edit, then More details, to add the identification, material, period and photos.</div>
+            <div><strong>Record your finds.</strong> On the Finds tab, open the find and set its <strong>Stage</strong> to <strong>Kept</strong> or <strong>Junk</strong>. Everything on the card can be changed where you see it, and saves itself. More details holds the identification, material, period and the rest.</div>
           </div>
           <div class="flex gap-3 items-start">
             <span class="flex-none w-6 h-6 rounded-full bg-blue-700 text-white text-xs font-bold flex items-center justify-center mt-0.5">8</span>
@@ -7327,7 +7327,9 @@ function logNewFindFromFindsPage() {
     saveFindsToLocalStorage();
     expandedFindIds.add(f.id);
     newFindPendingId = f.id;   // V3.35: Cancel removes it again
-    openEditFindModal(f.id).then(() => { try { const el = document.getElementById('edit-find-form'); if (el) el.closest('.bg-white').scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {} });
+    f.description = `${openSurvey.name || 'Dig'} - ${findNameStamp(f.dateCreated)}`;   // V3.42: named now; type over it
+    saveFindsToLocalStorage();
+    openFindCard(f.id, true);
 }
 let newFindPendingId = null;
 
@@ -9602,6 +9604,54 @@ switch (currentPage) {
  * Shared worker: logs a new quick target into the OPEN survey using the given VDI/Target ID.
  * This is the same logic as your existing "Log New Target" button, centralised.
  */
+/** V3.42: the find card is the form - every field saves itself when you leave it or pick from a list. */
+const FIND_TYPE_OPTIONS = ['Unidentified', 'Iron Junk', 'Modern Junk', 'Button', 'Coin', 'Jewellery', 'Relic', 'Something else'];
+const FIND_FIELD_OPTIONS = {
+    material: ['', 'Copper alloy', 'Silver', 'Gold', 'Lead', 'Iron', 'Aluminium', 'Mixed', 'Unknown'],
+    condition: ['', 'Poor', 'Fair', 'Good', 'Excellent'],
+    disposition: ['', 'Kept', 'Returned', 'Reported', 'Discarded']
+};
+const FCLS = 'w-full border border-gray-300 rounded-md px-3 py-2 text-base bg-white';
+function findSelectHtml(find, field, options, labels) {
+    const cur = String(find[field] ?? '');
+    const opts = options.includes(cur) || cur === '' ? options : options.concat([cur]);
+    return `<select class="${FCLS}" onchange="findFieldSave('${find.id}','${field}',this)">${opts.map(o => `<option value="${escapeHtml(o)}" ${o === cur ? 'selected' : ''}>${escapeHtml(labels && labels[o] || o || '(blank)')}</option>`).join('')}</select>`;
+}
+function findTextHtml(find, field, placeholder, type) {
+    return `<input type="${type || 'text'}" class="${FCLS}" value="${escapeHtml(String(find[field] ?? ''))}" placeholder="${escapeHtml(placeholder || '')}" onchange="findFieldSave('${find.id}','${field}',this)" onkeydown="if(event.key==='Enter'){this.blur();}">`;
+}
+function findFieldLabel(t) { return `<label class="block text-sm font-bold text-gray-800 mb-1">${t}</label>`; }
+let findSavedTimer = null;
+function findFieldSave(findId, field, el) {
+    const f = finds.find(x => x && String(x.id) === String(findId)); if (!f) return;
+    let v = el.type === 'checkbox' ? !!el.checked : String(el.value || '').trim();
+    if (field === 'description' && !v) { v = `${f.surveyName || 'Dig'} - ${findNameStamp(f.dateCreated || f.time || Date.now())}`; el.value = v; }   // empty: named automatically
+    if (field === 'stage' && !FIND_STAGES_SHOWN.includes(v)) v = 'Kept';
+    f[field] = v;
+    if (field === 'stage' && v === 'Junk' && !JUNK_TYPES.includes(f.type) && (!f.type || f.type === 'Unidentified')) f.type = 'Iron Junk';
+    f.updatedAt = Date.now();
+    saveFindsToLocalStorage();
+    // show it without redrawing the card (so the keyboard and scroll position stay put)
+    const card = el.closest('[data-find-card]');
+    if (card) {
+        if (field === 'description' || field === 'type') { const h = card.querySelector('[data-find-title]'); if (h) h.textContent = f.description || (f.type && f.type !== 'Unidentified' ? f.type : '') || 'Unnamed find'; }
+        if (field === 'stage' && f.type) { const ts = card.querySelector('[data-find-type] select'); if (ts && ts.value !== f.type) { if (![...ts.options].some(o => o.value === f.type)) ts.add(new Option(f.type, f.type)); ts.value = f.type; } }
+        if (field === 'possibleTreasure') { const b = card.querySelector('[data-find-treasure]'); if (b) b.style.display = v ? '' : 'none'; }
+        const ok = card.querySelector('[data-find-saved]');
+        if (ok) { ok.style.visibility = 'visible'; clearTimeout(findSavedTimer); findSavedTimer = setTimeout(() => { ok.style.visibility = 'hidden'; }, 1500); }
+    }
+}
+/** Open a find's card (expanded) and, if asked, put the cursor in its Name box. */
+function openFindCard(findId, focusName) {
+    expandedFindIds.add(findId);
+    if (currentPage !== 'Finds') currentPage = 'Finds';
+    render();
+    setTimeout(() => {
+        const card = document.querySelector(`[data-find-card="${findId}"]`); if (!card) return;
+        card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        if (focusName) { const n = card.querySelector('[data-find-name] input'); if (n) { n.focus({ preventScroll: true }); n.select(); } }
+    }, 80);
+}
 /** V3.39: a "Not dug" find isn't a find - each one becomes a stake at the same spot, with the same name and photos. */
 function migrateSignalFindsToStakes() {
     let n = 0;
@@ -15255,8 +15305,7 @@ function editFindFromPinCard(findId) {
     currentPage = 'Finds';
     if (f.surveyId) { findsFilter.surveyId = String(f.surveyId); }
     findsFilter.stage = 'All';
-    expandedFindIds.add(f.id);
-    openEditFindModal(f.id);
+    openFindCard(f.id, false);
 }
 
 async function deleteStakeFromPinCard(stakeId) {
@@ -16913,17 +16962,30 @@ function renderFindsPage() {
         const moreN = extraLines.length + (find.vdi ? 1 : 0) + (find.depth ? 1 : 0) + (find.coordinates ? 1 : 0) + (find.accuracy ? 1 : 0);
         const moreHtml = `
                     <details class="dz-more mt-3" ${findMoreOpen.has(find.id) ? 'open' : ''} ontoggle="findMoreOpen[this.open ? 'add' : 'delete']('${find.id}')">
-                        <summary onclick="event.stopPropagation()"><i class="fas fa-clipboard-list"></i><span>More details<br><span class="dz-sub">${moreN ? moreN + ' filled in' : 'VDI, depth, where found and more'}</span></span><i class="fas fa-chevron-down dz-chev"></i></summary>
+                        <summary onclick="event.stopPropagation()"><i class="fas fa-clipboard-list"></i><span>More details<br><span class="dz-sub">${moreN ? moreN + ' filled in' : 'Identification, VDI, depth, where found and more'}</span></span><i class="fas fa-chevron-down dz-chev"></i></summary>
                         <div class="space-y-3">
-                            ${extraHtml}
-                            <div class="grid grid-cols-3 gap-2 text-xs text-gray-700">
-                                <div><span class="font-semibold">VDI:</span> ${escapeHtml(find.vdi || '—')}</div>
-                                <div><span class="font-semibold">Depth:</span> ${escapeHtml(find.depth || '—')}</div>
-                                <div><span class="font-semibold">Accuracy:</span> ${escapeHtml(accText)}</div>
-                                <div class="col-span-3">
-                                    <span class="font-semibold">Where found:</span>
-                                    ${renderCopyCoordsFromString(find.coordinates, { cls: 'mt-1', full: true }) || `<span class="break-all">${escapeHtml(coordsText)}</span>`}
-                                </div>
+                            <div>${findFieldLabel('Identification')}${findTextHtml(find, 'identification', 'e.g. George III halfpenny')}</div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>${findFieldLabel('Material')}${findSelectHtml(find, 'material', FIND_FIELD_OPTIONS.material)}</div>
+                                <div>${findFieldLabel('Condition')}${findSelectHtml(find, 'condition', FIND_FIELD_OPTIONS.condition)}</div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>${findFieldLabel('Period / Date')}${findTextHtml(find, 'period', 'e.g. Georgian')}</div>
+                                <div>${findFieldLabel('Weight (g)')}${findTextHtml(find, 'weightG', '', 'number')}</div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>${findFieldLabel('Dimensions (mm)')}${findTextHtml(find, 'dimensionsMm', '')}</div>
+                                <div>${findFieldLabel('Where kept')}${findTextHtml(find, 'whereKept', '')}</div>
+                            </div>
+                            <div>${findFieldLabel('Disposition')}${findSelectHtml(find, 'disposition', FIND_FIELD_OPTIONS.disposition)}</div>
+                            <div class="grid grid-cols-3 gap-2">
+                                <div>${findFieldLabel('VDI')}${findTextHtml(find, 'vdi', '')}</div>
+                                <div>${findFieldLabel('Depth')}${findTextHtml(find, 'depth', '')}</div>
+                                <div>${findFieldLabel('Accuracy')}${findTextHtml(find, 'accuracy', '')}</div>
+                            </div>
+                            <div>
+                                ${findFieldLabel('Where found')}
+                                ${renderCopyCoordsFromString(find.coordinates, { cls: 'mt-1', full: true }) || `<span class="break-all text-sm">${escapeHtml(coordsText)}</span>`}
                             </div>
                         </div>
                     </details>`;
@@ -16934,14 +16996,14 @@ function renderFindsPage() {
             : `<i class="fas fa-chevron-down text-gray-400"></i>`;
 
         return `
-            <div class="bg-white rounded-xl shadow-md mb-4 border border-gray-100 overflow-hidden">
+            <div class="bg-white rounded-xl shadow-md mb-4 border border-gray-100 overflow-hidden" data-find-card="${find.id}">
 
                 <!-- Always-visible header — tap to expand/collapse -->
                 <div class="flex items-center justify-between p-4 cursor-pointer select-none"
                      onclick="toggleFindCard('${find.id}')">
                     <div class="min-w-0 flex-1">
                         <!-- V3.41: name and place stand out; type and stage are in the card itself -->
-                        <h3 class="text-2xl font-extrabold text-primary leading-tight break-words">
+                        <h3 class="text-2xl font-extrabold text-primary leading-tight break-words" data-find-title>
                             ${escapeHtml(find.description || (find.type && find.type !== 'Unidentified' ? find.type : '') || 'Unnamed find')}
                         </h3>
                         <p class="text-base font-semibold text-gray-700 mt-1">
@@ -16957,168 +17019,8 @@ function renderFindsPage() {
                 ${isExpanded ? `
                 <div class="px-4 pb-4 border-t border-gray-100">
 
-                    <!-- V3.40: while editing, only the Edit panel shows -->
-                    ${expandedFindEditId === find.id ? `
-                    <div class="mt-1 p-4 rounded-lg bg-blue-50 border-blue-500" style="background-color:#dbeafe !important;border:3px solid #2563eb !important;">
-                        <h4 class="text-base font-semibold text-gray-800 mb-1">${newFindPendingId === find.id ? 'New Find' : 'Edit Find'}</h4>
-                        <p class="text-xs text-gray-500 mb-3">Logged: <span id="edit-find-logged-datetime-value" class="font-semibold text-gray-700">${find.dateCreated ? escapeHtml(new Date(find.dateCreated).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })) : 'Not recorded'}</span>${find.surveyName ? ' · ' + escapeHtml(find.surveyName) : ''}</p>
-                        <form id="edit-find-form" class="space-y-3" onsubmit="handleEditFindSubmit(event)">
-                            <input type="hidden" id="edit-find-id" name="findId" value="${escapeHtml(String(find.id))}">
-                            <!-- V3.32: what most people record - a photo, what it is, a name. Date, time and dig are kept automatically. -->
-                            <div>
-                                <input type="file" id="edit-find-photo-input" accept="image/*;capture=camera" multiple class="hidden" onchange="handleEditFindPhotoSelected(event)">
-                                <input type="hidden" id="edit-find-photo-data" name="findPhotoData">
-                                <button type="button" onclick="triggerEditFindPhotoInput()"
-                                        class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 text-sm font-semibold">
-                                    <i class="fas fa-camera mr-2"></i> Add Photo
-                                </button>
-                                <p id="edit-find-photo-status" class="text-xs text-gray-500 mt-1">No photo yet.</p>
-                                <div id="edit-find-photo-preview-wrapper" class="mt-2 hidden"></div>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-gray-600 mb-1">Type</label>
-                                <select id="edit-find-type" name="findType" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                                    <option value="Unidentified">Unidentified</option>
-                                    <option value="Iron Junk">Iron Junk</option>
-                                    <option value="Modern Junk">Modern Junk</option>
-                                    <option value="Button">Button</option>
-                                    <option value="Coin">Coin</option>
-                                    <option value="Jewellery">Jewellery</option>
-                                    <option value="Relic">Relic</option>
-                                    <option value="Something else">Something else</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-bold text-gray-800 mb-1">Name</label>
-                                <input type="text" id="edit-find-description" name="findDescription" placeholder="e.g. 10p - left empty, Detekta names it"
-                                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm" value="${escapeHtml(find.description || '')}">
-                            </div>
-                            <div>
-                                <label class="block text-sm font-bold text-gray-800 mb-1">Description</label>
-                                <textarea id="edit-find-notes" name="findNotes" rows="3" data-fixed="1" placeholder="e.g. very rusty"
-                                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm" style="resize:none;overflow-y:auto">${escapeHtml(find.notes || '')}</textarea>
-                            </div>
-                            <div class="flex items-center gap-2">
-                                <input type="checkbox" id="edit-find-possible-treasure" name="findPossibleTreasure" class="h-4 w-4">
-                                <label class="text-sm text-gray-700 select-none" for="edit-find-possible-treasure">Possible treasure</label>
-                            </div>
-                            <details class="dz-more"${lgMoreOpen['edit-find-form'] ? ' open' : ''}>
-                                <summary><i class="fas fa-clipboard-list"></i><span>More details<br><span class="dz-sub"></span></span><i class="fas fa-chevron-down dz-chev"></i></summary>
-                                <div class="space-y-3">
-                            <div>
-                                <label class="block text-xs font-semibold text-gray-600 mb-1">Stage</label>
-                                <select id="edit-find-stage" name="findStage" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                                    <option value="Kept">Kept</option>
-                                    <option value="Junk">Junk</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-gray-600 mb-1">Identification</label>
-                                <input type="text" id="edit-find-identification" name="findIdentification"
-                                       class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm" placeholder="e.g. George III halfpenny">
-                            </div>
-                            <div class="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label class="block text-xs font-semibold text-gray-600 mb-1">Material</label>
-                                    <select id="edit-find-material" name="findMaterial" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                                        <option value="">(blank)</option>
-                                        <option value="Copper alloy">Copper alloy</option>
-                                        <option value="Silver">Silver</option>
-                                        <option value="Gold">Gold</option>
-                                        <option value="Lead">Lead</option>
-                                        <option value="Iron">Iron</option>
-                                        <option value="Aluminium">Aluminium</option>
-                                        <option value="Mixed">Mixed</option>
-                                        <option value="Unknown">Unknown</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-semibold text-gray-600 mb-1">Condition</label>
-                                    <select id="edit-find-condition" name="findCondition" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                                        <option value="">(blank)</option>
-                                        <option value="Poor">Poor</option>
-                                        <option value="Fair">Fair</option>
-                                        <option value="Good">Good</option>
-                                        <option value="Excellent">Excellent</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-gray-600 mb-1">Period / Date</label>
-                                <input type="text" id="edit-find-period" name="findPeriod"
-                                       class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm" placeholder="e.g. Roman / Medieval / Victorian">
-                            </div>
-                            <div class="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label class="block text-xs font-semibold text-gray-600 mb-1">Weight (g)</label>
-                                    <input type="number" step="0.1" inputmode="decimal" id="edit-find-weight" name="findWeightG"
-                                           class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm" placeholder="optional">
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-semibold text-gray-600 mb-1">Dimensions (mm)</label>
-                                    <input type="text" id="edit-find-dimensions" name="findDimensionsMm"
-                                           class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm" placeholder="e.g. Ø 18 mm">
-                                </div>
-                            </div>
-                            <div class="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label class="block text-xs font-semibold text-gray-600 mb-1">Where kept</label>
-                                    <input type="text" id="edit-find-where-kept" name="findWhereKept"
-                                           class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm" placeholder="Finds box / coin tray...">
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-semibold text-gray-600 mb-1">Disposition</label>
-                                    <select id="edit-find-disposition" name="findDisposition" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                                        <option value="">(blank)</option>
-                                        <option value="Kept">Kept</option>
-                                        <option value="Returned">Returned</option>
-                                        <option value="Reported">Reported</option>
-                                        <option value="Discarded">Discarded</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div class="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label class="block text-xs font-semibold text-gray-600 mb-1">VDI</label>
-                                    <input type="text" id="edit-find-vdi" name="findVDI" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-semibold text-gray-600 mb-1">Depth</label>
-                                    <input type="text" id="edit-find-depth" name="findDepth" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                                </div>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-gray-600 mb-1">Coordinates</label>
-                                <input type="text" id="edit-find-coords" name="findCoords" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-gray-600 mb-1">Accuracy</label>
-                                <input type="text" id="edit-find-accuracy" name="findAccuracy" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                            </div>
-                                </div>
-                            </details>
-                            <div class="flex gap-3 pt-2">
-                                <button type="button" onclick="closeEditFindModal(true)"
-                                        class="flex-1 py-2 bg-gray-200 text-gray-700 font-semibold rounded-lg hover:bg-gray-300">Cancel</button>
-                                <button type="submit"
-                                        class="flex-1 py-2 text-white font-semibold rounded-lg shadow-md hover:opacity-90"
-                                        style="background-color: rgb(var(--color-secondary));">Save changes</button>
-                            </div>
-                        </form>
-                    </div>
-                    ` : `
+                    <!-- V3.42: the card is the form - change anything where you see it; each change saves itself -->
                     ${photoHtml}
-                    ${find.possibleTreasure ? `<p class="mt-2 p-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-sm font-bold text-center"><i class="fas fa-exclamation-triangle mr-1"></i>Possible treasure</p>` : ''}
-
-                    ${find.notes ? `<p class="mt-2 text-sm text-gray-600 whitespace-pre-line">${escapeHtml(find.notes)}</p>` : ''}
-                    <!-- V3.41: type and stage as boxes in the card -->
-                    <div class="mt-3 grid grid-cols-2 gap-2">
-                        <div><div class="text-xs font-semibold text-gray-600 mb-1">Type</div>
-                            <div class="w-full border border-gray-300 rounded-md px-3 py-2 text-base font-semibold bg-white">${escapeHtml(typeLabel)}</div></div>
-                        <div><div class="text-xs font-semibold text-gray-600 mb-1">Stage</div>
-                            <div class="w-full border border-gray-300 rounded-md px-3 py-2 text-base font-semibold bg-white">${FIND_STAGE_LABELS[getFindStage(find)] || 'Kept'}</div></div>
-                    </div>
-                    ${moreHtml}
                     <div class="mt-3">
                         <button type="button"
                             class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 text-sm font-semibold"
@@ -17126,16 +17028,20 @@ function renderFindsPage() {
                             <i class="fas fa-camera mr-2"></i> Add Photo
                         </button>
                     </div>
-                    <!-- Stage buttons -->
-                    <div class="mt-4 grid grid-cols-2 gap-2">
-                        ${FIND_STAGES_SHOWN.map(st => {
-                            const on = getFindStage(find) === st;
-                            const onCls = st === 'Signal' ? 'bg-blue-500 text-white' : (st === 'Kept' ? 'bg-green-600 text-white' : 'bg-gray-500 text-white');
-                            return `<button type="button" onclick="setFindStage('${find.id}','${st}')"
-                                class="w-full py-3 text-sm rounded-lg font-bold shadow-sm ${on ? onCls : 'bg-gray-200 text-gray-700'}">${FIND_STAGE_LABELS[st]}</button>`;
-                        }).join('')}
+                    <p data-find-treasure class="mt-3 p-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-sm font-bold text-center" style="${find.possibleTreasure ? '' : 'display:none'}"><i class="fas fa-exclamation-triangle mr-1"></i>Possible treasure</p>
+                    <div class="mt-3 space-y-3">
+                        <div data-find-name>${findFieldLabel('Name')}${findTextHtml(find, 'description', 'e.g. 10p')}</div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div data-find-type>${findFieldLabel('Type')}${findSelectHtml(find, 'type', FIND_TYPE_OPTIONS)}</div>
+                            <div>${findFieldLabel('Stage')}${findSelectHtml(Object.assign({}, find, { stage: getFindStage(find) === 'Junk' ? 'Junk' : 'Kept' }), 'stage', FIND_STAGES_SHOWN)}</div>
+                        </div>
+                        <div>${findFieldLabel('Description')}<textarea rows="3" data-fixed="1" class="${FCLS}" style="resize:none;overflow-y:auto" placeholder="e.g. very rusty" onchange="findFieldSave('${find.id}','notes',this)">${escapeHtml(find.notes || '')}</textarea></div>
+                        <div class="flex items-center justify-between">
+                            <label class="flex items-center gap-2 text-base text-gray-800"><input type="checkbox" class="h-5 w-5" ${find.possibleTreasure ? 'checked' : ''} onchange="findFieldSave('${find.id}','possibleTreasure',this)"> Possible treasure</label>
+                            <span data-find-saved class="text-sm font-bold text-green-700" style="visibility:hidden"><i class="fas fa-check mr-1"></i>Saved</span>
+                        </div>
                     </div>
-
+                    ${moreHtml}
                     <div class="mt-3 grid grid-cols-2 gap-2">
                         <button type="button"
                             class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-sky-600 text-white hover:bg-sky-700 text-sm font-semibold"
@@ -17157,19 +17063,10 @@ function renderFindsPage() {
                         <button type="button" onclick="closeTargetQrModal()"
                                 class="w-full py-2 rounded-lg bg-gray-200 text-gray-700 font-semibold text-sm hover:bg-gray-300">Close</button>
                     </div>` : ''}
-                    ${!find.description ? `<p class="mt-3 text-sm text-gray-600 text-center"><i class="fas fa-pen mr-1"></i>No name yet. Tap <strong>Edit</strong> to name it.</p>` : ''}
-                    <!-- Actions row: Edit / Delete (V3.33: same look as the dig tile) -->
-                    <div class="mt-4 grid grid-cols-2 gap-2">
-                        <button type="button" onclick="openEditFindModal('${find.id}')"
-                            class="w-full bg-blue-600 text-white font-bold py-3 rounded-lg shadow hover:bg-blue-700 transition text-sm">
-                            <i class="fas fa-edit mr-1"></i> Edit
-                        </button>
-                        <button type="button" onclick="openInlineFindDelete('${find.id}')"
-                            class="w-full bg-red-600 text-white font-bold py-3 rounded-lg shadow hover:bg-red-700 transition text-sm">
-                            <i class="fas fa-trash-alt mr-1"></i> Delete
-                        </button>
-                    </div>
-
+                    <button type="button" onclick="openInlineFindDelete('${find.id}')"
+                        class="w-full mt-4 bg-red-600 text-white font-bold py-3 rounded-lg shadow hover:bg-red-700 transition text-sm">
+                        <i class="fas fa-trash-alt mr-1"></i> Delete find
+                    </button>
                     ${expandedFindDeleteId === find.id ? `
                     <div class="mt-3 p-3 bg-red-50 border border-red-200 rounded-lg">
                         <p class="text-sm text-gray-700 mb-3">Permanently delete <strong>${(find.description || 'this find').replace(/`/g, '')}</strong>? This cannot be undone.</p>
@@ -17182,7 +17079,6 @@ function renderFindsPage() {
                     </div>
                     ` : ''}
 
-                    `}
                 </div>
                 ` : ''}
             </div>
