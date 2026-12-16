@@ -1419,7 +1419,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.34.0';         // change whenever you publish
+const APP_VERSION = '3.35.0';         // change whenever you publish
 const APP_BUILD = '2026-12-16';      // optional, you can keep as a date string
 
         
@@ -7320,8 +7320,10 @@ function logNewFindFromFindsPage() {
     finds.unshift(f);
     saveFindsToLocalStorage();
     expandedFindIds.add(f.id);
-    openEditFindModal(f.id);
+    newFindPendingId = f.id;   // V3.35: Cancel removes it again
+    openEditFindModal(f.id).then(() => { try { const el = document.getElementById('edit-find-form'); if (el) el.closest('.bg-white').scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {} });
 }
+let newFindPendingId = null;
 
 function getActiveTargets(survey) {
     if (!survey || !Array.isArray(survey.targets)) return [];
@@ -7962,7 +7964,14 @@ async function openEditFindModal(findId) {
     } catch(e) {}
 }
 
-function closeEditFindModal() {
+function closeEditFindModal(cancelled) {
+    if (cancelled && newFindPendingId && newFindPendingId === expandedFindEditId) {
+        finds = finds.filter(f => f.id !== newFindPendingId);
+        expandedFindIds.delete(newFindPendingId);
+        saveFindsToLocalStorage();
+        showMessage('New find cancelled.', 'info');
+    }
+    newFindPendingId = null;
     expandedFindEditId = null;
     render();
 }
@@ -16908,7 +16917,7 @@ function renderFindsPage() {
                      onclick="toggleFindCard('${find.id}')">
                     <div class="min-w-0 flex-1">
                         <h3 class="text-lg font-bold text-primary truncate">
-                            ${find.description || 'Unnamed Find'}
+                            ${escapeHtml(find.description || (find.type && find.type !== 'Unidentified' ? find.type : '') || 'Unnamed find')}
                         </h3>
                         <p class="text-xs text-gray-500 mt-0.5">
                             ${find.surveyName || 'Unknown dig'} · ${dateText}
@@ -16970,7 +16979,7 @@ function renderFindsPage() {
 
                     ${expandedFindEditId === find.id ? `
                     <div class="mt-3 p-4 bg-gray-50 border border-gray-200 rounded-lg">
-                        <h4 class="text-base font-semibold text-gray-800 mb-1">Edit Find</h4>
+                        <h4 class="text-base font-semibold text-gray-800 mb-1">${newFindPendingId === find.id ? 'New Find' : 'Edit Find'}</h4>
                         <p class="text-xs text-gray-500 mb-3">Logged: <span id="edit-find-logged-datetime-value" class="font-semibold text-gray-700">${find.dateCreated ? escapeHtml(new Date(find.dateCreated).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })) : 'Not recorded'}</span>${find.surveyName ? ' · ' + escapeHtml(find.surveyName) : ''}</p>
                         <form id="edit-find-form" class="space-y-3" onsubmit="handleEditFindSubmit(event)">
                             <input type="hidden" id="edit-find-id" name="findId" value="${escapeHtml(String(find.id))}">
@@ -17001,7 +17010,7 @@ function renderFindsPage() {
                             <div>
                                 <label class="block text-xs font-semibold text-gray-600 mb-1">What is it?</label>
                                 <textarea id="edit-find-description" name="findDescription" rows="1" placeholder="e.g. 10p, buckle, ring pull"
-                                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm" style="resize:none;overflow:hidden" required>${escapeHtml(find.description || '')}</textarea>
+                                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm" style="resize:none;overflow:hidden">${escapeHtml(find.description || '')}</textarea>
                             </div>
                             <div class="flex items-center gap-2">
                                 <input type="checkbox" id="edit-find-possible-treasure" name="findPossibleTreasure" class="h-4 w-4">
@@ -17104,7 +17113,7 @@ function renderFindsPage() {
                                 </div>
                             </details>
                             <div class="flex gap-3 pt-2">
-                                <button type="button" onclick="closeEditFindModal()"
+                                <button type="button" onclick="closeEditFindModal(true)"
                                         class="flex-1 py-2 bg-gray-200 text-gray-700 font-semibold rounded-lg hover:bg-gray-300">Cancel</button>
                                 <button type="submit"
                                         class="flex-1 py-2 text-white font-semibold rounded-lg shadow-md hover:opacity-90"
