@@ -1418,7 +1418,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.32.0';         // change whenever you publish
+const APP_VERSION = '3.33.0';         // change whenever you publish
 const APP_BUILD = '2026-12-16';      // optional, you can keep as a date string
 
         
@@ -1429,6 +1429,7 @@ let currentPage = 'Home';
 let expandedSurveyIds  = new Set(); // survey IDs whose cards are currently expanded
 let expandedTargetIds  = new Set(); // target IDs whose cards are currently expanded
 let expandedFindIds    = new Set(); // find IDs whose cards are currently expanded
+const findMoreOpen = new Set();       // V3.33: find cards whose More details box is open
 let mapSummaryExpanded  = true;     // survey summary panel on map page
     // tracking controls panel (collapsed by default)
      // survey map canvas + controls
@@ -3941,7 +3942,7 @@ function renderHelpPage() {
 
         <p class="text-sm font-bold text-gray-700 mb-1">Find card actions</p>
         <div class="text-sm text-gray-700 space-y-1">
-          <div><strong>Edit details</strong> — update any field or add / remove photos. Multiple photos per find are supported.</div>
+          <div><strong>Edit</strong> — update any field or add / remove photos. Multiple photos per find are supported.</div>
           <div><strong>Share Find</strong> — generates a self-contained HTML report with all the find's details and photos embedded, then opens the system share sheet so you can send it by email, WhatsApp, AirDrop, or any other app. On browsers that do not support file sharing, the report is downloaded so you can attach it manually.</div>
           <div><strong>Delete</strong> — removes the find permanently. It cannot be undone.</div>
         </div>
@@ -4096,7 +4097,7 @@ function renderHelpPage() {
           </div>
           <div class="flex gap-3 items-start">
             <span class="flex-none w-6 h-6 rounded-full bg-blue-700 text-white text-xs font-bold flex items-center justify-center mt-0.5">7</span>
-            <div><strong>Record your finds.</strong> On the Finds tab, open the find and tap <strong>Kept</strong> or <strong>Junk</strong>. For keepers, tap Edit details to add the identification, material, period and photos.</div>
+            <div><strong>Record your finds.</strong> On the Finds tab, open the find and tap <strong>Kept</strong> or <strong>Junk</strong>. For keepers, tap Edit, then More details, to add the identification, material, period and photos.</div>
           </div>
           <div class="flex gap-3 items-start">
             <span class="flex-none w-6 h-6 rounded-full bg-blue-700 text-white text-xs font-bold flex items-center justify-center mt-0.5">8</span>
@@ -16838,7 +16839,25 @@ function renderFindsPage() {
         if (find.whereKept) extraLines.push(`<div><span class="font-semibold">Kept:</span> ${escapeHtml(find.whereKept)}</div>`);
         if (find.possibleTreasure) extraLines.push(`<div><span class="font-semibold">Possible treasure:</span> Yes</div>`);
         if (find.disposition) extraLines.push(`<div><span class="font-semibold">Disposition:</span> ${escapeHtml(find.disposition)}</div>`);
-        const extraHtml = extraLines.length ? `<div class="mt-3 text-xs text-gray-700 space-y-1">${extraLines.join('')}</div>` : '';
+        const extraHtml = extraLines.length ? `<div class="text-xs text-gray-700 space-y-1">${extraLines.join('')}</div>` : '';
+        // V3.33: the details few people use go in one closed box; it says how many are filled in
+        const moreN = extraLines.length + (find.vdi ? 1 : 0) + (find.depth ? 1 : 0) + (find.coordinates ? 1 : 0) + (find.accuracy ? 1 : 0);
+        const moreHtml = `
+                    <details class="dz-more mt-3" ${findMoreOpen.has(find.id) ? 'open' : ''} ontoggle="findMoreOpen[this.open ? 'add' : 'delete']('${find.id}')">
+                        <summary onclick="event.stopPropagation()"><i class="fas fa-clipboard-list"></i><span>More details<br><span class="dz-sub">${moreN ? moreN + ' filled in' : 'VDI, depth, where found and more'}</span></span><i class="fas fa-chevron-down dz-chev"></i></summary>
+                        <div class="space-y-3">
+                            ${extraHtml}
+                            <div class="grid grid-cols-3 gap-2 text-xs text-gray-700">
+                                <div><span class="font-semibold">VDI:</span> ${escapeHtml(find.vdi || '—')}</div>
+                                <div><span class="font-semibold">Depth:</span> ${escapeHtml(find.depth || '—')}</div>
+                                <div><span class="font-semibold">Accuracy:</span> ${escapeHtml(accText)}</div>
+                                <div class="col-span-3">
+                                    <span class="font-semibold">Where found:</span>
+                                    ${renderCopyCoordsFromString(find.coordinates, { cls: 'mt-1', full: true }) || `<span class="break-all">${escapeHtml(coordsText)}</span>`}
+                                </div>
+                            </div>
+                        </div>
+                    </details>`;
 
         const isExpanded = expandedFindIds.has(find.id);
         const chevron = isExpanded
@@ -16877,24 +16896,7 @@ function renderFindsPage() {
                 <div class="px-4 pb-4 border-t border-gray-100">
 
                     ${photoHtml}
-
-                    ${extraHtml}
-
-                    <div class="mt-3 grid grid-cols-3 gap-2 text-xs text-gray-700">
-                        <div>
-                            <span class="font-semibold">VDI:</span> ${find.vdi || '—'}
-                        </div>
-                        <div>
-                            <span class="font-semibold">Depth:</span> ${find.depth || '—'}
-                        </div>
-                        <div>
-                            <span class="font-semibold">Accuracy:</span> ${accText}
-                        </div>
-                        <div class="col-span-3">
-                            <span class="font-semibold">Coords:</span>
-                            ${renderCopyCoordsFromString(find.coordinates, { cls: 'mt-1', full: true }) || `<span class="break-all">${coordsText}</span>`}
-                        </div>
-                    </div>
+                    ${find.possibleTreasure ? `<p class="mt-2 p-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-sm font-bold text-center"><i class="fas fa-exclamation-triangle mr-1"></i>Possible treasure</p>` : ''}
 
                     <!-- Stage buttons -->
                     <div class="mt-4 grid grid-cols-3 gap-2">
@@ -16906,24 +16908,15 @@ function renderFindsPage() {
                         }).join('')}
                     </div>
 
-                    <!-- Actions row: Edit / Delete -->
+                    <!-- Actions row: Edit / Delete (V3.33: same look as the dig tile) -->
                     <div class="mt-4 grid grid-cols-2 gap-2">
-                        <button
-                            type="button"
-                            onclick="openEditFindModal('${find.id}')"
-                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md
-                                   bg-purple-100 text-purple-800 hover:bg-purple-200
-                                   border border-purple-300
-                                   text-xs sm:text-sm font-semibold">
-                            Edit details
+                        <button type="button" onclick="openEditFindModal('${find.id}')"
+                            class="w-full bg-blue-600 text-white font-bold py-3 rounded-lg shadow hover:bg-blue-700 transition text-sm">
+                            <i class="fas fa-edit mr-1"></i> Edit
                         </button>
-                        <button
-                            type="button"
-                            onclick="openInlineFindDelete('${find.id}')"
-                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md
-                                   bg-red-600 text-white hover:bg-red-700
-                                   text-xs sm:text-sm font-semibold">
-                            Delete Find
+                        <button type="button" onclick="openInlineFindDelete('${find.id}')"
+                            class="w-full bg-red-600 text-white font-bold py-3 rounded-lg shadow hover:bg-red-700 transition text-sm">
+                            <i class="fas fa-trash-alt mr-1"></i> Delete
                         </button>
                     </div>
 
@@ -17095,27 +17088,25 @@ function renderFindsPage() {
                                 class="w-full py-2 rounded-lg bg-gray-200 text-gray-700 font-semibold text-sm hover:bg-gray-300">Close</button>
                     </div>` : ''}
                     <div class="mt-2">
-                        <button type="button" onclick="openInlineFindQr('${find.id}')"
-                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-gray-100 text-primary border border-gray-200 text-xs sm:text-sm font-bold">
-                            <i class="fas fa-qrcode mr-2"></i> Show QR
-                        </button>
-                    </div>
-                    <div class="mt-2">
                         <button type="button"
-                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 text-xs sm:text-sm font-semibold"
+                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 text-sm font-semibold"
                             onclick="triggerFindPhotoCapture('${find.id}')">
-                            <i class="fas fa-camera mr-1"></i> Add Photo
+                            <i class="fas fa-camera mr-2"></i> Add Photo
                         </button>
                     </div>
-                    <!-- Row 3: Share Find -->
-                    <div class="mt-2">
+                    <div class="mt-2 grid grid-cols-2 gap-2">
                         <button type="button"
-                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-sky-600 text-white hover:bg-sky-700 text-xs sm:text-sm font-semibold"
+                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-sky-600 text-white hover:bg-sky-700 text-sm font-semibold"
                             onclick="shareFindAsHtml('${find.id}')">
                             <i class="fas fa-share-alt mr-1"></i> Share Find
                         </button>
-                        <p class="text-xs text-amber-700 mt-1 text-center"><i class="fas fa-exclamation-triangle mr-1"></i>Sharing includes your name, GPS location, and stamped photos.</p>
+                        <button type="button" onclick="openInlineFindQr('${find.id}')"
+                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-gray-100 text-primary border border-gray-200 text-sm font-bold">
+                            <i class="fas fa-qrcode mr-1"></i> Show QR
+                        </button>
                     </div>
+                    <p class="text-xs text-amber-700 mt-1 text-center"><i class="fas fa-exclamation-triangle mr-1"></i>Sharing includes your name, GPS location, and stamped photos.</p>
+                    ${moreHtml}
                 </div>
                 ` : ''}
             </div>
