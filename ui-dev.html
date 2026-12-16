@@ -446,6 +446,7 @@ return maplibregl$1;
             <div class="mt-2 flex justify-center gap-3">
                 <button type="button" onclick="galleryCopyPhoto()" class="px-4 py-2 rounded-lg bg-gray-800 text-white text-sm font-semibold"><i class="fas fa-copy mr-1"></i> Copy</button>
                 <button type="button" onclick="gallerySharePhoto()" class="px-4 py-2 rounded-lg bg-gray-800 text-white text-sm font-semibold"><i class="fas fa-share-alt mr-1"></i> Share</button>
+                <button type="button" id="gallery-delete-btn" onclick="galleryDeletePhoto()" class="hidden px-4 py-2 rounded-lg bg-red-700 text-white text-sm font-semibold"><i class="fas fa-trash-alt mr-1"></i> Delete</button>
             </div>
             <p class="mt-1 text-center text-xs text-gray-400" style="color:#d1d5db !important">Or press and hold the photo, then let go, to copy it.</p>
 
@@ -1418,7 +1419,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.33.0';         // change whenever you publish
+const APP_VERSION = '3.34.0';         // change whenever you publish
 const APP_BUILD = '2026-12-16';      // optional, you can keep as a date string
 
         
@@ -11898,9 +11899,43 @@ async function openFindPhotoGallery(findId) {
     }
 
     openPhotoGallery(photos, 0);
+    // V3.34: a find's own photos can be deleted from the viewer
+    if (Array.isArray(find.photos) && find.photos.length === photos.length && find.photos.every(r => isIndexedDbPhotoRef(r))) {
+        galleryFindId = findId; galleryRefs = find.photos.slice(); galleryDeleteArm(false);
+    }
+}
+let galleryFindId = null, galleryRefs = null, galleryDeleteArmed = false, galleryDeleteTimer = null;
+function galleryDeleteArm(on) {
+    galleryDeleteArmed = !!on; clearTimeout(galleryDeleteTimer);
+    const b = document.getElementById('gallery-delete-btn'); if (!b) return;
+    b.classList.toggle('hidden', !galleryFindId);
+    b.innerHTML = on ? '<i class="fas fa-exclamation-triangle mr-1"></i> Tap again to delete' : '<i class="fas fa-trash-alt mr-1"></i> Delete';
+    b.style.backgroundColor = on ? '#dc2626' : '';
+    if (on) galleryDeleteTimer = setTimeout(() => galleryDeleteArm(false), 4000);
+}
+/** V3.34: delete the photo on screen from its find (two taps; its copy in Downloads/Detekta is kept for Repair). */
+async function galleryDeletePhoto() {
+    if (!galleryFindId || !galleryRefs) return;
+    if (!galleryDeleteArmed) { galleryDeleteArm(true); return; }
+    galleryDeleteArm(false);
+    const find = finds.find(f => f.id === galleryFindId); if (!find) return;
+    const ref = galleryRefs[currentGalleryIndex];
+    find.photos = (find.photos || []).filter(r => r !== ref);
+    find.updatedAt = Date.now();
+    saveFindsToLocalStorage();
+    galleryRefs.splice(currentGalleryIndex, 1);
+    currentGalleryPhotos.splice(currentGalleryIndex, 1);
+    showMessage('Photo deleted. Its copy in Downloads/Detekta is kept, so Repair can bring it back.', 'success');
+    if (!currentGalleryPhotos.length) { closePhotoGallery(); try { render(); } catch (e) {} return; }
+    currentGalleryIndex = Math.min(currentGalleryIndex, currentGalleryPhotos.length - 1);
+    const img = document.getElementById('photo-gallery-image'), cap = document.getElementById('photo-gallery-caption');
+    if (img) img.src = currentGalleryPhotos[currentGalleryIndex];
+    if (cap) cap.textContent = `${currentGalleryIndex + 1} of ${currentGalleryPhotos.length}`;
+    try { render(); } catch (e) {}
 }
 function openPhotoGallery(photos, startIndex) {
     if (!Array.isArray(photos) || !photos.length) return;
+    galleryFindId = null; galleryRefs = null; galleryDeleteArm(false);
 
     currentGalleryPhotos = photos.slice();
     currentGalleryIndex = Math.max(0, Math.min(startIndex || 0, currentGalleryPhotos.length - 1));
@@ -11928,6 +11963,7 @@ function showGalleryPhoto(delta) {
 
     const nextIndex = (currentGalleryIndex + delta + currentGalleryPhotos.length) % currentGalleryPhotos.length;
     currentGalleryIndex = nextIndex;
+    galleryDeleteArm(false);
 
     const img     = document.getElementById('photo-gallery-image');
     const caption = document.getElementById('photo-gallery-caption');
