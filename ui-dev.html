@@ -362,6 +362,12 @@ return maplibregl$1;
 .dz-more[open] > summary .dz-chev { transform: rotate(180deg); }
 .dz-more[open] > summary { margin-bottom: 12px; }
 .dz-more .dz-sub { font-weight: 400; font-size: 13px; color: #6b7280; }
+/* V3.41: More details as one clean, roomy box (no second frame, not squashed) */
+html details.dz-more, html.hc details.dz-more { border: 0 !important; outline: 0 !important; box-shadow: none !important; background: transparent !important; padding: 0 !important; }
+details.dz-more > summary { justify-content: flex-start !important; gap: 12px !important; padding: 16px !important; min-height: 64px; font-size: 17px; }
+details.dz-more > summary > span { flex: 1 1 auto; line-height: 1.35; }
+details.dz-more > summary > i:first-child { font-size: 20px; }
+details.dz-more > div { padding: 4px 4px 8px; }
 #edit-survey-form .details-chevron, #new-survey-form .details-chevron { display: none; }
 #edit-survey-form .grid-cols-3, #new-survey-form .grid-cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #edit-survey-form textarea, #new-survey-form textarea { resize: none; overflow: hidden; min-height: 0; }
@@ -1419,7 +1425,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.40.0';         // change whenever you publish
+const APP_VERSION = '3.41.0';         // change whenever you publish
 const APP_BUILD = '2026-12-16';      // optional, you can keep as a date string
 
         
@@ -16934,22 +16940,15 @@ function renderFindsPage() {
                 <div class="flex items-center justify-between p-4 cursor-pointer select-none"
                      onclick="toggleFindCard('${find.id}')">
                     <div class="min-w-0 flex-1">
-                        <h3 class="text-lg font-bold text-primary truncate">
+                        <!-- V3.41: name and place stand out; type and stage are in the card itself -->
+                        <h3 class="text-2xl font-extrabold text-primary leading-tight break-words">
                             ${escapeHtml(find.description || (find.type && find.type !== 'Unidentified' ? find.type : '') || 'Unnamed find')}
                         </h3>
-                        <p class="text-xs text-gray-500 mt-0.5">
-                            ${find.surveyName || 'Unknown dig'} · ${dateText}
+                        <p class="text-base font-semibold text-gray-700 mt-1">
+                            ${escapeHtml(find.surveyName || 'Unknown dig')} · ${dateText}
                         </p>
                     </div>
                     <div class="flex items-center gap-2 ml-2 flex-shrink-0">
-                        ${(() => {
-                            const st = getFindStage(find);
-                            const cls = st === 'Signal' ? 'bg-blue-100 text-blue-800' : (st === 'Junk' ? 'bg-gray-200 text-gray-600' : 'bg-green-100 text-green-800');
-                            return `<span class="inline-flex items-center px-2 py-1 text-xs font-semibold rounded-full ${cls}">${FIND_STAGE_LABELS[st]}</span>`;
-                        })()}
-                        <span class="inline-flex items-center px-2 py-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-800">
-                            ${typeLabel}
-                        </span>
                         ${chevron}
                     </div>
                 </div>
@@ -17112,6 +17111,13 @@ function renderFindsPage() {
                     ${find.possibleTreasure ? `<p class="mt-2 p-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-sm font-bold text-center"><i class="fas fa-exclamation-triangle mr-1"></i>Possible treasure</p>` : ''}
 
                     ${find.notes ? `<p class="mt-2 text-sm text-gray-600 whitespace-pre-line">${escapeHtml(find.notes)}</p>` : ''}
+                    <!-- V3.41: type and stage as boxes in the card -->
+                    <div class="mt-3 grid grid-cols-2 gap-2">
+                        <div><div class="text-xs font-semibold text-gray-600 mb-1">Type</div>
+                            <div class="w-full border border-gray-300 rounded-md px-3 py-2 text-base font-semibold bg-white">${escapeHtml(typeLabel)}</div></div>
+                        <div><div class="text-xs font-semibold text-gray-600 mb-1">Stage</div>
+                            <div class="w-full border border-gray-300 rounded-md px-3 py-2 text-base font-semibold bg-white">${FIND_STAGE_LABELS[getFindStage(find)] || 'Kept'}</div></div>
+                    </div>
                     ${moreHtml}
                     <div class="mt-3">
                         <button type="button"
@@ -17130,6 +17136,27 @@ function renderFindsPage() {
                         }).join('')}
                     </div>
 
+                    <div class="mt-3 grid grid-cols-2 gap-2">
+                        <button type="button"
+                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-sky-600 text-white hover:bg-sky-700 text-sm font-semibold"
+                            onclick="shareFindAsHtml('${find.id}')">
+                            <i class="fas fa-share-alt mr-1"></i> Share Find
+                        </button>
+                        <button type="button" onclick="openInlineFindQr('${find.id}')"
+                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-gray-100 text-primary border border-gray-200 text-sm font-bold">
+                            <i class="fas fa-qrcode mr-1"></i> Show QR
+                        </button>
+                    </div>
+                    <p class="text-xs text-amber-700 mt-1 text-center"><i class="fas fa-exclamation-triangle mr-1"></i>Sharing includes your name, GPS location, and stamped photos.</p>
+                    ${qrPanelTargetId === find.id ? `
+                    <div class="mt-3 p-4 bg-white border border-gray-200 rounded-lg">
+                        <h4 class="text-base font-semibold text-gray-800 mb-3"><i class="fas fa-qrcode mr-1"></i> Find QR</h4>
+                        <div id="target-qr-code-container" class="w-full flex items-center justify-center mb-4" style="min-height:260px;"></div>
+                        <p class="text-xs text-gray-500 mb-2">Another Detekta user can scan this (More → Export &amp; Import) to add it to their open dig.</p>
+                        <textarea id="target-qr-raw-text" class="w-full h-24 text-xs font-mono bg-gray-50 border border-gray-200 rounded-md p-2 mb-4" readonly></textarea>
+                        <button type="button" onclick="closeTargetQrModal()"
+                                class="w-full py-2 rounded-lg bg-gray-200 text-gray-700 font-semibold text-sm hover:bg-gray-300">Close</button>
+                    </div>` : ''}
                     ${!find.description ? `<p class="mt-3 text-sm text-gray-600 text-center"><i class="fas fa-pen mr-1"></i>No name yet. Tap <strong>Edit</strong> to name it.</p>` : ''}
                     <!-- Actions row: Edit / Delete (V3.33: same look as the dig tile) -->
                     <div class="mt-4 grid grid-cols-2 gap-2">
@@ -17155,27 +17182,6 @@ function renderFindsPage() {
                     </div>
                     ` : ''}
 
-                    <div class="mt-2 grid grid-cols-2 gap-2">
-                        <button type="button"
-                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-sky-600 text-white hover:bg-sky-700 text-sm font-semibold"
-                            onclick="shareFindAsHtml('${find.id}')">
-                            <i class="fas fa-share-alt mr-1"></i> Share Find
-                        </button>
-                        <button type="button" onclick="openInlineFindQr('${find.id}')"
-                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-gray-100 text-primary border border-gray-200 text-sm font-bold">
-                            <i class="fas fa-qrcode mr-1"></i> Show QR
-                        </button>
-                    </div>
-                    <p class="text-xs text-amber-700 mt-1 text-center"><i class="fas fa-exclamation-triangle mr-1"></i>Sharing includes your name, GPS location, and stamped photos.</p>
-                    ${qrPanelTargetId === find.id ? `
-                    <div class="mt-3 p-4 bg-white border border-gray-200 rounded-lg">
-                        <h4 class="text-base font-semibold text-gray-800 mb-3"><i class="fas fa-qrcode mr-1"></i> Find QR</h4>
-                        <div id="target-qr-code-container" class="w-full flex items-center justify-center mb-4" style="min-height:260px;"></div>
-                        <p class="text-xs text-gray-500 mb-2">Another Detekta user can scan this (More → Export &amp; Import) to add it to their open dig.</p>
-                        <textarea id="target-qr-raw-text" class="w-full h-24 text-xs font-mono bg-gray-50 border border-gray-200 rounded-md p-2 mb-4" readonly></textarea>
-                        <button type="button" onclick="closeTargetQrModal()"
-                                class="w-full py-2 rounded-lg bg-gray-200 text-gray-700 font-semibold text-sm hover:bg-gray-300">Close</button>
-                    </div>` : ''}
                     `}
                 </div>
                 ` : ''}
