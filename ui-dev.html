@@ -1437,7 +1437,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.50.0';         // change whenever you publish
+const APP_VERSION = '3.51.0';         // change whenever you publish
 const APP_BUILD = '2026-12-17';      // optional, you can keep as a date string
 
         
@@ -3317,7 +3317,7 @@ const TOURS = {
         { page: 'Compass', target: () => document.getElementById('toggle-gps-btn'),
           text: "The arrow shows or hides your position, the blue dot." },
         { page: 'Compass', target: () => tourVisible('#lock-ctl-btn'),
-          text: "The padlock locks the map, so it can't be moved or zoomed by accident while you swing. Tap it again to unlock." },
+          text: "The padlock locks the map, so it can't be moved or zoomed by accident while you swing, and the page scrolls normally when you swipe over it. The map starts locked. Tap the padlock to unlock it when you want to drag or pinch the map, and again to lock it." },
         { page: 'Compass', target: () => tourVisible('[onclick="startGridAdjust()"]'),
           text: "When a Tile Grid is on the map, this button lets you move and turn it with your finger. The Tile Grid tour explains more." },
         { page: 'Compass', target: () => tourVisible('[onclick="toggleMapGridUp()"]'),
@@ -14809,7 +14809,7 @@ function gridFineButtonsHtml() {
 }
 
 // ---- Drag to pan, pinch to zoom (Map tab and full screen; not while the map is locked) ----
-let mapLocked = (() => { try { return localStorage.getItem('detekta_map_locked') === '1'; } catch (e) { return false; } })();
+let mapLocked = (() => { try { return localStorage.getItem('detekta_map_locked') !== '0'; } catch (e) { return false; } })();
 function setMapLocked(on, quiet) {
     mapLocked = !!on;
     try { localStorage.setItem('detekta_map_locked', mapLocked ? '1' : '0'); } catch (e) {}
@@ -14922,6 +14922,23 @@ function buttonTipText(b) {
 })();
 
 function toggleMapLock() { setMapLocked(!mapLocked); }
+// V3.51: the map starts locked (until you choose otherwise). If you try to drag sideways or pinch a locked map, say how to unlock it.
+(function () {
+    let st = null, last = 0;
+    const hint = () => { const n = Date.now(); if (n - last < 30000) return; last = n; showMessage('Map locked — tap the padlock to move or zoom it.', 'info'); };
+    const onMap = e => e.target && e.target.closest && e.target.closest('#place-map-container,#target-map-container');
+    document.addEventListener('touchstart', e => {
+        st = null; if (!mapLocked || !onMap(e)) return;
+        if (e.touches.length > 1) { hint(); return; }
+        st = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    }, { passive: true, capture: true });
+    document.addEventListener('touchmove', e => {
+        if (!st || !mapLocked) return;
+        const t = e.touches[0], dx = Math.abs(t.clientX - st.x), dy = Math.abs(t.clientY - st.y);
+        if (e.touches.length > 1 || (dx > 40 && dx > dy * 1.5)) { hint(); st = null; }   // up-and-down is scrolling the page: no hint
+    }, { passive: true, capture: true });
+})();
+
 /** Lock button for the map corner / full-screen column. */
 function mapLockBtnHtml(extraStyle) {
     return `<button type="button" onclick="toggleMapLock()" title="${mapLocked ? 'Unlock the map' : 'Lock the map'}" aria-pressed="${mapLocked}"
