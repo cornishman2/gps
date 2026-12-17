@@ -1437,7 +1437,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.49.0';         // change whenever you publish
+const APP_VERSION = '3.50.0';         // change whenever you publish
 const APP_BUILD = '2026-12-17';      // optional, you can keep as a date string
 
         
@@ -20684,11 +20684,29 @@ function renderTargetPlot(targets, userCoordsOrNull = null) {
         allCoords.push(userCoord);
     }
 
-    // If nothing to plot, show message
+    // V3.50: nothing on the map yet and no GPS fix - show somewhere useful instead of a tiny message
+    if (hasUserGPS) { try { const now = Date.now(); if (!window._lastFixSaved || now - window._lastFixSaved > 60000) { window._lastFixSaved = now; localStorage.setItem('detekta_last_fix', JSON.stringify({ lat: effectiveUserCoords.lat, lon: effectiveUserCoords.lon, t: now })); } } catch (e) {} }
     if (!allCoords.length) {
+        const addBound = (la, lo) => allCoords.push({ id: 'empty-bound', lat: la, lon: lo, type: 'TileBound', description: '', vdi: '', status: '', accuracy: 0, centerOnMap: false, isFind: false, isUser: false });
+        // 1. where you were last seen (this session, or saved from an earlier one)
+        if (!allCoords.length) {
+            let c = (typeof lastKnownMapCoords !== 'undefined' && lastKnownMapCoords) || null;
+            if (!c) { try { c = JSON.parse(localStorage.getItem('detekta_last_fix') || 'null'); } catch (e) {} }
+            if (c && isFinite(c.lat) && isFinite(c.lon)) {
+                const dLat = 400 / M_PER_DEG_LAT, dLon = 400 / (M_PER_DEG_LON_AT_EQUATOR * Math.cos(c.lat * Math.PI / 180));
+                addBound(c.lat - dLat, c.lon - dLon); addBound(c.lat + dLat, c.lon + dLon);
+            }
+        }
+    }
+    if (!allCoords.length) {
+        const _h = isMapFullscreen ? 'calc(100vh - 140px)' : Math.min(window.innerWidth - 32, 480) + 'px';
         return `
-            <div class="bg-white p-4 rounded-xl shadow-md border border-gray-200">
-                <p class="text-sm text-gray-600">Nothing with a GPS position to show yet.</p>
+            <div class="relative w-full bg-gray-100 rounded-xl border border-gray-200 overflow-hidden flex items-center justify-center" style="height:${_h};">
+                <div class="text-center" style="max-width:22rem;padding:0 3.75rem;">
+                    <i class="fas fa-location-arrow fa-2x mb-3 text-gray-400 block"></i>
+                    <p class="text-base font-bold text-gray-700">Waiting for your position…</p>
+                    <p class="text-sm text-gray-600 mt-1">Your blue dot appears here as soon as the phone finds you, usually within a minute outdoors.</p>
+                </div>
             </div>
         `;
     }
