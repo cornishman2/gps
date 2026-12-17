@@ -1437,7 +1437,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.44.0';         // change whenever you publish
+const APP_VERSION = '3.45.0';         // change whenever you publish
 const APP_BUILD = '2026-12-16';      // optional, you can keep as a date string
 
         
@@ -3237,7 +3237,7 @@ const TOURS = {
         { page: 'Finds', setup: () => { expandedFindIds.add('__tf1'); }, target: () => TOUR_FC('__tf1'),
           text: "On the Finds tab, tap a find to open it. The name, the dig and the date are at the top." },
         { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('[data-find-name]') : null; },
-          text: "Everything on the card can be changed where you see it. Tap a box and type, or pick from a list. Each change saves itself, and a green Saved tick shows it worked." },
+          text: "Everything on the card can be changed where you see it. Tap a box and type, or pick from a list. Each change saves itself, and a green Saved appears beside it. Changed your mind? Undo changes puts the card back as it was when you opened it." },
         { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('[data-find-type]') : null; },
           text: "Type says what it is. Status says what has happened to it: Kept, Stored, Reported, Returned, Sold, Given away, Lost or Junk. Junk is worth logging too: it shows where you've already dug. To mark a signal to come back to, drop a stake instead." },
         { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('details.dz-more') : null; },
@@ -9654,8 +9654,34 @@ function findTextHtml(find, field, placeholder, type) {
 }
 function findFieldLabel(t) { return `<label class="block text-sm font-bold text-gray-800 mb-1">${t}</label>`; }
 let findSavedTimer = null;
+/** V3.45: how each find looked when its card was opened, so Undo changes can put it back. */
+const FIND_UNDO_FIELDS = ['description', 'type', 'findStatus', 'stage', 'notes', 'possibleTreasure', 'identification', 'material', 'condition', 'period', 'weightG', 'dimensionsMm', 'whereKept', 'vdi', 'depth', 'accuracy', 'updatedAt'];
+let findUndoSnap = {};
+function findUndoChanges(findId) {
+    const f = finds.find(x => x && String(x.id) === String(findId)); const snap = findUndoSnap[findId];
+    if (!f || !snap) return;
+    FIND_UNDO_FIELDS.forEach(k => { if (snap[k] === undefined) delete f[k]; else f[k] = snap[k]; });
+    delete findUndoSnap[findId];
+    saveFindsToLocalStorage();
+    render();
+    showMessage('Changes undone.', 'success');
+}
+function findSavedFlash(el) {
+    document.querySelectorAll('[data-saved-flash]').forEach(x => x.remove());
+    let lab = el.type === 'checkbox' ? el.closest('label') : null;
+    if (!lab) { const w = el.parentElement; lab = w && w.querySelector(':scope > label'); }
+    if (!lab) return;
+    const sp = document.createElement('span');
+    sp.setAttribute('data-saved-flash', '1');
+    sp.style.cssText = 'margin-left:.6rem;color:#15803d !important;font-weight:800;font-size:1rem;white-space:nowrap;';
+    sp.innerHTML = '<i class="fas fa-check-circle" style="margin-right:.25rem"></i>Saved';
+    if (lab.classList.contains('block')) { lab.style.display = 'flex'; lab.style.alignItems = 'center'; }
+    lab.appendChild(sp);
+    clearTimeout(findSavedTimer); findSavedTimer = setTimeout(() => sp.remove(), 3000);
+}
 function findFieldSave(findId, field, el) {
     const f = finds.find(x => x && String(x.id) === String(findId)); if (!f) return;
+    if (!findUndoSnap[findId]) { const sn = {}; FIND_UNDO_FIELDS.forEach(k => { sn[k] = f[k]; }); findUndoSnap[findId] = sn; }
     let v = el.type === 'checkbox' ? !!el.checked : String(el.value || '').trim();
     if (field === 'description' && !v) { v = `${f.surveyName || 'Dig'} - ${findNameStamp(f.dateCreated || f.time || Date.now())}`; el.value = v; }   // empty: named automatically
     if (field === 'findStatus' && !FIND_STATUSES.includes(v)) v = 'Kept';
@@ -9670,8 +9696,8 @@ function findFieldSave(findId, field, el) {
         if (field === 'description' || field === 'type') { const h = card.querySelector('[data-find-title]'); if (h) h.textContent = f.description || (f.type && f.type !== 'Unidentified' ? f.type : '') || 'Unnamed find'; }
         if (field === 'findStatus' && f.type) { const ts = card.querySelector('[data-find-type] select'); if (ts && ts.value !== f.type) { if (![...ts.options].some(o => o.value === f.type)) ts.add(new Option(f.type, f.type)); ts.value = f.type; } }
         if (field === 'possibleTreasure') { const b = card.querySelector('[data-find-treasure]'); if (b) b.style.display = v ? '' : 'none'; }
-        const ok = card.querySelector('[data-find-saved]');
-        if (ok) { ok.style.visibility = 'visible'; clearTimeout(findSavedTimer); findSavedTimer = setTimeout(() => { ok.style.visibility = 'hidden'; }, 1500); }
+        findSavedFlash(el);
+        const ub = card.querySelector('[data-find-undo]'); if (ub) ub.style.display = '';
     }
 }
 /** Open a find's card (expanded) and, if asked, put the cursor in its Name box. */
@@ -17025,6 +17051,7 @@ function renderFindsPage() {
                     </details>`;
 
         const isExpanded = expandedFindIds.has(find.id);
+        if (!isExpanded) delete findUndoSnap[find.id];   // V3.45: closing the card keeps the changes
         const chevron = isExpanded
             ? `<i class="fas fa-chevron-up text-gray-400"></i>`
             : `<i class="fas fa-chevron-down text-gray-400"></i>`;
@@ -17065,17 +17092,18 @@ function renderFindsPage() {
                     <p data-find-treasure class="mt-3 p-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-sm font-bold text-center" style="${find.possibleTreasure ? '' : 'display:none'}"><i class="fas fa-exclamation-triangle mr-1"></i>Possible treasure</p>
                     <div class="mt-3 space-y-3">
                         <div data-find-name>${findFieldLabel('Name')}${findTextHtml(find, 'description', 'e.g. 10p')}</div>
-                        <div class="grid grid-cols-2 gap-2">
-                            <div data-find-type>${findFieldLabel('Type')}${findSelectHtml(find, 'type', FIND_TYPE_OPTIONS)}</div>
-                            <div data-find-status>${findFieldLabel('Status')}${findSelectHtml(Object.assign({}, find, { findStatus: getFindStatus(find) }), 'findStatus', FIND_STATUSES)}</div>
-                        </div>
+                        <div data-find-type>${findFieldLabel('Type')}${findSelectHtml(find, 'type', FIND_TYPE_OPTIONS)}</div>
+                        <div data-find-status>${findFieldLabel('Status')}${findSelectHtml(Object.assign({}, find, { findStatus: getFindStatus(find) }), 'findStatus', FIND_STATUSES)}</div>
                         <div>${findFieldLabel('Description')}<textarea rows="3" data-fixed="1" class="${FCLS}" style="resize:none;overflow-y:auto" placeholder="e.g. very rusty" onchange="findFieldSave('${find.id}','notes',this)">${escapeHtml(find.notes || '')}</textarea></div>
-                        <div class="flex items-center justify-between">
+                        <div class="flex items-center">
                             <label class="flex items-center gap-2 text-base text-gray-800"><input type="checkbox" class="h-5 w-5" ${find.possibleTreasure ? 'checked' : ''} onchange="findFieldSave('${find.id}','possibleTreasure',this)"> Possible treasure</label>
-                            <span data-find-saved class="text-sm font-bold text-green-700" style="visibility:hidden"><i class="fas fa-check mr-1"></i>Saved</span>
                         </div>
                     </div>
                     ${moreHtml}
+                    <button type="button" data-find-undo onclick="findUndoChanges('${find.id}')" style="${findUndoSnap[find.id] ? '' : 'display:none'}"
+                        class="mt-3 w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-amber-500 text-white text-sm font-semibold">
+                        <i class="fas fa-undo mr-2"></i> Undo changes
+                    </button>
                     <div class="mt-3 grid grid-cols-2 gap-2">
                         <button type="button"
                             class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-sky-600 text-white hover:bg-sky-700 text-sm font-semibold"
