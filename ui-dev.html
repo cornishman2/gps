@@ -1386,6 +1386,46 @@ details.dz-more > div { padding: 4px 4px 8px; }
 
 
 <script>
+// V3.53: a GPS diary (shown under 'GPS details' in Current GPS) - every request to the phone for its position, every answer, and when the position is lost
+window.gpsDiary = [];
+function gpsDiaryAdd(t) {
+    const d = new Date(); const hh = n => String(n).padStart(2, '0');
+    gpsDiary.unshift(hh(d.getHours()) + ':' + hh(d.getMinutes()) + ':' + hh(d.getSeconds()) + '  ' + t);
+    if (gpsDiary.length > 40) gpsDiary.length = 40;
+}
+(function () {
+    const geo = navigator.geolocation; if (!geo) { gpsDiaryAdd('no geolocation in this browser'); return; }
+    const who = () => { try { const l = (new Error().stack || '').split('\n').slice(3, 4)[0] || ''; const m = l.match(/at ([\w$.]+)/); return m ? m[1] : '?'; } catch (e) { return '?'; } };
+    const errTxt = e => ({ 1: 'PERMISSION DENIED', 2: 'POSITION UNAVAILABLE', 3: 'TIMEOUT' }[e && e.code] || 'error') + (e && e.message ? ' (' + e.message + ')' : '');
+    const fixTxt = p => { try { return 'fix ±' + Math.round(p.coords.accuracy) + 'm'; } catch (e) { return 'fix'; } };
+    const ow = geo.watchPosition.bind(geo), oc = geo.clearWatch.bind(geo), og = geo.getCurrentPosition.bind(geo);
+    let firstFix = {};
+    geo.watchPosition = function (ok, err, o) {
+        const by = who(); let id;
+        id = ow(p => { if (!firstFix[id]) { firstFix[id] = 1; gpsDiaryAdd('watch ' + id + ' first ' + fixTxt(p)); } try { ok && ok(p); } catch (e) { gpsDiaryAdd('watch ' + id + ' handler crashed: ' + e.message); } },
+                e => { gpsDiaryAdd('watch ' + id + ' ' + errTxt(e)); try { err && err(e); } catch (x) {} }, o);
+        gpsDiaryAdd('watch ' + id + ' started by ' + by);
+        return id;
+    };
+    geo.clearWatch = function (id) { gpsDiaryAdd('watch ' + id + ' stopped by ' + who()); return oc(id); };
+    geo.getCurrentPosition = function (ok, err, o) {
+        const by = who(); gpsDiaryAdd('one-off request by ' + by);
+        return og(p => { gpsDiaryAdd('one-off ' + fixTxt(p) + ' (' + by + ')'); try { ok && ok(p); } catch (e) { gpsDiaryAdd('one-off handler crashed: ' + e.message); } },
+                  e => { gpsDiaryAdd('one-off ' + errTxt(e) + ' (' + by + ')'); try { err && err(e); } catch (x) {} }, o);
+    };
+    document.addEventListener('visibilitychange', () => gpsDiaryAdd('app ' + (document.hidden ? 'hidden' : 'visible')));
+    let had = false;
+    setInterval(() => {
+        let now = false; try { now = !!currentUserCoords; } catch (e) {}
+        if (had && !now) gpsDiaryAdd('POSITION CLEARED');
+        if (!had && now) gpsDiaryAdd('position set');
+        had = now;
+        const el = document.getElementById('gps-diary'); if (el) el.textContent = gpsDiary.slice(0, 15).join('\n') || '(nothing yet)';
+    }, 500);
+    gpsDiaryAdd('diary started' + (matchMedia('(display-mode: standalone)').matches ? ' (installed app)' : ' (browser)'));
+})();
+</script>
+<script>
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
@@ -1437,7 +1477,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.52.0';         // change whenever you publish
+const APP_VERSION = '3.53.0';         // change whenever you publish
 const APP_BUILD = '2026-12-17';      // optional, you can keep as a date string
 
         
@@ -7386,6 +7426,7 @@ function logNewFindFromFindsPage() {
     const openSurvey = surveys.find(s => s.status === 'Open');
     if (!openSurvey) { showMessage('Open or start a dig first (Digs tab).', 'warning'); return; }
     const gps = getBestLiveGpsCoordsOrNull() || lastKnownMapCoords || null;
+    if (!gps) { showMessage('No GPS fix yet. Wait for your blue dot, then log the find.', 'error'); return; }   // V3.53
     const f = {
         id: generateId(),
         surveyId: openSurvey.id, surveyName: openSurvey.name || '', surveyDescription: openSurvey.description || '',
@@ -9796,6 +9837,7 @@ function quickLogTargetByVDI(raw, sourceLabel = '', opts = {}) {
         return false;
     }
 
+    if (!gpsFixOrWarn()) return false;   // V3.53: never save a find with no position
     const now = Date.now();
 
     // Use GPS if available, regardless of whether tracking is active
@@ -11351,31 +11393,8 @@ function startCompassAutoRefresh() {
     // Only run while actually on Compass
     if (currentPage !== 'Compass') return;
 
-    // 1) Prefer GPS-driven updates (fast + responsive)
-    // If you already start a watch elsewhere, this will just use it.
-    if (!window._compassWatchId && navigator.geolocation) {
-        try {
-            window._compassWatchId = navigator.geolocation.watchPosition(
-                (position) => {
-                    // Each GPS update stores coords and triggers a refresh/render.
-                    processLiveGpsPosition(position);
-                    if (currentPage !== 'Compass') return;
-                    updateMapWithUserLocationAndRender();
-                },
-                (err) => {
-                    console.warn("Compass GPS watch error:", err);
-                },
-                {
-                    enableHighAccuracy: true,
-                    maximumAge: 0,   // don't reuse old locations
-                    timeout: 10000
-                }
-            );
-            console.log("Compass GPS watch started.");
-        } catch (e) {
-            console.warn("Compass GPS watch start failed:", e);
-        }
-    }
+    // 1) V3.53: the map's own GPS watch does the work - no second watch (it doubled the phone's GPS requests)
+    try { if (!liveMapWatchId && typeof needsGpsNow === 'function' && needsGpsNow()) startLiveMapLocationWatch(); } catch (e) {}
 
     // 2) Keep a light safety-net interval (in case GPS events pause)
     // Use a faster interval than 3000ms, but not crazy fast.
@@ -14923,17 +14942,35 @@ function buttonTipText(b) {
 
 
 /** V3.52: a small "Waiting for GPS…" label on the map while your position is shown but there's no fix yet. */
+// V3.53: after 30 seconds with no fix, say what to check
+const GPS_NO_FIX_HELP = "Still no GPS fix. Check that Location is on, and that Detekta is allowed to use it: long-press the Detekta icon → App info → Permissions → Location. If it still doesn't work, close Detekta and open it again, or restart the phone.";
+let gpsWaitSince = 0, gpsWaitTimer = null;
+function gpsStillNoFix() { return !!gpsWaitSince && Date.now() - gpsWaitSince > 30000; }
 function updateGpsWaitBadge(waiting) {
+    if (waiting) {
+        if (!gpsWaitSince) gpsWaitSince = Date.now();
+        if (!gpsWaitTimer && !gpsStillNoFix()) gpsWaitTimer = setTimeout(() => { gpsWaitTimer = null; if (gpsWaitSince) { updateGpsWaitBadge(true); try { if (currentPage === 'Compass' && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) (typeof fullRerenderCompass === 'function' ? fullRerenderCompass() : render()); } catch (e) {} } }, Math.max(500, 30500 - (Date.now() - gpsWaitSince)));
+    } else { gpsWaitSince = 0; clearTimeout(gpsWaitTimer); gpsWaitTimer = null; }
     requestAnimationFrame(() => {
         const c = document.getElementById('target-map-container'); if (!c) return;
         let b = c.querySelector('.gps-wait-badge');
         if (!waiting) { if (b) b.remove(); return; }
-        if (b) return;
-        b = document.createElement('div'); b.className = 'gps-wait-badge';
-        b.style.cssText = 'position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:6;background:#fff;color:#111827;border:2px solid #111827;border-radius:999px;padding:4px 12px;font-size:14px;font-weight:700;pointer-events:none;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.2);';
-        b.innerHTML = '<i class="fas fa-satellite-dish" style="margin-right:6px;"></i>Waiting for GPS…';
-        c.appendChild(b);
+        const long = gpsStillNoFix();
+        if (b && b.dataset.long === String(long)) return;
+        if (!b) { b = document.createElement('div'); b.className = 'gps-wait-badge'; c.appendChild(b); }
+        b.dataset.long = String(long);
+        b.style.cssText = 'position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:6;background:#fff;color:#111827;border:2px solid #111827;font-weight:700;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.2);'
+            + (long ? 'border-radius:12px;padding:8px 12px;font-size:13px;line-height:1.35;white-space:normal;width:calc(100% - 90px);left:10px;transform:none;' : 'border-radius:999px;padding:4px 12px;font-size:14px;white-space:nowrap;');
+        b.innerHTML = '<i class="fas fa-satellite-dish" style="margin-right:6px;"></i>' + (long ? GPS_NO_FIX_HELP : 'Waiting for GPS…');
     });
+}
+
+/** V3.53: places/finds are only logged where there is a position. */
+function gpsFixOrWarn() {
+    const g = (typeof getBestLiveGpsCoordsOrNull === 'function' ? getBestLiveGpsCoordsOrNull() : null) || currentUserCoords || smoothedUserCoords;
+    if (g && isFinite(g.lat) && isFinite(g.lon)) return true;
+    showMessage("No GPS fix yet. Wait for your blue dot, then log it.", 'error');
+    return false;
 }
 function toggleMapLock() { setMapLocked(!mapLocked); }
 // V3.51: the map starts locked (until you choose otherwise). If you try to drag sideways or pinch a locked map, say how to unlock it.
@@ -22073,7 +22110,7 @@ if (!openSurvey) {
                     const max = (r && isFinite(Number(r.max))) ? Number(r.max) : '';
                     const tid = (r && isFinite(Number(r.targetId))) ? Number(r.targetId) : '';
                     const cls = _colorCls[color] || 'bg-gray-500 hover:bg-gray-600';
-                    const oc = "_quickPhotoTargetPending={min:'" + min + "',max:'" + max + "',targetId:'" + tid + "',color:'" + color + "'};document.getElementById('quick-photo-target-input').click();";
+                    const oc = "if(!gpsFixOrWarn())return;_quickPhotoTargetPending={min:'" + min + "',max:'" + max + "',targetId:'" + tid + "',color:'" + color + "'};document.getElementById('quick-photo-target-input').click();";
                     return '<button type="button"'
                         + ' class="px-2 py-2 rounded-lg text-white font-bold text-xs shadow ' + cls + '"'
                         + ' onclick="' + oc + '"'
@@ -22190,11 +22227,13 @@ if (!openSurvey) {
         ${(() => {
           const c = getBestLiveGpsCoordsOrNull() || lastKnownMapCoords;
           const acc = (typeof currentUserAccuracy === 'number' && isFinite(currentUserAccuracy)) ? currentUserAccuracy : 0;
-          if (!c) return 'No GPS fix yet';
+          if (!c) return 'No GPS fix yet' + (gpsStillNoFix() ? '<span class="block mt-1 text-amber-800 font-semibold">' + GPS_NO_FIX_HELP + '</span>' : '');
           const suffix = showUserPosition ? `(±${acc.toFixed(1)}m)` : '(last known)';
           return `${renderCopyCoordsHtml(c.lat, c.lon, { cls: 'mt-1' })}<span class="block mt-1">${suffix}</span>`;
         })()}
       </div>
+      <button type="button" onclick="window.gpsDiaryOpen=!window.gpsDiaryOpen;(typeof fullRerenderCompass==='function'?fullRerenderCompass():render())" class="mt-1 text-xs text-gray-600 underline">${window.gpsDiaryOpen ? 'Hide GPS details' : 'GPS details'}</button>
+      ${window.gpsDiaryOpen ? `<pre id="gps-diary" style="white-space:pre-wrap;font-size:11px;line-height:1.35;background:#f3f4f6;border:1px solid #d1d5db;border-radius:8px;padding:8px;margin-top:4px;max-height:16rem;overflow:auto;">${(window.gpsDiary || []).slice(0, 15).join('\n') || '(nothing yet)'}</pre>` : ''}
     </div>
 </div>
 </div>
@@ -25395,7 +25434,7 @@ function buildFindButtonsRowHtml(ranges) {
         return `<button type="button" title="Photo + log a find (${min} to ${max})"
                 class="compass-photo-btn w-full h-14 rounded-lg text-white font-extrabold shadow flex flex-col items-center justify-center leading-tight ${cls[color] || 'bg-gray-500'}"
                 data-min="${min}" data-max="${max}" data-targetid="${tid}" data-color="${escapeHtml(color)}"
-                onclick="_quickPhotoTargetPending={min:'${min}',max:'${max}',targetId:'${tid}',color:'${escapeHtml(color)}'};document.getElementById('quick-photo-target-input').click();">
+                onclick="if(!gpsFixOrWarn())return;_quickPhotoTargetPending={min:'${min}',max:'${max}',targetId:'${tid}',color:'${escapeHtml(color)}'};document.getElementById('quick-photo-target-input').click();">
                 <i class="fas fa-camera text-base"></i><span class="text-[10px] font-bold">${min !== '' && max !== '' ? `${min}→${max}` : ''}</span></button>`;
     }).join('');
     const white = `<button type="button" onclick="quickLogFindNoPhoto()" title="Log junk here, with no photo"
@@ -25441,7 +25480,7 @@ function buildCompassPhotoBtnsHtml(ranges) {
             <button type="button"
                 class="compass-photo-btn w-full py-3 rounded-lg text-white font-extrabold text-xs shadow ${classes}"
                 data-min="${min}" data-max="${max}" data-targetid="${tid}" data-color="${escapeHtml(color)}"
-                onclick="_quickPhotoTargetPending={min:'${min}',max:'${max}',targetId:'${tid}',color:'${escapeHtml(color)}'};document.getElementById('quick-photo-target-input').click();">
+                onclick="if(!gpsFixOrWarn())return;_quickPhotoTargetPending={min:'${min}',max:'${max}',targetId:'${tid}',color:'${escapeHtml(color)}'};document.getElementById('quick-photo-target-input').click();">
                 <i class="fas fa-camera"></i>
             </button>
         `;
