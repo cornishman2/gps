@@ -1437,7 +1437,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.51.0';         // change whenever you publish
+const APP_VERSION = '3.52.0';         // change whenever you publish
 const APP_BUILD = '2026-12-17';      // optional, you can keep as a date string
 
         
@@ -14921,6 +14921,20 @@ function buttonTipText(b) {
     document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest(SEL)) e.preventDefault(); }, true);
 })();
 
+
+/** V3.52: a small "Waiting for GPS…" label on the map while your position is shown but there's no fix yet. */
+function updateGpsWaitBadge(waiting) {
+    requestAnimationFrame(() => {
+        const c = document.getElementById('target-map-container'); if (!c) return;
+        let b = c.querySelector('.gps-wait-badge');
+        if (!waiting) { if (b) b.remove(); return; }
+        if (b) return;
+        b = document.createElement('div'); b.className = 'gps-wait-badge';
+        b.style.cssText = 'position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:6;background:#fff;color:#111827;border:2px solid #111827;border-radius:999px;padding:4px 12px;font-size:14px;font-weight:700;pointer-events:none;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.2);';
+        b.innerHTML = '<i class="fas fa-satellite-dish" style="margin-right:6px;"></i>Waiting for GPS…';
+        c.appendChild(b);
+    });
+}
 function toggleMapLock() { setMapLocked(!mapLocked); }
 // V3.51: the map starts locked (until you choose otherwise). If you try to drag sideways or pinch a locked map, say how to unlock it.
 (function () {
@@ -20597,6 +20611,7 @@ function renderTargetPlot(targets, userCoordsOrNull = null) {
         typeof effectiveUserCoords.lon === 'number' &&
         !isNaN(effectiveUserCoords.lat) &&
         !isNaN(effectiveUserCoords.lon);
+    updateGpsWaitBadge(!hasUserGPS && showUserPosition);   // V3.52: say when the map is still waiting for a fix
 
     const userAccuracy = (typeof currentUserAccuracy === 'number') ? currentUserAccuracy : 0;
     const diameterInMeters = userAccuracy * 2;
