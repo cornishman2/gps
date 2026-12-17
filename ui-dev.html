@@ -1437,7 +1437,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.45.0';         // change whenever you publish
+const APP_VERSION = '3.46.0';         // change whenever you publish
 const APP_BUILD = '2026-12-16';      // optional, you can keep as a date string
 
         
@@ -3106,6 +3106,46 @@ async function updateHomeStorageStats() {
 
 
 // Which bottom tab a page belongs to (Settings/Export/Help/Targets live under More)
+/** V3.46: which tab Detekta opens on.
+ *  A dig is open and you are within 1 km of it -> Map. A new dig with nothing in it yet -> Map.
+ *  Otherwise (or no position within 10 seconds, or a poor fix) -> the tab you last used.
+ *  If you tap anything before the position arrives, it stays where you are. */
+const START_NEAR_DIG_M = 1000;
+let startupTouched = false, startupGpsAsked = false;
+try { document.addEventListener('pointerdown', () => { startupTouched = true; }, { once: true, capture: true }); } catch (e) {}
+function tourActive() { return !!document.getElementById('tour-layer'); }
+function startupLastTab() {
+    let t = ''; try { t = localStorage.getItem('detekta_last_tab') || ''; } catch (e) {}
+    return ['Home', 'Compass', 'Finds', 'Explore', 'More'].includes(t) ? t : 'Home';
+}
+function startupChooseTab() {
+    currentPage = startupLastTab();
+    const dig = (surveys || []).find(s => s && s.status === 'Open');
+    if (!dig) return;
+    let b = null; try { b = digBoundsLatLon(dig); } catch (e) {}
+    if (!b) { currentPage = 'Compass'; return; }          // nothing logged yet: you probably just made it on site
+    if (currentPage === 'Compass' || startupGpsAsked) return;
+    startupGpsAsked = true;
+    const shownTab = currentPage;
+    const ask = () => {
+        try {
+            navigator.geolocation.getCurrentPosition(pos => {
+                if (startupTouched || currentPage !== shownTab) return;
+                const c = pos.coords; if (!c || !(c.accuracy <= START_NEAR_DIG_M)) return;
+                const la = Math.min(Math.max(c.latitude, b.s), b.n), lo = Math.min(Math.max(c.longitude, b.w), b.e);   // nearest point of the dig
+                if (distanceMeters(c.latitude, c.longitude, la, lo) > START_NEAR_DIG_M) return;
+                currentPage = 'Compass';
+                render(); try { updateActiveNavButtons(); } catch (e) {}
+            }, () => {}, { enableHighAccuracy: true, timeout: 10000, maximumAge: 120000 });
+        } catch (e) {}
+    };
+    try {
+        if (!navigator.geolocation) return;
+        if (navigator.permissions && navigator.permissions.query) {
+            navigator.permissions.query({ name: 'geolocation' }).then(r => { if (r.state === 'granted') ask(); }).catch(() => {});
+        } else ask();
+    } catch (e) {}
+}
 function getNavTabForPage(page) {
     if (page === 'Home' || page === 'Compass' || page === 'Finds') return page;
     if (page === 'PlaceMap') return 'Home';
@@ -8852,7 +8892,7 @@ async function loadDataFromDataDbAtStartup() {
                 try { if (typeof clearStaleRecordingTracksOnLoad === 'function') clearStaleRecordingTracksOnLoad(); } catch (_) {}
                 try { migrateTargetsToFinds(); } catch (_) {}
                 _dataDirty = false;
-                if (waited && currentPage === 'Home' && surveys.some(x => x && x.status === 'Open')) currentPage = 'Compass';
+                if (waited && !startupTouched) startupChooseTab();   // V3.46: the digs arrived late - choose again
             }
         } else {
             _dataDirty = true;     // first run of V1.50: copy the localStorage data into the database
@@ -9501,6 +9541,7 @@ function createDemoSurveyIfNeeded() {
 
         /** Renders the current page content into the main container. */
         function render() {
+    try { if (!tourActive()) localStorage.setItem('detekta_last_tab', getNavTabForPage(currentPage)); } catch (e) {}   // V3.46
     if (typeof exploreFullscreen !== 'undefined' && exploreFullscreen && currentPage !== 'Explore') exitExploreFullscreen(false);
             const appContent = document.getElementById('app-content');
             let contentHtml = '';
@@ -25784,10 +25825,8 @@ function resetQuickTargetSettingsToDefaults() {
 }
 
 
-    // Open straight onto the Map if a dig is already open
-    if (Array.isArray(surveys) && surveys.some(s => s && s.status === 'Open')) {
-        currentPage = 'Compass';
-    }
+    // V3.46: open on the Map if you are at the open dig, otherwise on the tab you last used
+    startupChooseTab();
     render();
     updateActiveNavButtons();    // highlights Home
     loadDataFromDataDbAtStartup();   // V1.50: digs and finds are kept in IndexedDB
