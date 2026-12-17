@@ -170,6 +170,18 @@ return maplibregl$1;
     z-index: 100; /* higher than the normal modal z-index (50) */
 }
 
+        /* V3.43: the photo viewer fills the whole screen */
+        html #photo-gallery-modal, html.hc #photo-gallery-modal { background-color:#000 !important; }
+        html #photo-gallery-modal > .modal-content, html.hc #photo-gallery-modal > .modal-content {
+            margin:0 !important; max-width:none !important; width:100% !important; min-height:100vh; min-height:100dvh;
+            border:0 !important; border-radius:0 !important; background-color:#000 !important;
+            display:flex; flex-direction:column; justify-content:center; padding:3rem 0.5rem 1rem !important; box-sizing:border-box;
+        }
+        html #photo-gallery-image, html.hc #photo-gallery-image {
+            max-width:100% !important; width:auto; height:auto; max-height:calc(100vh - 13rem); max-height:calc(100dvh - 13rem);
+            border:0 !important; border-radius:0 !important; object-fit:contain;
+        }
+        #photo-gallery-modal > .modal-content > button:first-child { top:0.75rem; right:0.75rem; width:2.75rem; height:2.75rem; z-index:2; }
         .modal-content {
             margin: 10vh auto;
             border-radius: 12px;
@@ -362,6 +374,12 @@ return maplibregl$1;
 .dz-more[open] > summary .dz-chev { transform: rotate(180deg); }
 .dz-more[open] > summary { margin-bottom: 12px; }
 .dz-more .dz-sub { font-weight: 400; font-size: 13px; color: #6b7280; }
+/* V3.41: More details as one clean, roomy box (no second frame, not squashed) */
+html details.dz-more, html.hc details.dz-more { border: 0 !important; outline: 0 !important; box-shadow: none !important; background: transparent !important; padding: 0 !important; }
+details.dz-more > summary { justify-content: flex-start !important; gap: 12px !important; padding: 16px !important; min-height: 64px; font-size: 17px; }
+details.dz-more > summary > span { flex: 1 1 auto; line-height: 1.35; }
+details.dz-more > summary > i:first-child { font-size: 20px; }
+details.dz-more > div { padding: 4px 4px 8px; }
 #edit-survey-form .details-chevron, #new-survey-form .details-chevron { display: none; }
 #edit-survey-form .grid-cols-3, #new-survey-form .grid-cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #edit-survey-form textarea, #new-survey-form textarea { resize: none; overflow: hidden; min-height: 0; }
@@ -446,6 +464,7 @@ return maplibregl$1;
             <div class="mt-2 flex justify-center gap-3">
                 <button type="button" onclick="galleryCopyPhoto()" class="px-4 py-2 rounded-lg bg-gray-800 text-white text-sm font-semibold"><i class="fas fa-copy mr-1"></i> Copy</button>
                 <button type="button" onclick="gallerySharePhoto()" class="px-4 py-2 rounded-lg bg-gray-800 text-white text-sm font-semibold"><i class="fas fa-share-alt mr-1"></i> Share</button>
+                <button type="button" id="gallery-delete-btn" onclick="galleryDeletePhoto()" class="hidden px-4 py-2 rounded-lg bg-red-700 text-white text-sm font-semibold"><i class="fas fa-trash-alt mr-1"></i> Delete</button>
             </div>
             <p class="mt-1 text-center text-xs text-gray-400" style="color:#d1d5db !important">Or press and hold the photo, then let go, to copy it.</p>
 
@@ -950,284 +969,7 @@ return maplibregl$1;
 </div>
     
 
-<!-- Edit Find Modal (now matches Target modal structure) -->
-<div id="edit-find-modal" class="modal">
-  <div class="modal-content bg-white p-6 shadow-2xl">
-
-    <!-- Header with close button -->
-    
-<div class="mb-4">
-    <h3 class="text-xl font-bold text-primary">Edit Find</h3>
-    <p id="edit-find-logged-datetime" class="text-xs text-gray-500 mt-1">
-        Logged:
-        <span class="font-semibold text-gray-700" id="edit-find-logged-datetime-value">Not recorded</span>
-    </p>
-</div>
-
-
-    <form id="edit-find-form" class="space-y-4">
-      <!-- Hidden ID -->
-      <input type="hidden" id="edit-find-id" name="findId">
-
-           <!-- Description (now a textarea) -->
-      <div>
-        <label class="block text-xs font-semibold text-gray-600 mb-1" for="edit-find-description">
-          Description / Find Name
-        </label>
-        <textarea
-          id="edit-find-description"
-          name="findDescription"
-          rows="4"
-          class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-primary focus:border-primary"
-          required></textarea>
-      </div>
-
-      <div>
-        <label class="block text-xs font-semibold text-gray-600 mb-1">
-          Find Photograph
-        </label>
-
-        <!-- Hidden file input (camera / gallery) -->
-       <input
-  type="file"
-  id="edit-find-photo-input"
-  accept="image/*;capture=camera"
-  multiple
-  class="hidden"
-  onchange="handleEditFindPhotoSelected(event)">
-
-        <!-- Hidden field to store the Base64 photo data -->
-        <input
-          type="hidden"
-          id="edit-find-photo-data"
-          name="findPhotoData">
-
-        <div class="flex items-center space-x-3 mt-1">
-          <button
-            type="button"
-            class="px-3 py-2 rounded-md bg-gray-200 hover:bg-gray-300 text-sm font-semibold"
-            onclick="triggerEditFindPhotoInput()">
-            <i class="fas fa-camera mr-1"></i> Take / Choose Photo
-          </button>
-          <span id="edit-find-photo-status" class="text-xs text-gray-500">
-            No photo captured yet.
-          </span>
-        </div>
-
-        <div id="edit-find-photo-preview-wrapper" class="mt-2 hidden flex justify-center">
-          <img
-            id="edit-find-photo-preview"
-            class="w-11/12 h-auto rounded-md border border-gray-300 object-cover"
-            alt="Find photo preview">
-        </div>
-      </div>
-      <!-- END NEW: Find photograph controls -->
-
-      <!-- Type -->
-      <div>
-        <label class="block text-xs font-semibold text-gray-600 mb-1" for="edit-find-type">
-          Type
-        </label>
-        <select
-          id="edit-find-type"
-          name="findType"
-          class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-primary focus:border-primary">
-          <option value="Unidentified">Unidentified</option>
-          <option value="Iron Junk">Iron Junk</option>
-          <option value="Modern Junk">Modern Junk</option>        
-          <option value="Button">Button</option>
-          <option value="Coin">Coin</option>
-          <option value="Jewellery">Jewellery</option>
-          <option value="Relic">Relic</option>
-          <option value="Something else">Something else</option>
-        </select>
-      </div>
-
-      <!-- Identification -->
-      <div>
-        <label class="block text-xs font-semibold text-gray-600 mb-1" for="edit-find-identification">
-          Identification
-        </label>
-        <input
-          type="text"
-          id="edit-find-identification"
-          name="findIdentification"
-          class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-primary focus:border-primary"
-          placeholder="e.g. George III halfpenny">
-      </div>
-
-      <!-- Material + Condition -->
-      <div class="grid grid-cols-2 gap-3">
-        <div>
-          <label class="block text-xs font-semibold text-gray-600 mb-1" for="edit-find-material">Material</label>
-          <select
-            id="edit-find-material"
-            name="findMaterial"
-            class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-primary focus:border-primary">
-            <option value="">(blank)</option>
-            <option value="Copper alloy">Copper alloy</option>
-            <option value="Silver">Silver</option>
-            <option value="Gold">Gold</option>
-            <option value="Lead">Lead</option>
-            <option value="Iron">Iron</option>
-            <option value="Aluminium">Aluminium</option>
-            <option value="Mixed">Mixed</option>
-            <option value="Unknown">Unknown</option>
-          </select>
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-gray-600 mb-1" for="edit-find-condition">Condition</label>
-          <select
-            id="edit-find-condition"
-            name="findCondition"
-            class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-primary focus:border-primary">
-            <option value="">(blank)</option>
-            <option value="Poor">Poor</option>
-            <option value="Fair">Fair</option>
-            <option value="Good">Good</option>
-            <option value="Excellent">Excellent</option>
-          </select>
-        </div>
-      </div>
-
-      <!-- Period/Date -->
-      <div>
-        <label class="block text-xs font-semibold text-gray-600 mb-1" for="edit-find-period">
-          Period / Date
-        </label>
-        <input
-          type="text"
-          id="edit-find-period"
-          name="findPeriod"
-          class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-primary focus:border-primary"
-          placeholder="e.g. Roman / Medieval / Victorian">
-      </div>
-
-      <!-- Weight + Dimensions -->
-      <div class="grid grid-cols-2 gap-3">
-        <div>
-          <label class="block text-xs font-semibold text-gray-600 mb-1" for="edit-find-weight">Weight (g)</label>
-          <input
-            type="number"
-            step="0.1"
-            inputmode="decimal"
-            id="edit-find-weight"
-            name="findWeightG"
-            class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-primary focus:border-primary"
-            placeholder="optional">
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-gray-600 mb-1" for="edit-find-dimensions">Dimensions (mm)</label>
-          <input
-            type="text"
-            id="edit-find-dimensions"
-            name="findDimensionsMm"
-            class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-primary focus:border-primary"
-            placeholder="e.g. Ø 18 mm or 22×19 mm">
-        </div>
-      </div>
-
-      <!-- Where kept + Disposition -->
-      <div class="grid grid-cols-2 gap-3">
-        <div>
-          <label class="block text-xs font-semibold text-gray-600 mb-1" for="edit-find-where-kept">Where kept</label>
-          <input
-            type="text"
-            id="edit-find-where-kept"
-            name="findWhereKept"
-            class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-primary focus:border-primary"
-            placeholder="Finds box / coin tray / returned...">
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-gray-600 mb-1" for="edit-find-disposition">Disposition</label>
-          <select
-            id="edit-find-disposition"
-            name="findDisposition"
-            class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-primary focus:border-primary">
-            <option value="">(blank)</option>
-            <option value="Kept">Kept</option>
-            <option value="Returned">Returned</option>
-            <option value="Reported">Reported</option>
-            <option value="Discarded">Discarded</option>
-          </select>
-        </div>
-      </div>
-
-      <!-- Possible treasure -->
-      <div class="flex items-center gap-2">
-        <input type="checkbox" id="edit-find-possible-treasure" name="findPossibleTreasure" class="h-4 w-4">
-        <label class="text-sm text-gray-700 select-none" for="edit-find-possible-treasure">Possible treasure</label>
-      </div>
-
-      <!-- VDI + Depth -->
-      <div class="grid grid-cols-2 gap-3">
-        <div>
-          <label class="block text-xs font-semibold text-gray-600 mb-1" for="edit-find-vdi">
-            VDI
-          </label>
-          <input
-            type="text"
-            id="edit-find-vdi"
-            name="findVDI"
-            class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-primary focus:border-primary">
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-gray-600 mb-1" for="edit-find-depth">
-            Depth
-          </label>
-          <input
-            type="text"
-            id="edit-find-depth"
-            name="findDepth"
-            class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-primary focus:border-primary">
-        </div>
-      </div>
-
-      <!-- Coordinates -->
-      <div>
-        <label class="block text-xs font-semibold text-gray-600 mb-1" for="edit-find-coords">
-          Coordinates
-        </label>
-        <input
-          type="text"
-          id="edit-find-coords"
-          name="findCoords"
-          class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-primary focus:border-primary">
-      </div>
-
-      <!-- Accuracy -->
-      <div>
-        <label class="block text-xs font-semibold text-gray-600 mb-1" for="edit-find-accuracy">
-          Accuracy
-        </label>
-        <input
-          type="text"
-          id="edit-find-accuracy"
-          name="findAccuracy"
-          class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:ring-primary focus:border-primary">
-      </div>
-
-      <!-- NEW: Find photograph controls -->
-      <!-- Footer buttons -->
-      <div class="pt-2 flex justify-end gap-2">
-        <button
-          type="button"
-          id="cancel-edit-find-btn"
-          class="px-3 py-1 rounded-md border border-gray-300 text-gray-700 hover:bg-gray-100"
-          onclick="closeEditFindModal()">
-          Cancel
-        </button>
-        <button
-          type="submit"
-          class="px-4 py-2 rounded-md bg-green-600 text-white text-sm font-semibold hover:bg-green-700 transition">
-          Save changes
-        </button>
-      </div>
-    </form>
-  </div>
-</div>
-    
-    <div id="new-target-modal" class="modal">
+<div id="new-target-modal" class="modal">
         <div class="modal-content bg-white p-6 shadow-2xl">
             <h3 class="text-xl font-bold text-primary mb-4">Log New Target</h3>
             <form id="new-target-form">
@@ -1695,8 +1437,8 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.31.0';         // change whenever you publish
-const APP_BUILD = '2026-12-16';      // optional, you can keep as a date string
+const APP_VERSION = '3.47.0';         // change whenever you publish
+const APP_BUILD = '2026-12-17';      // optional, you can keep as a date string
 
         
 // --- GLOBAL STATE & INITIALIZATION ---
@@ -1706,6 +1448,7 @@ let currentPage = 'Home';
 let expandedSurveyIds  = new Set(); // survey IDs whose cards are currently expanded
 let expandedTargetIds  = new Set(); // target IDs whose cards are currently expanded
 let expandedFindIds    = new Set(); // find IDs whose cards are currently expanded
+const findMoreOpen = new Set();       // V3.33: find cards whose More details box is open
 let mapSummaryExpanded  = true;     // survey summary panel on map page
     // tracking controls panel (collapsed by default)
      // survey map canvas + controls
@@ -2641,7 +2384,8 @@ let lastGpsUiRefreshMs = 0;
 let findsFilter = {
     query: '',
     type: 'All',
-    stage: 'All',
+    stage: 'All',      // V3.44: holds the Status filter
+    treasure: 'All',
     surveyId: 'All',
     place: 'All',
     date: 'All'
@@ -3362,6 +3106,46 @@ async function updateHomeStorageStats() {
 
 
 // Which bottom tab a page belongs to (Settings/Export/Help/Targets live under More)
+/** V3.46: which tab Detekta opens on.
+ *  A dig is open and you are within 1 km of it -> Map. A new dig with nothing in it yet -> Map.
+ *  Otherwise (or no position within 10 seconds, or a poor fix) -> the tab you last used.
+ *  If you tap anything before the position arrives, it stays where you are. */
+const START_NEAR_DIG_M = 1000;
+let startupTouched = false, startupGpsAsked = false;
+try { document.addEventListener('pointerdown', () => { startupTouched = true; }, { once: true, capture: true }); } catch (e) {}
+function tourActive() { return !!document.getElementById('tour-layer'); }
+function startupLastTab() {
+    let t = ''; try { t = localStorage.getItem('detekta_last_tab') || ''; } catch (e) {}
+    return ['Home', 'Compass', 'Finds', 'Explore', 'More'].includes(t) ? t : 'Home';
+}
+function startupChooseTab() {
+    currentPage = startupLastTab();
+    const dig = (surveys || []).find(s => s && s.status === 'Open');
+    if (!dig) return;
+    let b = null; try { b = digBoundsLatLon(dig); } catch (e) {}
+    if (!b) { currentPage = 'Compass'; return; }          // nothing logged yet: you probably just made it on site
+    if (currentPage === 'Compass' || startupGpsAsked) return;
+    startupGpsAsked = true;
+    const shownTab = currentPage;
+    const ask = () => {
+        try {
+            navigator.geolocation.getCurrentPosition(pos => {
+                if (startupTouched || currentPage !== shownTab) return;
+                const c = pos.coords; if (!c || !(c.accuracy <= START_NEAR_DIG_M)) return;
+                const la = Math.min(Math.max(c.latitude, b.s), b.n), lo = Math.min(Math.max(c.longitude, b.w), b.e);   // nearest point of the dig
+                if (distanceMeters(c.latitude, c.longitude, la, lo) > START_NEAR_DIG_M) return;
+                currentPage = 'Compass';
+                render(); try { updateActiveNavButtons(); } catch (e) {}
+            }, () => {}, { enableHighAccuracy: true, timeout: 10000, maximumAge: 120000 });
+        } catch (e) {}
+    };
+    try {
+        if (!navigator.geolocation) return;
+        if (navigator.permissions && navigator.permissions.query) {
+            navigator.permissions.query({ name: 'geolocation' }).then(r => { if (r.state === 'granted') ask(); }).catch(() => {});
+        } else ask();
+    } catch (e) {}
+}
 function getNavTabForPage(page) {
     if (page === 'Home' || page === 'Compass' || page === 'Finds') return page;
     if (page === 'PlaceMap') return 'Home';
@@ -3472,7 +3256,7 @@ const TOURS = {
         { page: 'Home', target: () => document.getElementById('active-surveys-list'),
           text: "Your other digs are listed below, with your folders first. Tap a dig to open it: at the bottom you can rename it, put it in a folder, back it up or archive it, which keeps the list tidy as you collect permissions." },
         { page: 'Compass', target: () => tourVisible('#target-map-container'),
-          text: "This is the Map tab. It shows the open dig: your finds, your tracks, and your position as a blue dot. Pinch to zoom in and out, and drag to move around." },
+          text: "This is the Map tab. It shows the open dig: your finds, your tracks, and your position as a blue dot. Pinch to zoom in and out, and drag to move around. When you start Detekta at your open dig, it opens straight on the Map. Anywhere else, it opens on the tab you last used." },
         { page: 'Compass', setup: () => { findButtonsMin = false; }, target: () => { const b = TOUR_FINDBTN(); return b ? b.closest('.rounded-xl') : null; },
           text: "When you dig something up, you tap one of these buttons. Detekta saves the find at the exact spot where you're standing, so you'll always know where it came from." },
         { page: 'Finds', target: () => document.getElementById('finds-list'),
@@ -3491,13 +3275,13 @@ const TOURS = {
         { page: 'Compass', target: () => { const b = TOUR_FINDBTN(); const p = b && b.closest('.rounded-xl'); return p ? ([...p.querySelectorAll('button')].find(x => /STAKE/.test(x.textContent)) || p) : null; },
           text: "Tap STAKE to mark a spot without logging a find: a hotspot to revisit, a gate, or where you parked. Stakes show on the map in purple." },
         { page: 'Finds', setup: () => { expandedFindIds.add('__tf1'); }, target: () => TOUR_FC('__tf1'),
-          text: "On the Finds tab, tap a find to open it. The badges show its stage and its type at a glance." },
-        { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('.grid-cols-3.text-xs') : null; },
-          text: "Each find keeps its target number, its depth and its exact GPS position. Tap the position to copy it, for example to send to a friend." },
-        { page: 'Finds', target: () => { const b = document.querySelector('[onclick="setFindStage(\'__tf1\',\'Kept\')"]'); return b ? b.parentElement : null; },
-          text: "Tap a stage: Signal for something not dug yet, Kept for a keeper, or Junk. Junk is worth logging too: it shows where you've already dug." },
-        { page: 'Finds', target: () => document.querySelector('[onclick="openEditFindModal(\'__tf1\')"]'),
-          text: "Tap Edit to add the full details: a name, more photos, what it is, its material, condition, period, weight and size, where you keep it, and whether it might be treasure. Good details make a find easy to identify and to report." },
+          text: "On the Finds tab, tap a find to open it. The name, the dig and the date are at the top." },
+        { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('[data-find-name]') : null; },
+          text: "Everything on the card can be changed where you see it. Tap a box and type, or pick from a list. Each change saves itself, and a green Saved appears beside it. Changed your mind? Undo changes puts the card back as it was when you opened it." },
+        { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('[data-find-type]') : null; },
+          text: "Type says what it is. Status says what has happened to it: Kept, Stored, Reported, Returned, Sold, Given away, Lost or Junk. Junk is worth logging too: it shows where you've already dug. To mark a signal to come back to, drop a stake instead." },
+        { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('details.dz-more') : null; },
+          text: "More details holds the rest: identification, material, condition, period, weight and size, where you keep it, the target number, the depth and the exact GPS position. Good details make a find easy to identify and to report." },
         { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('a[href*="google.com/maps"]') : null; },
           text: "Tap Google Maps to open the find's spot in Google Maps. It's useful for getting back to a field by car, or sending someone the exact place." },
         { img: TOUR_GM_PICTURE,
@@ -3505,7 +3289,7 @@ const TOURS = {
         { page: 'Finds', target: () => document.querySelector('[onclick="openInlineFindQr(\'__tf1\')"]'),
           text: "Tap Show QR, and a friend can scan it to add this find to their own Detekta. Share Find sends it by WhatsApp, email or any other app." },
         { page: 'Finds', setup: () => { findsFilterExpanded = true; }, target: () => { const b = document.querySelector('[onclick="toggleFindsFilter()"]'); return b ? (b.closest('.rounded-xl') || b) : null; },
-          text: "Open Search and Filter to find things quickly, by name, type, stage or dig. For example, show only the coins from one field. That's finds covered." }
+          text: "Open Search and Filter to find things quickly, by name, type, status, possible treasure or dig. For example, show only the coins from one field, or everything you've reported. That's finds covered." }
     ] },
     backup: { title: 'Keeping your photos safe', mins: 2, icon: 'fa-folder-open', steps: [
         { text: "This tour shows you how to keep a copy of every photo outside Detekta, in a Detekta folder in your phone's Downloads. If the phone ever runs short of space and clears Detekta's storage, your photos are still there, and Detekta can put them back." },
@@ -4014,7 +3798,7 @@ function renderHelpPage() {
           <div><i class="fas fa-binoculars text-primary mr-2"></i><strong>Explore</strong> — search anywhere, fly over LiDAR, drop research stakes</div>
           <div><i class="fas fa-ellipsis-h text-primary mr-2"></i><strong>More</strong> — Settings, Export &amp; Import, and Help</div>
         </div>
-        <p class="text-sm text-gray-700 mt-2">If a dig is open when you start Detekta, it opens straight onto the Map.</p>
+        <p class="text-sm text-gray-700 mt-2">When you start Detekta within 1 km of your open dig, it opens straight onto the Map, ready to detect. Anywhere else, it opens on the tab you last used. If you tap something before the GPS has found you, it stays where you are.</p>
         <p class="text-sm text-gray-700 mt-2"><strong>Place map:</strong> choose a place in the Digs or Finds filter (or expand any dig card that has a place) and tap <strong>Map of all finds at …</strong>. It shows every find from every visit on one map. <em>Colour by visit</em> shows whether the productive spots move between visits — useful on beaches after storms.</p>
       </div>
 
@@ -4192,23 +3976,23 @@ function renderHelpPage() {
       <!-- HOW FINDS WORK -->
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-gem"></i> How Finds Work</h3>
-        <p class="text-sm text-gray-700 mb-3">Everything you log is a <strong>find</strong>. Each find has a stage:</p>
+        <p class="text-sm text-gray-700 mb-3">Everything you log is a <strong>find</strong>. Each find has a status. The two you'll use most:</p>
         <div class="text-sm text-gray-700 space-y-1 mb-3">
-          <div><span class="inline-block px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-xs font-semibold mr-2">Not dug</span>a signal you have logged or flagged but not dug yet.</div>
           <div><span class="inline-block px-2 py-0.5 rounded-full bg-green-100 text-green-800 text-xs font-semibold mr-2">Kept</span>something worth keeping. Add the identification, material, period and photos.</div>
           <div><span class="inline-block px-2 py-0.5 rounded-full bg-gray-200 text-gray-600 text-xs font-semibold mr-2">Junk</span>dug and not worth keeping (iron, ring pulls, foil…).</div>
         </div>
-        <p class="text-sm text-gray-700 mb-3">The coloured quick buttons on the Map log a <strong>Not dug</strong> find at your position. Open the find on the Finds tab later and tap <strong>Kept</strong> or <strong>Junk</strong>. You can also tap <strong>Log New Find</strong> on the Finds tab to add one straight away.</p>
+        <p class="text-sm text-gray-700 mb-3">Later you can change a find's status to say what happened to it: <strong>Stored</strong>, <strong>Reported</strong>, <strong>Returned</strong>, <strong>Sold</strong>, <strong>Given away</strong> or <strong>Lost</strong>.</p>
+        <p class="text-sm text-gray-700 mb-3">A find is something you have dug up. On the Map, the coloured camera buttons photograph and log a <strong>Kept</strong> find, named with the dig and the time; the white <strong>Junk</strong> button logs junk. You can also tap <strong>Log New Find</strong> on the Finds tab. To mark a spot to come back to, drop a <strong>stake</strong>.</p>
         <p class="text-sm text-gray-700"><strong>Stakes</strong> are not finds — they are named ground markers (gate, car, corner flag) shown as small black dots on the map.</p>
       </div>
 
       <!-- FINDS PAGE -->
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-trophy"></i> Finds Page</h3>
-        <p class="text-sm text-gray-700 mb-3">Every signal and find from all your digs, newest first, with its stage (Not dug, Kept or Junk).</p>
+        <p class="text-sm text-gray-700 mb-3">Every signal and find from all your digs, newest first, with its status.</p>
 
         <p class="text-sm font-bold text-gray-700 mb-1">Search &amp; Filter panel</p>
-        <p class="text-sm text-gray-700 mb-3">A collapsible <strong>Search &amp; Filter</strong> panel sits at the top of the page. Tap its header (or the <i class="fas fa-chevron-down text-gray-500"></i> chevron) to expand or collapse it. When collapsed with active filters applied, a blue <strong>Active</strong> badge appears in the header as a reminder. Inside the panel: a free-text search box (matches description, VDI, depth, type, dig name, and dig description) and drop-down filters for place, dig, find type, stage and date logged. Tap <strong>Clear filters</strong> to reset all filters at once.</p>
+        <p class="text-sm text-gray-700 mb-3">A collapsible <strong>Search &amp; Filter</strong> panel sits at the top of the page. Tap its header (or the <i class="fas fa-chevron-down text-gray-500"></i> chevron) to expand or collapse it. When collapsed with active filters applied, a blue <strong>Active</strong> badge appears in the header as a reminder. Inside the panel: a free-text search box (matches description, VDI, depth, type, dig name, and dig description) and drop-down filters for place, dig, find type, status, possible treasure and date logged. Tap <strong>Clear filters</strong> to reset all filters at once.</p>
 
         <p class="text-sm font-bold text-gray-700 mb-1">Collapsible find cards</p>
         <p class="text-sm text-gray-700 mb-3">Each find is shown as a compact card displaying the find name, dig name, date logged, find type badge, and a <i class="fas fa-chevron-down text-gray-500"></i> chevron on the right. Tap anywhere on the header to expand the card and reveal the photo, full detail fields, coordinates, and action buttons. Tap again to collapse it. Cards start collapsed by default.</p>
@@ -4218,7 +4002,7 @@ function renderHelpPage() {
 
         <p class="text-sm font-bold text-gray-700 mb-1">Find card actions</p>
         <div class="text-sm text-gray-700 space-y-1">
-          <div><strong>Edit details</strong> — update any field or add / remove photos. Multiple photos per find are supported.</div>
+          <div><strong>Edit</strong> — update any field or add / remove photos. Multiple photos per find are supported.</div>
           <div><strong>Share Find</strong> — generates a self-contained HTML report with all the find's details and photos embedded, then opens the system share sheet so you can send it by email, WhatsApp, AirDrop, or any other app. On browsers that do not support file sharing, the report is downloaded so you can attach it manually.</div>
           <div><strong>Delete</strong> — removes the find permanently. It cannot be undone.</div>
         </div>
@@ -4373,7 +4157,7 @@ function renderHelpPage() {
           </div>
           <div class="flex gap-3 items-start">
             <span class="flex-none w-6 h-6 rounded-full bg-blue-700 text-white text-xs font-bold flex items-center justify-center mt-0.5">7</span>
-            <div><strong>Record your finds.</strong> On the Finds tab, open the find and tap <strong>Kept</strong> or <strong>Junk</strong>. For keepers, tap Edit details to add the identification, material, period and photos.</div>
+            <div><strong>Record your finds.</strong> On the Finds tab, open the find and set its <strong>Status</strong>: <strong>Kept</strong>, <strong>Junk</strong>, or later what happened to it (Stored, Reported, Sold…). Everything on the card can be changed where you see it, and saves itself. More details holds the identification, material, period and the rest.</div>
           </div>
           <div class="flex gap-3 items-start">
             <span class="flex-none w-6 h-6 rounded-full bg-blue-700 text-white text-xs font-bold flex items-center justify-center mt-0.5">8</span>
@@ -6670,6 +6454,7 @@ function lgKeepForms() {
             for (const [k, v] of Object.entries(sv.vals)) { const el = now[k]; if (!el) continue; if (el.type === 'checkbox' || el.type === 'radio') el.checked = v; else if (el.value !== v) el.value = v; }
             f.querySelectorAll('details').forEach((d, i) => { if (i < sv.open.length) d.open = sv.open[i]; });
             if (sv.id === 'edit-survey-form') try { updateEditSurveyPhotoPreview(); } catch (e) {}
+            if (sv.id === 'edit-find-form') try { updateEditFindPhotoPreview(); } catch (e) {}
             if (sv.act && now[sv.act]) try { now[sv.act].focus({ preventScroll: true }); } catch (e) {}
         });
         try { lgTidyForms(); } catch (e) {}
@@ -6678,17 +6463,17 @@ function lgKeepForms() {
     w._kf = true; window.render = w;
 }
 /** V3.25: dig forms are laid out flat: sections open, text boxes fit their text, Save/Cancel stay on screen. */
-function lgFitBox(t) { t.style.height = 'auto'; const lh = parseFloat(getComputedStyle(t).lineHeight) || 24; t.style.height = Math.max(t.scrollHeight + 4, lh * 2 + 20) + 'px'; }
+function lgFitBox(t) { if (t.dataset && t.dataset.fixed) return; t.style.height = 'auto'; const lh = parseFloat(getComputedStyle(t).lineHeight) || 24; t.style.height = Math.max(t.scrollHeight + 4, lh * 2 + 20) + 'px'; }
 const lgMoreOpen = {};
 function lgCountMore(f) {
     const more = f && f.querySelector('.dz-more'); if (!more) return;
     let n = 0; more.querySelectorAll('input, select, textarea').forEach(el => { if (el.type === 'checkbox' || el.type === 'radio') { if (el.checked) n++; } else if (el.type !== 'hidden' && String(el.value || '').trim()) n++; });
-    const sub = more.querySelector('.dz-sub'); if (sub) sub.textContent = n ? n + ' filled in' : 'Optional - permission, ground, weather, notes';
+    const sub = more.querySelector('.dz-sub'); if (sub) sub.textContent = n ? n + ' filled in' : (f.id === 'edit-find-form' ? 'Optional - stage, identification, VDI, depth, where found' : 'Optional - permission, ground, weather, notes');
 }
 function lgTidyForms() {
-    if (!document.querySelector('#edit-survey-form, #new-survey-form')) for (const k in lgMoreOpen) delete lgMoreOpen[k];
+    if (!document.querySelector('#edit-survey-form, #new-survey-form, #edit-find-form')) for (const k in lgMoreOpen) delete lgMoreOpen[k];
     const nav = document.querySelector('nav.fixed.bottom-0'); if (nav) document.documentElement.style.setProperty('--dz-navh', nav.offsetHeight + 'px');
-    document.querySelectorAll('#edit-survey-form, #new-survey-form').forEach(f => {
+    document.querySelectorAll('#edit-survey-form, #new-survey-form, #edit-find-form').forEach(f => {
         if (!f.offsetParent) return;
         // V3.26: all the optional details in one box, shut unless opened (most people never fill them in)
         let more = f.querySelector('.dz-more');
@@ -6710,13 +6495,13 @@ function lgTidyForms() {
             let n = 0; more.querySelectorAll('input, select, textarea').forEach(el => { if (el.type === 'checkbox' || el.type === 'radio') { if (el.checked) n++; } else if (el.type !== 'hidden' && String(el.value || '').trim()) n++; });
             const sub = more.querySelector('.dz-sub'); if (sub) sub.textContent = n ? n + ' filled in' : 'Optional - permission, ground, weather, notes';
         }
-        f.querySelectorAll('textarea').forEach(t => { t.rows = 2; lgFitBox(t); });
+        f.querySelectorAll('textarea').forEach(t => { if (t.dataset.fixed) return; t.rows = 2; lgFitBox(t); });
     });
     lgFloatBar();
 }
 /** While a dig form is on screen and its own Save button isn't, a Cancel / Save bar sits just above the tabs. */
 function lgFloatBar() {
-    const f = [...document.querySelectorAll('#edit-survey-form, #new-survey-form')].find(x => x.offsetParent);
+    const f = [...document.querySelectorAll('#edit-survey-form, #new-survey-form, #edit-find-form')].find(x => x.offsetParent);
     let fb = document.getElementById('dz-floatbar');
     if (!f) { if (fb) fb.remove(); return; }
     const save = [...f.querySelectorAll('button[type=submit]')].pop();
@@ -6738,8 +6523,8 @@ function lgFloatBar() {
 window.addEventListener('scroll', () => { try { lgFloatBar(); } catch (e) {} }, { passive: true, capture: true });
 document.addEventListener('click', e => { const sm = e.target && e.target.closest && e.target.closest('.dz-more > summary'); if (!sm) return; e.preventDefault(); e.stopPropagation(); const d = sm.parentElement, f = d.closest('form'); d.open = !d.open; if (f) lgMoreOpen[f.id] = d.open; }, true);
 document.addEventListener('toggle', e => { const d = e.target; if (d && d.classList && d.classList.contains('dz-more') && d.open) d.querySelectorAll('textarea').forEach(lgFitBox); }, true);
-document.addEventListener('change', e => { const f = e.target && e.target.closest && e.target.closest('#edit-survey-form, #new-survey-form'); if (f) lgCountMore(f); });
-document.addEventListener('input', e => { const t = e.target; try { const f = t && t.closest && t.closest('#edit-survey-form, #new-survey-form'); if (f) lgCountMore(f); } catch (_) {} if (t && t.tagName === 'TEXTAREA' && t.closest('#edit-survey-form, #new-survey-form')) lgFitBox(t); });
+document.addEventListener('change', e => { const f = e.target && e.target.closest && e.target.closest('#edit-survey-form, #new-survey-form, #edit-find-form'); if (f) lgCountMore(f); });
+document.addEventListener('input', e => { const t = e.target; try { const f = t && t.closest && t.closest('#edit-survey-form, #new-survey-form, #edit-find-form'); if (f) lgCountMore(f); } catch (_) {} if (t && t.tagName === 'TEXTAREA' && t.closest('#edit-survey-form, #new-survey-form, #edit-find-form')) lgFitBox(t); });
 document.addEventListener('click', e => { const sm = e.target && e.target.closest && e.target.closest('#edit-survey-form .dz-more details > summary, #new-survey-form .dz-more details > summary'); if (sm) e.preventDefault(); }, true);
 /** Settings: send the log, for help with a problem. Uses the phone's Share, so it can go by email or message. */
 async function lgShareLog() {
@@ -6931,7 +6716,7 @@ async function bkGalleryBlob(digName, payload) {
     const dp = await pics([].concat(d.photos || [], d.surveyPhotoRef ? [d.surveyPhotoRef] : [])); if (dp) body += `<h2>Dig photos</h2><div class="p">${dp}</div>`;
     for (const f of fs) {
         const p = await pics([].concat(f.photos || [], f.findPhotoRef ? [f.findPhotoRef] : []));
-        body += `<div class="f"><h3>${esc(f.description || f.type || 'Find')}</h3><p>${esc([f.stage, f.type, f.vdi !== '' && f.vdi != null ? 'VDI ' + f.vdi : '', f.depth, f.coordinates, f.dateCreated ? new Date(f.dateCreated).toLocaleString('en-GB') : ''].filter(Boolean).join(' · '))}</p>${p ? `<div class="p">${p}</div>` : ''}</div>`;
+        body += `<div class="f"><h3>${esc(f.description || f.type || 'Find')}</h3><p>${esc([getFindStatus(f), f.type, f.vdi !== '' && f.vdi != null ? 'VDI ' + f.vdi : '', f.depth, f.coordinates, f.dateCreated ? new Date(f.dateCreated).toLocaleString('en-GB') : ''].filter(Boolean).join(' · '))}</p>${p ? `<div class="p">${p}</div>` : ''}</div>`;
     }
     return new Blob([`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(digName)} - Detekta</title><style>body{font-family:system-ui,sans-serif;margin:16px;color:#1f2937}h1{color:#1d4ed8;margin:0 0 4px}.f{border-top:1px solid #e5e7eb;padding:10px 0}.f h3{margin:0}.p{display:flex;flex-wrap:wrap;gap:6px}.p img{width:calc(50% - 3px);border-radius:8px}p{color:#4b5563;margin:4px 0}</style></head><body>${body}<p style="margin-top:20px;font-size:12px">Made by Detekta.</p></body></html>`], { type: 'text/html' });
 }
@@ -7351,9 +7136,23 @@ function getTargetPinColors(t, ranges) {
 //  survey.targets now only holds STAKES (VDI -100 ground markers).
 // =====================================================================
 const FIND_STAGES = ['Signal', 'Kept', 'Junk'];
+const FIND_STAGES_SHOWN = ['Kept', 'Junk'];   // V3.39: you have to dig it to find it - 'Signal' is only for old data
 const FIND_STAGE_LABELS = { Signal: 'Not dug', Kept: 'Kept', Junk: 'Junk' };
 const JUNK_TYPES = ['Iron Junk', 'Modern Junk'];
 
+/** V3.44: Status - what has happened to a find. Junk is a status too; the old Kept/Junk stage follows it. */
+const FIND_STATUSES = ['Kept', 'Stored', 'Reported', 'Returned', 'Sold', 'Given away', 'Lost', 'Junk'];
+function getFindStatus(f) {
+    if (!f) return 'Kept';
+    if (FIND_STATUSES.includes(f.findStatus)) return f.findStatus;
+    if (getFindStage(f) === 'Junk') return 'Junk';
+    const d = String(f.disposition || '');
+    if (d === 'Returned' || d === 'Reported') return d;
+    if (d === 'Discarded') return 'Junk';
+    return 'Kept';
+}
+/** Keep the old stage (map colours, counts) in step with the status. */
+function syncFindStage(f) { if (f && f.stage !== 'Signal') f.stage = getFindStatus(f) === 'Junk' ? 'Junk' : 'Kept'; }
 function getFindStage(f) {
     const st = f && f.stage;
     return FIND_STAGES.includes(st) ? st : 'Kept';
@@ -7556,6 +7355,10 @@ function migrateTargetsToFinds() {
         sv.targets = keep;
     });
     finds.forEach(f => { if (f && !FIND_STAGES.includes(f.stage)) f.stage = 'Kept'; });
+    // V3.44: every find gets a Status (from its old stage and Disposition); Disposition is no longer used
+    let st = 0;
+    finds.forEach(f => { if (f && f.stage !== 'Signal' && !FIND_STATUSES.includes(f.findStatus)) { f.findStatus = getFindStatus(f); syncFindStage(f); st++; } });
+    if (st && !moved) saveFindsToLocalStorage();
     if (moved) {
         saveSurveysToLocalStorage();
         saveFindsToLocalStorage();
@@ -7565,8 +7368,9 @@ function migrateTargetsToFinds() {
 
 function setFindStage(findId, stage) {
     const f = finds.find(x => x && String(x.id) === String(findId));
-    if (!f || !FIND_STAGES.includes(stage)) return;
+    if (!f || !FIND_STAGES_SHOWN.includes(stage)) return;
     f.stage = stage;
+    if (stage === 'Junk') f.findStatus = 'Junk'; else if (getFindStatus(f) === 'Junk') f.findStatus = 'Kept';
     if (stage === 'Junk' && !JUNK_TYPES.includes(f.type) && (!f.type || f.type === 'Unidentified')) f.type = 'Iron Junk';
     f.updatedAt = Date.now();
     saveFindsToLocalStorage();
@@ -7594,8 +7398,12 @@ function logNewFindFromFindsPage() {
     finds.unshift(f);
     saveFindsToLocalStorage();
     expandedFindIds.add(f.id);
-    openEditFindModal(f.id);
+    newFindPendingId = f.id;   // V3.35: Cancel removes it again
+    f.description = `${openSurvey.name || 'Dig'} - ${findNameStamp(f.dateCreated)}`;   // V3.42: named now; type over it
+    saveFindsToLocalStorage();
+    openFindCard(f.id, true);
 }
+let newFindPendingId = null;
 
 function getActiveTargets(survey) {
     if (!survey || !Array.isArray(survey.targets)) return [];
@@ -8190,7 +7998,7 @@ async function openEditFindModal(findId) {
     form['findId'].value          = find.id;
     form['findDescription'].value = find.description || '';
     form['findType'].value        = find.type || 'Unidentified';
-    if (form['findStage']) form['findStage'].value = getFindStage(find);
+    if (form['findStage']) form['findStage'].value = getFindStage(find) === 'Junk' ? 'Junk' : 'Kept';
     form['findVDI'].value         = find.vdi || '';
     form['findDepth'].value       = find.depth || '';
     form['findCoords'].value      = find.coordinates || '';
@@ -8227,16 +8035,23 @@ async function openEditFindModal(findId) {
     }
 
     updateEditFindPhotoPreview();
-    attachFormSubmitHandler('edit-find-form', handleEditFindSubmit);
+    try { lgTidyForms(); } catch (e) {}   // V3.32: the form carries its own onsubmit
 
     // Set logged date
     try {
         const el = document.getElementById('edit-find-logged-datetime-value');
-        if (el) el.textContent = find.dateCreated ? new Date(find.dateCreated).toLocaleString() : 'Not recorded';
+        if (el && !find.dateCreated) el.textContent = 'Not recorded';
     } catch(e) {}
 }
 
-function closeEditFindModal() {
+function closeEditFindModal(cancelled) {
+    if (cancelled && newFindPendingId && newFindPendingId === expandedFindEditId) {
+        finds = finds.filter(f => f.id !== newFindPendingId);
+        expandedFindIds.delete(newFindPendingId);
+        saveFindsToLocalStorage();
+        showMessage('New find cancelled.', 'info');
+    }
+    newFindPendingId = null;
     expandedFindEditId = null;
     render();
 }
@@ -8697,12 +8512,15 @@ importedSurvey.surveyPhotoData = '';
         return;
     }
 
-    const desc = form['findDescription'].value.trim();
+    let desc = form['findDescription'].value.trim();
+    // V3.39: left empty, Detekta names it from the dig and the time it was logged
+    if (!desc) desc = `${find.surveyName || 'Dig'} - ${findNameStamp(find.dateCreated || find.time || Date.now())}`;
 
     // Core fields
     find.description = desc;
+    if (form['findNotes']) find.notes = form['findNotes'].value.trim();
     find.type        = form['findType'].value || 'Unidentified';
-    if (form['findStage']) find.stage = form['findStage'].value || 'Kept';
+    if (form['findStage']) find.stage = (form['findStage'].value === 'Signal' ? 'Kept' : form['findStage'].value) || 'Kept';
     find.vdi         = form['findVDI'].value.trim();
     find.depth       = form['findDepth'].value.trim();
     find.coordinates = form['findCoords'].value.trim();
@@ -9074,7 +8892,7 @@ async function loadDataFromDataDbAtStartup() {
                 try { if (typeof clearStaleRecordingTracksOnLoad === 'function') clearStaleRecordingTracksOnLoad(); } catch (_) {}
                 try { migrateTargetsToFinds(); } catch (_) {}
                 _dataDirty = false;
-                if (waited && currentPage === 'Home' && surveys.some(x => x && x.status === 'Open')) currentPage = 'Compass';
+                if (waited && !startupTouched) startupChooseTab();   // V3.46: the digs arrived late - choose again
             }
         } else {
             _dataDirty = true;     // first run of V1.50: copy the localStorage data into the database
@@ -9087,6 +8905,7 @@ async function loadDataFromDataDbAtStartup() {
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(() => checkPhotoSafety()); } catch (_) {}
     await flushDataSave();
     setTimeout(checkPhotoSafety, 1500);   // V3.11
+    try { migrateSignalFindsToStakes(); } catch (e) { console.warn('Signal migration', e); }   // V3.39
     try { lgSetupHooks(); lgDiff(); } catch (e) { console.warn('Log setup', e); }   // V3.23
     try { render(); updateActiveNavButtons(); } catch (_) {}
 }
@@ -9722,6 +9541,7 @@ function createDemoSurveyIfNeeded() {
 
         /** Renders the current page content into the main container. */
         function render() {
+    try { if (!tourActive()) localStorage.setItem('detekta_last_tab', getNavTabForPage(currentPage)); } catch (e) {}   // V3.46
     if (typeof exploreFullscreen !== 'undefined' && exploreFullscreen && currentPage !== 'Explore') exitExploreFullscreen(false);
             const appContent = document.getElementById('app-content');
             let contentHtml = '';
@@ -9857,6 +9677,100 @@ switch (currentPage) {
  * Shared worker: logs a new quick target into the OPEN survey using the given VDI/Target ID.
  * This is the same logic as your existing "Log New Target" button, centralised.
  */
+/** V3.42: the find card is the form - every field saves itself when you leave it or pick from a list. */
+const FIND_TYPE_OPTIONS = ['Unidentified', 'Iron Junk', 'Modern Junk', 'Button', 'Coin', 'Jewellery', 'Relic', 'Something else'];
+const FIND_FIELD_OPTIONS = {
+    material: ['', 'Copper alloy', 'Silver', 'Gold', 'Lead', 'Iron', 'Aluminium', 'Mixed', 'Unknown'],
+    condition: ['', 'Poor', 'Fair', 'Good', 'Excellent'],
+    disposition: ['', 'Kept', 'Returned', 'Reported', 'Discarded']
+};
+const FCLS = 'w-full border border-gray-300 rounded-md px-3 py-2 text-base bg-white';
+function findSelectHtml(find, field, options, labels) {
+    const cur = String(find[field] ?? '');
+    const opts = options.includes(cur) || cur === '' ? options : options.concat([cur]);
+    return `<select class="${FCLS}" onchange="findFieldSave('${find.id}','${field}',this)">${opts.map(o => `<option value="${escapeHtml(o)}" ${o === cur ? 'selected' : ''}>${escapeHtml(labels && labels[o] || o || '(blank)')}</option>`).join('')}</select>`;
+}
+function findTextHtml(find, field, placeholder, type) {
+    return `<input type="${type || 'text'}" class="${FCLS}" value="${escapeHtml(String(find[field] ?? ''))}" placeholder="${escapeHtml(placeholder || '')}" onchange="findFieldSave('${find.id}','${field}',this)" onkeydown="if(event.key==='Enter'){this.blur();}">`;
+}
+function findFieldLabel(t) { return `<label class="block text-sm font-bold text-gray-800 mb-1">${t}</label>`; }
+let findSavedTimer = null;
+/** V3.45: how each find looked when its card was opened, so Undo changes can put it back. */
+const FIND_UNDO_FIELDS = ['description', 'type', 'findStatus', 'stage', 'notes', 'possibleTreasure', 'identification', 'material', 'condition', 'period', 'weightG', 'dimensionsMm', 'whereKept', 'vdi', 'depth', 'accuracy', 'updatedAt'];
+let findUndoSnap = {};
+function findUndoChanges(findId) {
+    const f = finds.find(x => x && String(x.id) === String(findId)); const snap = findUndoSnap[findId];
+    if (!f || !snap) return;
+    FIND_UNDO_FIELDS.forEach(k => { if (snap[k] === undefined) delete f[k]; else f[k] = snap[k]; });
+    delete findUndoSnap[findId];
+    saveFindsToLocalStorage();
+    render();
+    showMessage('Changes undone.', 'success');
+}
+function findSavedFlash(el) {
+    document.querySelectorAll('[data-saved-flash]').forEach(x => x.remove());
+    let lab = el.type === 'checkbox' ? el.closest('label') : null;
+    if (!lab) { const w = el.parentElement; lab = w && w.querySelector(':scope > label'); }
+    if (!lab) return;
+    const sp = document.createElement('span');
+    sp.setAttribute('data-saved-flash', '1');
+    sp.style.cssText = 'margin-left:.6rem;color:#15803d !important;font-weight:800;font-size:1rem;white-space:nowrap;';
+    sp.innerHTML = '<i class="fas fa-check-circle" style="margin-right:.25rem"></i>Saved';
+    if (lab.classList.contains('block')) { lab.style.display = 'flex'; lab.style.alignItems = 'center'; }
+    lab.appendChild(sp);
+    clearTimeout(findSavedTimer); findSavedTimer = setTimeout(() => sp.remove(), 3000);
+}
+function findFieldSave(findId, field, el) {
+    const f = finds.find(x => x && String(x.id) === String(findId)); if (!f) return;
+    if (!findUndoSnap[findId]) { const sn = {}; FIND_UNDO_FIELDS.forEach(k => { sn[k] = f[k]; }); findUndoSnap[findId] = sn; }
+    let v = el.type === 'checkbox' ? !!el.checked : String(el.value || '').trim();
+    if (field === 'description' && !v) { v = `${f.surveyName || 'Dig'} - ${findNameStamp(f.dateCreated || f.time || Date.now())}`; el.value = v; }   // empty: named automatically
+    if (field === 'findStatus' && !FIND_STATUSES.includes(v)) v = 'Kept';
+    f[field] = v;
+    if (field === 'findStatus') syncFindStage(f);
+    if (field === 'findStatus' && v === 'Junk' && !JUNK_TYPES.includes(f.type) && (!f.type || f.type === 'Unidentified')) f.type = 'Iron Junk';
+    f.updatedAt = Date.now();
+    saveFindsToLocalStorage();
+    // show it without redrawing the card (so the keyboard and scroll position stay put)
+    const card = el.closest('[data-find-card]');
+    if (card) {
+        if (field === 'description' || field === 'type') { const h = card.querySelector('[data-find-title]'); if (h) h.textContent = f.description || (f.type && f.type !== 'Unidentified' ? f.type : '') || 'Unnamed find'; }
+        if (field === 'findStatus' && f.type) { const ts = card.querySelector('[data-find-type] select'); if (ts && ts.value !== f.type) { if (![...ts.options].some(o => o.value === f.type)) ts.add(new Option(f.type, f.type)); ts.value = f.type; } }
+        if (field === 'possibleTreasure') { const b = card.querySelector('[data-find-treasure]'); if (b) b.style.display = v ? '' : 'none'; }
+        findSavedFlash(el);
+        const ub = card.querySelector('[data-find-undo]'); if (ub) ub.style.display = '';
+    }
+}
+/** Open a find's card (expanded) and, if asked, put the cursor in its Name box. */
+function openFindCard(findId, focusName) {
+    expandedFindIds.add(findId);
+    if (currentPage !== 'Finds') currentPage = 'Finds';
+    render();
+    setTimeout(() => {
+        const card = document.querySelector(`[data-find-card="${findId}"]`); if (!card) return;
+        card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        if (focusName) { const n = card.querySelector('[data-find-name] input'); if (n) { n.focus({ preventScroll: true }); n.select(); } }
+    }, 80);
+}
+/** V3.39: a "Not dug" find isn't a find - each one becomes a stake at the same spot, with the same name and photos. */
+function migrateSignalFindsToStakes() {
+    let n = 0;
+    finds = (finds || []).filter(f => {
+        if (!f || f.deleted || String(f.id).startsWith('__') || getFindStage(f) !== 'Signal') return true;
+        const sv = (surveys || []).find(d => d && String(d.id) === String(f.surveyId));
+        if (!sv || sv.isDemo) return true;
+        if (!Array.isArray(sv.targets)) sv.targets = [];
+        const t = Number(f.dateCreated || f.time || Date.now());
+        sv.targets.unshift({ id: generateId(), description: f.description || `${sv.name || 'Dig'} - ${findNameStamp(t)}`, vdi: '-100', depth: 'Unknown',
+            type: 'Something else', status: 'Not dug', time: t, coordinates: f.coordinates || '', accuracy: f.accuracy || '', user: f.user || '', detector: f.detector || '',
+            centerOnMap: false, photos: Array.isArray(f.photos) ? f.photos.slice() : [], targetPhotoRef: '', targetPhotoData: '' });
+        sv.dateLastChanged = Date.now(); n++;
+        return false;
+    });
+    if (n) { saveFindsToLocalStorage(); saveSurveysToLocalStorage(); try { bkLog('Changed', '', '', '', '', n + ' "Not dug" find' + (n === 1 ? '' : 's') + ' turned into stake' + (n === 1 ? '' : 's')); } catch (e) {} }
+}
+/** V3.39: "16 Dec 21:22" for automatic find names */
+function findNameStamp(t) { const d = new Date(t || Date.now()); return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); }
 function quickLogTargetByVDI(raw, sourceLabel = '', opts = {}) {
 
     // LIMITS: block quick creation if over limit / expired
@@ -9894,10 +9808,16 @@ function quickLogTargetByVDI(raw, sourceLabel = '', opts = {}) {
             ? String(currentUserAccuracy)
             : 'N/A';
 
+    // V3.39: automatic names - camera finds "Dig - 16 Dec 21:22", junk "Dig - Junk"
+    let autoName = '';
+    if (opts.autoName === 'time') autoName = `${openSurvey.name || 'Dig'} - ${findNameStamp(now)}`;
+    else if (opts.autoName === 'junk') autoName = `${openSurvey.name || 'Dig'} - Junk`;
+    // V3.39: nothing is a find until it's dug - an undug signal from an old button becomes a stake
+    if (String(raw).trim() !== '-100' && !opts.status) { raw = '-100'; opts = Object.assign({}, opts, { type: 'Something else', description: opts.description || `${openSurvey.name || 'Dig'} - ${findNameStamp(now)}` }); }
     const newTarget = {
         id: generateId(),
-        description: (opts.description ?? ''),
-        vdi: vdiStr,
+        description: (opts.description || autoName || ''),
+        vdi: String(raw).trim() === '-100' ? '-100' : vdiStr,
         depth: 'Unknown',
         type: opts.type || 'Unidentified',
         status: opts.status || 'Not dug',
@@ -9913,7 +9833,7 @@ function quickLogTargetByVDI(raw, sourceLabel = '', opts = {}) {
         targetPhotoData: opts.targetPhotoData || ''
     };
 
-    const isStakeLog = (vdiStr === '-100');
+    const isStakeLog = (String(raw).trim() === '-100');
     if (isStakeLog) {
         if (!Array.isArray(openSurvey.targets)) openSurvey.targets = [];
         openSurvey.targets.unshift(newTarget);
@@ -9930,7 +9850,7 @@ function quickLogTargetByVDI(raw, sourceLabel = '', opts = {}) {
 
     const extra = sourceLabel ? ` (${sourceLabel})` : '';
     showMessage(isStakeLog ? `Stake logged${opts.description && opts.description !== 'STAKE' ? ': ' + opts.description : ''}.`
-                           : `Signal logged: ${vdiStr}${extra}`, 'success');
+                           : `Find logged${newTarget.description ? ': ' + newTarget.description : ''}.`, 'success');
 
     // Only restart auto-refresh if tracking is on
     if (isTrackingActive) startCompassAutoRefresh();
@@ -10193,6 +10113,7 @@ return `
                 extensionsObj: {
                     kind: 'find',
                     stage: FIND_STAGE_LABELS[getFindStage(f)],
+                    findStatus: getFindStatus(f),
                     color: COLOR_FINDS,
                     vdi: f.vdi ?? '',
                     type: f.type ?? '',
@@ -12173,9 +12094,43 @@ async function openFindPhotoGallery(findId) {
     }
 
     openPhotoGallery(photos, 0);
+    // V3.34: a find's own photos can be deleted from the viewer
+    if (Array.isArray(find.photos) && find.photos.length === photos.length && find.photos.every(r => isIndexedDbPhotoRef(r))) {
+        galleryFindId = findId; galleryRefs = find.photos.slice(); galleryDeleteArm(false);
+    }
+}
+let galleryFindId = null, galleryRefs = null, galleryDeleteArmed = false, galleryDeleteTimer = null;
+function galleryDeleteArm(on) {
+    galleryDeleteArmed = !!on; clearTimeout(galleryDeleteTimer);
+    const b = document.getElementById('gallery-delete-btn'); if (!b) return;
+    b.classList.toggle('hidden', !galleryFindId);
+    b.innerHTML = on ? '<i class="fas fa-exclamation-triangle mr-1"></i> Tap again to delete' : '<i class="fas fa-trash-alt mr-1"></i> Delete';
+    b.style.backgroundColor = on ? '#dc2626' : '';
+    if (on) galleryDeleteTimer = setTimeout(() => galleryDeleteArm(false), 4000);
+}
+/** V3.34: delete the photo on screen from its find (two taps; its copy in Downloads/Detekta is kept for Repair). */
+async function galleryDeletePhoto() {
+    if (!galleryFindId || !galleryRefs) return;
+    if (!galleryDeleteArmed) { galleryDeleteArm(true); return; }
+    galleryDeleteArm(false);
+    const find = finds.find(f => f.id === galleryFindId); if (!find) return;
+    const ref = galleryRefs[currentGalleryIndex];
+    find.photos = (find.photos || []).filter(r => r !== ref);
+    find.updatedAt = Date.now();
+    saveFindsToLocalStorage();
+    galleryRefs.splice(currentGalleryIndex, 1);
+    currentGalleryPhotos.splice(currentGalleryIndex, 1);
+    showMessage('Photo deleted. Its copy in Downloads/Detekta is kept, so Repair can bring it back.', 'success');
+    if (!currentGalleryPhotos.length) { closePhotoGallery(); try { render(); } catch (e) {} return; }
+    currentGalleryIndex = Math.min(currentGalleryIndex, currentGalleryPhotos.length - 1);
+    const img = document.getElementById('photo-gallery-image'), cap = document.getElementById('photo-gallery-caption');
+    if (img) img.src = currentGalleryPhotos[currentGalleryIndex];
+    if (cap) cap.textContent = `${currentGalleryIndex + 1} of ${currentGalleryPhotos.length}`;
+    try { render(); } catch (e) {}
 }
 function openPhotoGallery(photos, startIndex) {
     if (!Array.isArray(photos) || !photos.length) return;
+    galleryFindId = null; galleryRefs = null; galleryDeleteArm(false);
 
     currentGalleryPhotos = photos.slice();
     currentGalleryIndex = Math.max(0, Math.min(startIndex || 0, currentGalleryPhotos.length - 1));
@@ -12203,6 +12158,7 @@ function showGalleryPhoto(delta) {
 
     const nextIndex = (currentGalleryIndex + delta + currentGalleryPhotos.length) % currentGalleryPhotos.length;
     currentGalleryIndex = nextIndex;
+    galleryDeleteArm(false);
 
     const img     = document.getElementById('photo-gallery-image');
     const caption = document.getElementById('photo-gallery-caption');
@@ -12701,40 +12657,22 @@ function updateEditFindPhotoPreview() {
     hiddenField.value = JSON.stringify(photos);
 
     if (!photos.length) {
-        statusSpan.textContent = 'No photo captured yet.';
+        statusSpan.textContent = 'No photo yet.';
         wrapper.classList.add('hidden');
         wrapper.innerHTML = '';
         return;
     }
 
-    statusSpan.textContent = photos.length === 1
-        ? '1 photo selected.'
-        : `${photos.length} photos selected.`;
+    statusSpan.textContent = photos.length === 1 ? '1 photo - tap it to see it large.' : `${photos.length} photos - tap one to see it large.`;
 
+    // V3.32: a row of small pictures (tap to view), each with its bin
     const thumbsHtml = photos.map((src, index) => `
-        <div class="relative mb-2 flex justify-center">
-            <img
-                src="${src}"
-                alt="Find photo ${index + 1}"
-                class="w-11/12 max-h-64 object-cover rounded-lg border border-gray-300 cursor-pointer"
-                onclick="openEditFindPhotoGallery(${index})"
-            />
-            <button
-                type="button"
-                class="absolute top-2 right-6 bg-black bg-opacity-60 text-white rounded-full w-7 h-7 flex items-center justify-center text-xs"
-                onclick="event.stopPropagation(); removeEditFindPhoto(${index});"
-                title="Delete photo"
-            >
-                <i class="fas fa-trash-alt"></i>
-            </button>
-        </div>
-    `).join('');
-
-    wrapper.innerHTML = `
-        <div class="flex flex-col items-center w-full">
-            ${thumbsHtml}
-        </div>
-    `;
+        <div class="relative">
+            <img src="${src}" alt="Find photo ${index + 1}" class="w-full h-24 object-cover rounded-lg border border-gray-300 cursor-pointer" onclick="openEditFindPhotoGallery(${index})" />
+            <button type="button" class="absolute top-2 right-2 bg-black bg-opacity-60 text-white rounded-full w-7 h-7 flex items-center justify-center text-xs"
+                onclick="event.stopPropagation(); removeEditFindPhoto(${index});" title="Delete photo"><i class="fas fa-trash-alt"></i></button>
+        </div>`).join('');
+    wrapper.innerHTML = `<div class="grid grid-cols-3 gap-2">${thumbsHtml}</div>`;
     wrapper.classList.remove('hidden');
 }
 
@@ -14244,7 +14182,7 @@ function placeFindDetailsHtml(f, dig) {
             ${row('Type', f.type)}${row('VDI', f.vdi)}${row('Depth', f.depth)}
             ${row('Identified as', f.identification)}${row('Material', f.material)}${row('Condition', f.condition)}${row('Period', f.period)}
             ${row('Weight', f.weightG ? f.weightG + ' g' : '')}${row('Size', f.dimensionsMm)}${row('Where kept', f.whereKept)}
-            ${row('Possible treasure', f.possibleTreasure ? 'Yes' : '')}${row('What happened to it', f.disposition)}
+            ${row('Possible treasure', f.possibleTreasure ? 'Yes' : '')}${row('Status', getFindStatus(f))}
             ${row('Dig', dig ? dig.name : f.surveyName)}${row('Logged', formatFindLoggedDateTime(f))}${row('Found by', f.user)}${row('Detector', f.detector)}
         </tbody></table>
         ${renderCopyCoordsFromString(f.coordinates, { cls: 'mt-2', full: true })}
@@ -14383,7 +14321,7 @@ function renderPlaceMapPage() {
         <h2 class="text-3xl font-bold text-primary mb-1"><i class="fas fa-map-pin mr-1"></i>${escapeHtml(place)}</h2>
         <p class="text-sm text-gray-600 mb-3">
             ${digs.length} visit${digs.length === 1 ? '' : 's'} · ${fmtDay(digs[0].creationDate)}${digs.length > 1 ? ' – ' + fmtDay(digs[digs.length - 1].creationDate) : ''}<br>
-            ${counts.Kept} kept · ${counts.Junk} junk · ${counts.Signal} not dug
+            ${counts.Kept} kept · ${counts.Junk} junk
         </p>
 
         <div class="grid grid-cols-2 gap-2 mb-2">
@@ -14397,7 +14335,6 @@ function renderPlaceMapPage() {
         <div class="flex flex-wrap gap-2 mb-3">
             ${chip('Kept', 'Kept', PLACE_STAGE_COLOURS.Kept)}
             ${chip('Junk', 'Junk', PLACE_STAGE_COLOURS.Junk)}
-            ${chip('Signal', 'Not dug', PLACE_STAGE_COLOURS.Signal)}
         </div>
 
         ${mapHtml}
@@ -15469,8 +15406,7 @@ function editFindFromPinCard(findId) {
     currentPage = 'Finds';
     if (f.surveyId) { findsFilter.surveyId = String(f.surveyId); }
     findsFilter.stage = 'All';
-    expandedFindIds.add(f.id);
-    openEditFindModal(f.id);
+    openFindCard(f.id, false);
 }
 
 async function deleteStakeFromPinCard(stakeId) {
@@ -17002,17 +16938,7 @@ function renderFindsPage() {
         // Text search (in several fields)
         if (findsFilter.query) {
             const q = findsFilter.query.toLowerCase();
-            const haystack = [
-                f.description,
-                f.vdi,
-                f.depth,
-                f.type,
-                f.surveyName,
-                f.surveyDescription
-            ]
-                .filter(Boolean)
-                .join(' ')
-                .toLowerCase();
+            const haystack = String(f.description || '').toLowerCase();   // V3.39: the name only
 
             if (!haystack.includes(q)) return false;
         }
@@ -17023,10 +16949,12 @@ function renderFindsPage() {
             if (t !== findsFilter.type) return false;
         }
 
-        // Stage filter (Not dug / Kept / Junk)
+        // Status filter (V3.44)
         if (findsFilter.stage && findsFilter.stage !== 'All') {
-            if (getFindStage(f) !== findsFilter.stage) return false;
+            if (getFindStatus(f) !== findsFilter.stage) return false;
         }
+        // Possible treasure filter
+        if (findsFilter.treasure === 'Yes' && !f.possibleTreasure) return false;
 
         // Place filter (via the find's dig)
         if (findsFilter.place && findsFilter.place !== 'All') {
@@ -17104,7 +17032,7 @@ function renderFindsPage() {
                             data-photo-kind="find"
                             data-find-id="${find.id}"
                             alt="Find photo"
-                            class="w-11/12 h-auto object-contain rounded-lg border border-gray-200 cursor-pointer"
+                            class="w-full h-auto object-contain rounded-lg border border-gray-200 cursor-pointer"
                             onclick="openFindPhotoGallery('${find.id}')"
                         />
                     </div>
@@ -17131,37 +17059,60 @@ function renderFindsPage() {
         if (find.dimensionsMm) extraLines.push(`<div><span class="font-semibold">Size:</span> ${escapeHtml(find.dimensionsMm)}</div>`);
         if (find.whereKept) extraLines.push(`<div><span class="font-semibold">Kept:</span> ${escapeHtml(find.whereKept)}</div>`);
         if (find.possibleTreasure) extraLines.push(`<div><span class="font-semibold">Possible treasure:</span> Yes</div>`);
-        if (find.disposition) extraLines.push(`<div><span class="font-semibold">Disposition:</span> ${escapeHtml(find.disposition)}</div>`);
-        const extraHtml = extraLines.length ? `<div class="mt-3 text-xs text-gray-700 space-y-1">${extraLines.join('')}</div>` : '';
+        const extraHtml = extraLines.length ? `<div class="text-xs text-gray-700 space-y-1">${extraLines.join('')}</div>` : '';
+        // V3.33: the details few people use go in one closed box; it says how many are filled in
+        const moreN = extraLines.length + (find.vdi ? 1 : 0) + (find.depth ? 1 : 0) + (find.coordinates ? 1 : 0) + (find.accuracy ? 1 : 0);
+        const moreHtml = `
+                    <details class="dz-more mt-3" ${findMoreOpen.has(find.id) ? 'open' : ''} ontoggle="findMoreOpen[this.open ? 'add' : 'delete']('${find.id}')">
+                        <summary onclick="event.stopPropagation()"><i class="fas fa-clipboard-list"></i><span>More details<br><span class="dz-sub">${moreN ? moreN + ' filled in' : 'Identification, VDI, depth, where found and more'}</span></span><i class="fas fa-chevron-down dz-chev"></i></summary>
+                        <div class="space-y-3">
+                            <div>${findFieldLabel('Identification')}${findTextHtml(find, 'identification', 'e.g. George III halfpenny')}</div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>${findFieldLabel('Material')}${findSelectHtml(find, 'material', FIND_FIELD_OPTIONS.material)}</div>
+                                <div>${findFieldLabel('Condition')}${findSelectHtml(find, 'condition', FIND_FIELD_OPTIONS.condition)}</div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>${findFieldLabel('Period / Date')}${findTextHtml(find, 'period', 'e.g. Georgian')}</div>
+                                <div>${findFieldLabel('Weight (g)')}${findTextHtml(find, 'weightG', '', 'number')}</div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div>${findFieldLabel('Dimensions (mm)')}${findTextHtml(find, 'dimensionsMm', '')}</div>
+                                <div>${findFieldLabel('Where kept')}${findTextHtml(find, 'whereKept', '')}</div>
+                            </div>
+                            <div class="grid grid-cols-3 gap-2">
+                                <div>${findFieldLabel('VDI')}${findTextHtml(find, 'vdi', '')}</div>
+                                <div>${findFieldLabel('Depth')}${findTextHtml(find, 'depth', '')}</div>
+                                <div>${findFieldLabel('Accuracy')}${findTextHtml(find, 'accuracy', '')}</div>
+                            </div>
+                            <div>
+                                ${findFieldLabel('Where found')}
+                                ${renderCopyCoordsFromString(find.coordinates, { cls: 'mt-1', full: true }) || `<span class="break-all text-sm">${escapeHtml(coordsText)}</span>`}
+                            </div>
+                        </div>
+                    </details>`;
 
         const isExpanded = expandedFindIds.has(find.id);
+        if (!isExpanded) delete findUndoSnap[find.id];   // V3.45: closing the card keeps the changes
         const chevron = isExpanded
             ? `<i class="fas fa-chevron-up text-gray-400"></i>`
             : `<i class="fas fa-chevron-down text-gray-400"></i>`;
 
         return `
-            <div class="bg-white rounded-xl shadow-md mb-4 border border-gray-100 overflow-hidden">
+            <div class="bg-white rounded-xl shadow-md mb-4 border border-gray-100 overflow-hidden" data-find-card="${find.id}">
 
                 <!-- Always-visible header — tap to expand/collapse -->
                 <div class="flex items-center justify-between p-4 cursor-pointer select-none"
                      onclick="toggleFindCard('${find.id}')">
                     <div class="min-w-0 flex-1">
-                        <h3 class="text-lg font-bold text-primary truncate">
-                            ${find.description || 'Unnamed Find'}
+                        <!-- V3.41: name and place stand out; type and stage are in the card itself -->
+                        <h3 class="text-2xl font-extrabold text-primary leading-tight break-words" data-find-title>
+                            ${escapeHtml(find.description || (find.type && find.type !== 'Unidentified' ? find.type : '') || 'Unnamed find')}
                         </h3>
-                        <p class="text-xs text-gray-500 mt-0.5">
-                            ${find.surveyName || 'Unknown dig'} · ${dateText}
+                        <p class="text-base font-semibold text-gray-700 mt-1">
+                            ${escapeHtml(find.surveyName || 'Unknown dig')} · ${dateText}
                         </p>
                     </div>
                     <div class="flex items-center gap-2 ml-2 flex-shrink-0">
-                        ${(() => {
-                            const st = getFindStage(find);
-                            const cls = st === 'Signal' ? 'bg-blue-100 text-blue-800' : (st === 'Junk' ? 'bg-gray-200 text-gray-600' : 'bg-green-100 text-green-800');
-                            return `<span class="inline-flex items-center px-2 py-1 text-xs font-semibold rounded-full ${cls}">${FIND_STAGE_LABELS[st]}</span>`;
-                        })()}
-                        <span class="inline-flex items-center px-2 py-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-800">
-                            ${typeLabel}
-                        </span>
                         ${chevron}
                     </div>
                 </div>
@@ -17170,57 +17121,55 @@ function renderFindsPage() {
                 ${isExpanded ? `
                 <div class="px-4 pb-4 border-t border-gray-100">
 
+                    <!-- V3.42: the card is the form - change anything where you see it; each change saves itself -->
                     ${photoHtml}
-
-                    ${extraHtml}
-
-                    <div class="mt-3 grid grid-cols-3 gap-2 text-xs text-gray-700">
-                        <div>
-                            <span class="font-semibold">VDI:</span> ${find.vdi || '—'}
-                        </div>
-                        <div>
-                            <span class="font-semibold">Depth:</span> ${find.depth || '—'}
-                        </div>
-                        <div>
-                            <span class="font-semibold">Accuracy:</span> ${accText}
-                        </div>
-                        <div class="col-span-3">
-                            <span class="font-semibold">Coords:</span>
-                            ${renderCopyCoordsFromString(find.coordinates, { cls: 'mt-1', full: true }) || `<span class="break-all">${coordsText}</span>`}
-                        </div>
-                    </div>
-
-                    <!-- Stage buttons -->
-                    <div class="mt-4 grid grid-cols-3 gap-2">
-                        ${FIND_STAGES.map(st => {
-                            const on = getFindStage(find) === st;
-                            const onCls = st === 'Signal' ? 'bg-blue-500 text-white' : (st === 'Kept' ? 'bg-green-600 text-white' : 'bg-gray-500 text-white');
-                            return `<button type="button" onclick="setFindStage('${find.id}','${st}')"
-                                class="w-full py-3 text-sm rounded-lg font-bold shadow-sm ${on ? onCls : 'bg-gray-200 text-gray-700'}">${FIND_STAGE_LABELS[st]}</button>`;
-                        }).join('')}
-                    </div>
-
-                    <!-- Actions row: Edit / Delete -->
-                    <div class="mt-4 grid grid-cols-2 gap-2">
-                        <button
-                            type="button"
-                            onclick="openEditFindModal('${find.id}')"
-                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md
-                                   bg-purple-100 text-purple-800 hover:bg-purple-200
-                                   border border-purple-300
-                                   text-xs sm:text-sm font-semibold">
-                            Edit details
-                        </button>
-                        <button
-                            type="button"
-                            onclick="openInlineFindDelete('${find.id}')"
-                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md
-                                   bg-red-600 text-white hover:bg-red-700
-                                   text-xs sm:text-sm font-semibold">
-                            Delete Find
+                    <div class="mt-3">
+                        <button type="button"
+                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 text-sm font-semibold"
+                            onclick="triggerFindPhotoCapture('${find.id}')">
+                            <i class="fas fa-camera mr-2"></i> Add Photo
                         </button>
                     </div>
-
+                    <p data-find-treasure class="mt-3 p-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-sm font-bold text-center" style="${find.possibleTreasure ? '' : 'display:none'}"><i class="fas fa-exclamation-triangle mr-1"></i>Possible treasure</p>
+                    <div class="mt-3 space-y-3">
+                        <div data-find-name>${findFieldLabel('Name')}${findTextHtml(find, 'description', 'e.g. 10p')}</div>
+                        <div data-find-type>${findFieldLabel('Type')}${findSelectHtml(find, 'type', FIND_TYPE_OPTIONS)}</div>
+                        <div data-find-status>${findFieldLabel('Status')}${findSelectHtml(Object.assign({}, find, { findStatus: getFindStatus(find) }), 'findStatus', FIND_STATUSES)}</div>
+                        <div>${findFieldLabel('Description')}<textarea rows="3" data-fixed="1" class="${FCLS}" style="resize:none;overflow-y:auto" placeholder="e.g. very rusty" onchange="findFieldSave('${find.id}','notes',this)">${escapeHtml(find.notes || '')}</textarea></div>
+                        <div class="flex items-center">
+                            <label class="flex items-center gap-2 text-base text-gray-800"><input type="checkbox" class="h-5 w-5" ${find.possibleTreasure ? 'checked' : ''} onchange="findFieldSave('${find.id}','possibleTreasure',this)"> Possible treasure</label>
+                        </div>
+                    </div>
+                    ${moreHtml}
+                    <button type="button" data-find-undo onclick="findUndoChanges('${find.id}')" style="${findUndoSnap[find.id] ? '' : 'display:none'}"
+                        class="mt-3 w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-amber-500 text-white text-sm font-semibold">
+                        <i class="fas fa-undo mr-2"></i> Undo changes
+                    </button>
+                    <div class="mt-3 grid grid-cols-2 gap-2">
+                        <button type="button"
+                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-sky-600 text-white hover:bg-sky-700 text-sm font-semibold"
+                            onclick="shareFindAsHtml('${find.id}')">
+                            <i class="fas fa-share-alt mr-1"></i> Share Find
+                        </button>
+                        <button type="button" onclick="openInlineFindQr('${find.id}')"
+                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-gray-100 text-primary border border-gray-200 text-sm font-bold">
+                            <i class="fas fa-qrcode mr-1"></i> Show QR
+                        </button>
+                    </div>
+                    <p class="text-xs text-amber-700 mt-1 text-center"><i class="fas fa-exclamation-triangle mr-1"></i>Sharing includes your name, GPS location, and stamped photos.</p>
+                    ${qrPanelTargetId === find.id ? `
+                    <div class="mt-3 p-4 bg-white border border-gray-200 rounded-lg">
+                        <h4 class="text-base font-semibold text-gray-800 mb-3"><i class="fas fa-qrcode mr-1"></i> Find QR</h4>
+                        <div id="target-qr-code-container" class="w-full flex items-center justify-center mb-4" style="min-height:260px;"></div>
+                        <p class="text-xs text-gray-500 mb-2">Another Detekta user can scan this (More → Export &amp; Import) to add it to their open dig.</p>
+                        <textarea id="target-qr-raw-text" class="w-full h-24 text-xs font-mono bg-gray-50 border border-gray-200 rounded-md p-2 mb-4" readonly></textarea>
+                        <button type="button" onclick="closeTargetQrModal()"
+                                class="w-full py-2 rounded-lg bg-gray-200 text-gray-700 font-semibold text-sm hover:bg-gray-300">Close</button>
+                    </div>` : ''}
+                    <button type="button" onclick="openInlineFindDelete('${find.id}')"
+                        class="w-full mt-4 bg-red-600 text-white font-bold py-3 rounded-lg shadow hover:bg-red-700 transition text-sm">
+                        <i class="fas fa-trash-alt mr-1"></i> Delete find
+                    </button>
                     ${expandedFindDeleteId === find.id ? `
                     <div class="mt-3 p-3 bg-red-50 border border-red-200 rounded-lg">
                         <p class="text-sm text-gray-700 mb-3">Permanently delete <strong>${(find.description || 'this find').replace(/`/g, '')}</strong>? This cannot be undone.</p>
@@ -17233,182 +17182,6 @@ function renderFindsPage() {
                     </div>
                     ` : ''}
 
-                    ${expandedFindEditId === find.id ? `
-                    <div class="mt-3 p-4 bg-gray-50 border border-gray-200 rounded-lg">
-                        <h4 class="text-base font-semibold text-gray-800 mb-1">Edit Find</h4>
-                        <p class="text-xs text-gray-500 mb-3">Logged: <span id="edit-find-logged-datetime-value" class="font-semibold text-gray-700">Not recorded</span></p>
-                        <form id="edit-find-form" class="space-y-3">
-                            <input type="hidden" id="edit-find-id" name="findId">
-                            <div>
-                                <label class="block text-xs font-semibold text-gray-600 mb-1">Description / Find Name</label>
-                                <textarea id="edit-find-description" name="findDescription" rows="3"
-                                    class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm" required></textarea>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-gray-600 mb-1">Find Photograph</label>
-                                <input type="file" id="edit-find-photo-input" accept="image/*;capture=camera" multiple class="hidden" onchange="handleEditFindPhotoSelected(event)">
-                                <input type="hidden" id="edit-find-photo-data" name="findPhotoData">
-                                <div class="flex items-center gap-3">
-                                    <button type="button" onclick="triggerEditFindPhotoInput()"
-                                            class="px-3 py-2 rounded-md bg-gray-200 hover:bg-gray-300 text-sm font-semibold">
-                                        <i class="fas fa-camera mr-1"></i> Take / Choose Photo
-                                    </button>
-                                    <span id="edit-find-photo-status" class="text-xs text-gray-500">No photo captured yet.</span>
-                                </div>
-                                <div id="edit-find-photo-preview-wrapper" class="mt-2 hidden">
-                                    <img id="edit-find-photo-preview" class="w-full h-auto rounded-md border border-gray-300 object-cover" alt="Find photo preview">
-                                </div>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-gray-600 mb-1">Stage</label>
-                                <select id="edit-find-stage" name="findStage" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                                    <option value="Signal">Not dug</option>
-                                    <option value="Kept">Kept</option>
-                                    <option value="Junk">Junk</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-gray-600 mb-1">Type</label>
-                                <select id="edit-find-type" name="findType" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                                    <option value="Unidentified">Unidentified</option>
-                                    <option value="Iron Junk">Iron Junk</option>
-                                    <option value="Modern Junk">Modern Junk</option>
-                                    <option value="Button">Button</option>
-                                    <option value="Coin">Coin</option>
-                                    <option value="Jewellery">Jewellery</option>
-                                    <option value="Relic">Relic</option>
-                                    <option value="Something else">Something else</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-gray-600 mb-1">Identification</label>
-                                <input type="text" id="edit-find-identification" name="findIdentification"
-                                       class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm" placeholder="e.g. George III halfpenny">
-                            </div>
-                            <div class="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label class="block text-xs font-semibold text-gray-600 mb-1">Material</label>
-                                    <select id="edit-find-material" name="findMaterial" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                                        <option value="">(blank)</option>
-                                        <option value="Copper alloy">Copper alloy</option>
-                                        <option value="Silver">Silver</option>
-                                        <option value="Gold">Gold</option>
-                                        <option value="Lead">Lead</option>
-                                        <option value="Iron">Iron</option>
-                                        <option value="Aluminium">Aluminium</option>
-                                        <option value="Mixed">Mixed</option>
-                                        <option value="Unknown">Unknown</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-semibold text-gray-600 mb-1">Condition</label>
-                                    <select id="edit-find-condition" name="findCondition" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                                        <option value="">(blank)</option>
-                                        <option value="Poor">Poor</option>
-                                        <option value="Fair">Fair</option>
-                                        <option value="Good">Good</option>
-                                        <option value="Excellent">Excellent</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-gray-600 mb-1">Period / Date</label>
-                                <input type="text" id="edit-find-period" name="findPeriod"
-                                       class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm" placeholder="e.g. Roman / Medieval / Victorian">
-                            </div>
-                            <div class="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label class="block text-xs font-semibold text-gray-600 mb-1">Weight (g)</label>
-                                    <input type="number" step="0.1" inputmode="decimal" id="edit-find-weight" name="findWeightG"
-                                           class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm" placeholder="optional">
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-semibold text-gray-600 mb-1">Dimensions (mm)</label>
-                                    <input type="text" id="edit-find-dimensions" name="findDimensionsMm"
-                                           class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm" placeholder="e.g. Ø 18 mm">
-                                </div>
-                            </div>
-                            <div class="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label class="block text-xs font-semibold text-gray-600 mb-1">Where kept</label>
-                                    <input type="text" id="edit-find-where-kept" name="findWhereKept"
-                                           class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm" placeholder="Finds box / coin tray...">
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-semibold text-gray-600 mb-1">Disposition</label>
-                                    <select id="edit-find-disposition" name="findDisposition" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                                        <option value="">(blank)</option>
-                                        <option value="Kept">Kept</option>
-                                        <option value="Returned">Returned</option>
-                                        <option value="Reported">Reported</option>
-                                        <option value="Discarded">Discarded</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div class="flex items-center gap-2">
-                                <input type="checkbox" id="edit-find-possible-treasure" name="findPossibleTreasure" class="h-4 w-4">
-                                <label class="text-sm text-gray-700 select-none" for="edit-find-possible-treasure">Possible treasure</label>
-                            </div>
-                            <div class="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label class="block text-xs font-semibold text-gray-600 mb-1">VDI</label>
-                                    <input type="text" id="edit-find-vdi" name="findVDI" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-semibold text-gray-600 mb-1">Depth</label>
-                                    <input type="text" id="edit-find-depth" name="findDepth" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                                </div>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-gray-600 mb-1">Coordinates</label>
-                                <input type="text" id="edit-find-coords" name="findCoords" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                            </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-gray-600 mb-1">Accuracy</label>
-                                <input type="text" id="edit-find-accuracy" name="findAccuracy" class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm">
-                            </div>
-                            <div class="flex gap-3 pt-2">
-                                <button type="button" onclick="closeEditFindModal()"
-                                        class="flex-1 py-2 bg-gray-200 text-gray-700 font-semibold rounded-lg hover:bg-gray-300">Cancel</button>
-                                <button type="submit"
-                                        class="flex-1 py-2 text-white font-semibold rounded-lg shadow-md hover:opacity-90"
-                                        style="background-color: rgb(var(--color-secondary));">Save changes</button>
-                            </div>
-                        </form>
-                    </div>
-                    ` : ''}
-                    <!-- Row 2: Add Photo -->
-                    ${qrPanelTargetId === find.id ? `
-                    <div class="mt-3 p-4 bg-white border border-gray-200 rounded-lg">
-                        <h4 class="text-base font-semibold text-gray-800 mb-3"><i class="fas fa-qrcode mr-1"></i> Find QR</h4>
-                        <div id="target-qr-code-container" class="w-full flex items-center justify-center mb-4" style="min-height:260px;"></div>
-                        <p class="text-xs text-gray-500 mb-2">Another Detekta user can scan this (More → Export &amp; Import) to add it to their open dig.</p>
-                        <textarea id="target-qr-raw-text" class="w-full h-24 text-xs font-mono bg-gray-50 border border-gray-200 rounded-md p-2 mb-4" readonly></textarea>
-                        <button type="button" onclick="closeTargetQrModal()"
-                                class="w-full py-2 rounded-lg bg-gray-200 text-gray-700 font-semibold text-sm hover:bg-gray-300">Close</button>
-                    </div>` : ''}
-                    <div class="mt-2">
-                        <button type="button" onclick="openInlineFindQr('${find.id}')"
-                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-gray-100 text-primary border border-gray-200 text-xs sm:text-sm font-bold">
-                            <i class="fas fa-qrcode mr-2"></i> Show QR
-                        </button>
-                    </div>
-                    <div class="mt-2">
-                        <button type="button"
-                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 text-xs sm:text-sm font-semibold"
-                            onclick="triggerFindPhotoCapture('${find.id}')">
-                            <i class="fas fa-camera mr-1"></i> Add Photo
-                        </button>
-                    </div>
-                    <!-- Row 3: Share Find -->
-                    <div class="mt-2">
-                        <button type="button"
-                            class="w-full inline-flex items-center justify-center px-3 py-3 rounded-md bg-sky-600 text-white hover:bg-sky-700 text-xs sm:text-sm font-semibold"
-                            onclick="shareFindAsHtml('${find.id}')">
-                            <i class="fas fa-share-alt mr-1"></i> Share Find
-                        </button>
-                        <p class="text-xs text-amber-700 mt-1 text-center"><i class="fas fa-exclamation-triangle mr-1"></i>Sharing includes your name, GPS location, and stamped photos.</p>
-                    </div>
                 </div>
                 ` : ''}
             </div>
@@ -17446,14 +17219,12 @@ function renderFindsPage() {
 
     return `
         <div class="p-4">
-            <div class="flex items-center justify-between gap-2 mb-2">
-                <h2 class="text-3xl font-bold text-primary">Finds</h2>
-                <button type="button" onclick="logNewFindFromFindsPage()"
-                        class="px-3 py-2 rounded-lg text-white font-bold text-sm shadow hover:opacity-90"
-                        style="background-color: rgb(var(--color-secondary));">
-                    <i class="fas fa-plus mr-1"></i> Log New Find
-                </button>
-            </div>
+            <h2 class="text-3xl font-bold text-primary mb-2">Finds</h2>
+            <!-- V3.36: full width, above the filters, like Add Photo -->
+            <button type="button" onclick="logNewFindFromFindsPage()"
+                    class="w-full inline-flex items-center justify-center px-3 py-3 mb-2 rounded-md bg-emerald-600 text-white hover:bg-emerald-700 text-base font-bold shadow">
+                <i class="fas fa-plus mr-2"></i> Log New Find
+            </button>
             <p class="text-sm text-gray-600 mb-4">
              ${
                  hasFinds
@@ -17471,7 +17242,7 @@ function renderFindsPage() {
                     <div class="flex items-center gap-2 min-w-0">
                         <i class="fas fa-filter text-gray-400 text-sm flex-shrink-0"></i>
                         <span class="text-sm font-semibold text-gray-700">Search &amp; Filter</span>
-                        ${!findsFilterExpanded && (findsFilter.query || findsFilter.type !== 'All' || (findsFilter.stage && findsFilter.stage !== 'All') || findsFilter.surveyId !== 'All' || (findsFilter.place && findsFilter.place !== 'All') || findsFilter.date !== 'All') ? `
+                        ${!findsFilterExpanded && (findsFilter.query || findsFilter.type !== 'All' || (findsFilter.stage && findsFilter.stage !== 'All') || findsFilter.treasure === 'Yes' || findsFilter.surveyId !== 'All' || (findsFilter.place && findsFilter.place !== 'All') || findsFilter.date !== 'All') ? `
                         <span class="text-xs bg-blue-100 text-blue-700 rounded-full px-2 py-0.5 font-semibold">Active</span>
                         ` : ''}
                     </div>
@@ -17484,13 +17255,12 @@ function renderFindsPage() {
                     <div class="flex flex-col gap-2 sm:flex-row sm:items-center mt-3">
                         <div class="flex-1">
                             <label class="block text-xs font-semibold text-gray-600 mb-1" for="finds-search-input">
-                                Search description / notes
+                                Name
                             </label>
                             <input
                                 id="finds-search-input"
                                 type="text"
                                 class="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary"
-                                placeholder="Search finds..."
                                 value="${findsFilter.query || ''}"
                             />
                         </div>
@@ -17530,13 +17300,19 @@ function renderFindsPage() {
                             </select>
                         </div>
                         <div class="flex-1">
-                            <label class="block text-xs font-semibold text-gray-600 mb-1" for="finds-stage-select">Filter by stage</label>
+                            <label class="block text-xs font-semibold text-gray-600 mb-1" for="finds-stage-select">Filter by status</label>
                             <select id="finds-stage-select" onchange="findsFilter.stage=this.value||'All';render();"
                                     class="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary">
-                                <option value="All" ${(findsFilter.stage||'All')==='All'?'selected':''}>All stages</option>
-                                <option value="Signal" ${findsFilter.stage==='Signal'?'selected':''}>Not dug</option>
-                                <option value="Kept" ${findsFilter.stage==='Kept'?'selected':''}>Kept</option>
-                                <option value="Junk" ${findsFilter.stage==='Junk'?'selected':''}>Junk</option>
+                                <option value="All" ${(findsFilter.stage||'All')==='All'?'selected':''}>All statuses</option>
+                                ${FIND_STATUSES.map(x => `<option value="${x}" ${findsFilter.stage===x?'selected':''}>${x}</option>`).join('')}
+                            </select>
+                        </div>
+                        <div class="flex-1">
+                            <label class="block text-xs font-semibold text-gray-600 mb-1" for="finds-treasure-select">Filter by treasure</label>
+                            <select id="finds-treasure-select" onchange="findsFilter.treasure=this.value||'All';render();"
+                                    class="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary">
+                                <option value="All" ${findsFilter.treasure!=='Yes'?'selected':''}>All finds</option>
+                                <option value="Yes" ${findsFilter.treasure==='Yes'?'selected':''}>Possible treasure only</option>
                             </select>
                         </div>
                         <div class="flex-1">
@@ -23631,10 +23407,10 @@ async function exportSurveyReportPdf() {
             : surveyFinds.map(f => {
                 const type = f.findType || f.type || f.category || 'Find';
                 const vdi  = (f.vdi !== undefined && f.vdi !== null && String(f.vdi).trim() !== '') ? String(f.vdi) : (f.targetId || '');
-                const desc = f.notes || f.description || '';
+                const desc = [f.description, f.notes].filter(Boolean).join(' - ');
 
                 const parts = [];
-                parts.push(`Stage: ${FIND_STAGE_LABELS[getFindStage(f)]}`);
+                parts.push(`Status: ${getFindStatus(f)}`);
                 if (desc) parts.push(desc);
                 if (f.identification) parts.push(`Identification: ${f.identification}`);
                 if (f.material) parts.push(`Material: ${f.material}`);
@@ -23644,7 +23420,6 @@ async function exportSurveyReportPdf() {
                 if (f.dimensionsMm) parts.push(`Size: ${f.dimensionsMm}`);
                 if (f.whereKept) parts.push(`Where kept: ${f.whereKept}`);
                 if (f.possibleTreasure) parts.push(`Possible treasure: Yes`);
-                if (f.disposition) parts.push(`Disposition: ${f.disposition}`);
 
                 const descHtml = parts.map(p => String(p).replace(/</g,'&lt;')).join('<br>');
 
@@ -23750,7 +23525,7 @@ async function exportSurveyReportPdf() {
 
                 const type = (f.findType || f.type || f.category || 'Find');
                 const vdi  = (f.vdi ?? f.targetId ?? f.targetID ?? f.targetIdValue ?? '').toString();
-                const desc = (f.description ?? f.notes ?? '').toString();
+                const desc = (f.notes ?? '').toString();   // V3.39: the description; the name is f.description
 
                 const lines = [];
                 const addLine = (label, value) => {
@@ -23760,6 +23535,7 @@ async function exportSurveyReportPdf() {
                     lines.push(`<div class="row"><strong>${escapeHtml(label)}:</strong> ${escapeHtml(s)}</div>`);
                 };
 
+                addLine('Name', f.description);
                 addLine('Type', type);
                 addLine('VDI', vdi);
                 addLine('Logged', formatReportLoggedDateTime(f, 'find'));
@@ -23775,7 +23551,7 @@ async function exportSurveyReportPdf() {
                 if (f.possibleTreasure) {
                     lines.push(`<div class="row"><strong>Possible treasure:</strong> Yes</div>`);
                 }
-                addLine('Disposition', f.disposition);
+                addLine('Status', getFindStatus(f));
 
                 // Existing context fields
                 addLine('Depth', (f.depth !== undefined && f.depth !== null) ? f.depth : '');
@@ -24942,7 +24718,7 @@ if (trackVisibilityToggles && trackVisibilityToggles.length > 0) {
     }
     if (clearFindsBtn) {
         clearFindsBtn.addEventListener('click', () => {
-            findsFilter = { query: '', type: 'All', stage: 'All', surveyId: 'All', place: 'All', date: 'All', userChoseAll: true };
+            findsFilter = { query: '', type: 'All', stage: 'All', treasure: 'All', surveyId: 'All', place: 'All', date: 'All', userChoseAll: true };
             render();
         });
     }
@@ -25311,6 +25087,7 @@ async function shareFindAsHtml(findId) {
   <div class="section">
     <div class="section-title">Details</div>
     <table>
+      ${row('Description', find.notes)}
       ${row('Identification', find.identification)}
       ${row('Material', find.material)}
       ${row('Condition', find.condition)}
@@ -25319,7 +25096,7 @@ async function shareFindAsHtml(findId) {
       ${row('Dimensions', find.dimensionsMm)}
       ${row('Kept', find.whereKept)}
       ${find.possibleTreasure ? row('Possible treasure', 'Yes') : ''}
-      ${row('Disposition', find.disposition)}
+      ${row('Status', getFindStatus(find))}
     </table>
   </div>
 
@@ -25555,7 +25332,7 @@ function setFindButtonsMin(on) {
     if (typeof rerenderCompassIfActive === 'function') rerenderCompassIfActive(); else render();
 }
 function quickLogFindNoPhoto() {
-    const ok = quickLogTargetByVDI('', 'Find (no photo)', { type: 'Unidentified', noVdi: true, status: 'Junk' });
+    const ok = quickLogTargetByVDI('', 'Find (no photo)', { type: 'Unidentified', noVdi: true, status: 'Junk', autoName: 'junk' });
     if (ok !== false) showMessage('Find logged (no photo).', 'success');
 }
 function buildFindButtonsRowHtml(ranges) {
@@ -25715,6 +25492,7 @@ async function handleQuickPhotoTargetSelected(event) {
         quickLogTargetByVDI(vdi, `${p.color} ${min}→${max}`, {
             type: 'Unidentified',
             status: 'Dug',   // V2.91
+            autoName: 'time',
             targetPhotoData: photoData
         });
         return;
@@ -25723,6 +25501,7 @@ async function handleQuickPhotoTargetSelected(event) {
     quickLogTargetByVDI(vdi, `${p.color} ${min}→${max}`, {
         type: 'Unidentified',
         status: 'Dug',   // V2.91: a find you photographed has been dug
+        autoName: 'time',
         photos: photoRefs
     });
 }
@@ -26046,10 +25825,8 @@ function resetQuickTargetSettingsToDefaults() {
 }
 
 
-    // Open straight onto the Map if a dig is already open
-    if (Array.isArray(surveys) && surveys.some(s => s && s.status === 'Open')) {
-        currentPage = 'Compass';
-    }
+    // V3.46: open on the Map if you are at the open dig, otherwise on the tab you last used
+    startupChooseTab();
     render();
     updateActiveNavButtons();    // highlights Home
     loadDataFromDataDbAtStartup();   // V1.50: digs and finds are kept in IndexedDB
