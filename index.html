@@ -1477,7 +1477,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.57.0';         // change whenever you publish
+const APP_VERSION = '3.58.0';         // change whenever you publish
 const APP_BUILD = '2026-12-19';      // optional, you can keep as a date string
 
         
@@ -3405,9 +3405,9 @@ const TOURS = {
         { page: 'Compass', target: () => { const b = document.getElementById('track-toggle-btn'); return b ? b.parentElement : null; },
           text: "While you're tracking, a Pocket lock button appears next to Stop. Tap it before you put the phone away." },
         { page: 'Compass', setup: () => { try { pocketLock(true); } catch (e) {} }, target: () => document.getElementById('pocket-lock-info'),
-          text: "The screen goes black, which saves battery, and ignores every touch. It shows the time, how long you've been tracking, and the distance, so you can check without unlocking." },
+          text: "It shows a live map with your track being drawn, and ignores every touch except its Photo, Finish tracking and padlock buttons. It shows the time and date, how long you've been tracking, and the distance, so you can check without unlocking." },
         { page: 'Compass', target: () => document.getElementById('pocket-unlock'),
-          text: "To unlock, hold your finger on the padlock for five seconds, until the green ring is complete. A brush from a pocket can't do that, so it only unlocks when you really want it unlocked." },
+          text: "The live map shows your track being drawn. The green Photo button photographs a find without unlocking, and Finish tracking ends the track. To unlock, hold your finger on the padlock for three seconds, until the green ring is complete. A brush from a pocket can't do that, so it only unlocks when you really want it unlocked." },
         { page: 'Settings', setup: () => { try { pocketLock(false); } catch (e) {} }, target: () => { const c = document.querySelector('input[onchange="setPocketAutoLockEnabled(this.checked)"]'); return c ? c.closest('label') : null; },
           text: "In Settings you can have the pocket lock come on by itself, after thirty seconds without a touch while you're tracking. First a countdown appears for ten seconds, with Not now and Not this session buttons, in case you're still looking at the screen." },
         { page: 'Settings', target: () => { const c = document.querySelector('input[onchange="setPocketBuzzOn(this.checked)"]'); return c ? c.closest('label') : null; },
@@ -3909,7 +3909,7 @@ function renderHelpPage() {
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Tracking</p>
         <p class="text-sm text-gray-700 mb-2">The green <strong>Start tracking</strong> button sits above the map. While a track is being recorded it becomes a slowly flashing red <strong>Stop</strong> button.</p>
-        <p class="text-sm text-gray-700 mb-2"><i class="fas fa-lock"></i> <strong>Pocket lock</strong> (the black <i class="fas fa-mobile-alt"></i> Pocket button at the end of that row, shown while tracking) turns the screen black and makes it ignore every touch, so a phone bouncing on a lanyard or in a pocket can't press anything. Tracking carries on, and the screen shows the time, how long you've been tracking and the distance walked. To unlock, <strong>hold the padlock for 5 seconds</strong>, touching nothing else: any other touch on the screen starts the count again. While tracking it also locks itself after 30 seconds without a touch (you can turn that off in Settings).</p>
+        <p class="text-sm text-gray-700 mb-2"><i class="fas fa-lock"></i> <strong>Pocket lock</strong> (the black <i class="fas fa-mobile-alt"></i> Pocket button at the end of that row, shown while tracking) shows a live map with your track being drawn, and makes the screen ignore every touch except the buttons on it, so a phone bouncing on a lanyard or in a pocket can't press anything. Tracking carries on, and the screen shows the time and date, how long you've been tracking and the distance walked. The green <strong>Photo</strong> button photographs a kept find without unlocking. While tracking there is also a <strong>Finish tracking</strong> button: hold it for 3 seconds to finish and save the track and unlock the screen. To unlock, <strong>hold the padlock for 3 seconds</strong>, touching nothing else: any other touch on the screen starts the count again. While tracking it also locks itself again after 30 seconds without a touch (you can turn that off in Settings).</p>
         <div class="text-sm text-gray-700 space-y-1 mb-3">
           <div>Tap <strong>Start</strong> (or <strong>Start Tracking</strong>) to begin recording your walk as a coloured line on the map.</div>
           <div>You often don't need to: when you start detecting with a dig open, Detekta notices (slow, back and forth, stopping and starting) and starts a track by itself. The Stop button then says <strong>auto tracking</strong>. It stops by itself after 20 minutes without moving, or when you drive off. Switch this off under <strong>Tracks for this dig</strong>.</div>
@@ -5771,16 +5771,22 @@ function isWakeLockSupported() {
     return typeof navigator !== 'undefined' && 'wakeLock' in navigator;
 }
 
-// ---- Pocket lock (V1.81) ----------------------------------------------------------------------
-// A black cover over the whole screen that ignores every touch, so a phone bouncing on a lanyard can't press anything.
-// Tracking carries on underneath (the screen stays on). Hold the padlock for 5 seconds to unlock.
-const POCKET_UNLOCK_MS = 5000;
+// ---- Pocket lock (V1.81; live map, Photo and Finish tracking as Trekta, V3.58) ----------------
+// A full-screen live map that ignores every touch except Photo, Finish tracking and the padlock,
+// so a phone bouncing on a lanyard can't press anything. The track line is drawn as it is
+// recorded, with slim transparent stats and controls over the map, as in Trekta. Tracking
+// carries on underneath and the screen stays on. Hold the padlock for 3 seconds to unlock;
+// while tracking, the automatic lock below relocks it after 30 seconds without a touch.
+const POCKET_UNLOCK_MS = 3000;
 const POCKET_AUTO_MS = 30000;
 let pocketLocked = false;
 let pocketEnteredFs = false;
 let pocketTimer = null;
 let pocketHold = null;
 let pocketLastTouch = Date.now();
+let pocketMap = null, pocketMapReady = false, pocketMapToken = 0;
+let pocketMapCameraKey = '', pocketMapCameraAt = 0, pocketMapDataKey = '';
+let pocketStatsCache = null, pocketLiveCache = null;
 const pocketTouches = new Set();   // fingers (or anything else) on the screen while locked
 function isPocketAutoLockEnabled() { try { return localStorage.getItem('detekta_pocket_autolock') !== '0'; } catch (e) { return true; } }
 function setPocketAutoLockEnabled(on) {
@@ -5790,58 +5796,275 @@ function setPocketAutoLockEnabled(on) {
 }
 function pocketTrackStats() {
     const a = (typeof getActiveTrack === 'function') ? getActiveTrack() : null;
-    if (!a) return null;
+    if (!a) { pocketStatsCache = null; return null; }
     const pts = Array.isArray(a.track.points) ? a.track.points : [];
-    let m = 0;
-    for (let i = 1; i < pts.length; i++) {
-        const p = pts[i - 1], q = pts[i];
-        if (p && q && isFinite(p.lat) && isFinite(q.lat)) m += distanceMeters(p.lat, p.lon, q.lat, q.lon);
+    // Distance is cached and extended point by point, never rescanned every second.
+    let c = pocketStatsCache;
+    if (!c || c.id !== a.track.id || c.n > pts.length) c = pocketStatsCache = { id: a.track.id, n: 0, metres: 0 };
+    for (let i = Math.max(1, c.n); i < pts.length; i++) {
+        const q = pts[i - 1], r = pts[i];
+        if (q && r && isFinite(q.lat) && isFinite(q.lon) && isFinite(r.lat) && isFinite(r.lon)) c.metres += distanceMeters(q.lat, q.lon, r.lat, r.lon);
     }
+    c.n = pts.length;
     const start = Number(a.track.createdAt) || (pts[0] && Number(pts[0].time)) || Date.now();
-    return { name: a.track.name || 'Track', dig: a.survey.name || '', secs: Math.max(0, Math.round((Date.now() - start) / 1000)), metres: m };
+    return { name: a.track.name || 'Track', dig: a.survey.name || '', secs: Math.max(0, Math.round((Date.now() - start) / 1000)), metres: c.metres };
+}
+/** The line to draw on the pocket-lock map: the track being recorded, ending at the live
+ *  position, or just the current position when nothing is recording. */
+function pocketLiveTrack() {
+    const a = (typeof getActiveTrack === 'function') ? getActiveTrack() : null;
+    let gps0 = null;
+    try { gps0 = (typeof getBestLiveGpsCoordsOrNull === 'function' ? getBestLiveGpsCoordsOrNull() : null)
+        || (typeof smoothedUserCoords !== 'undefined' ? smoothedUserCoords : null)
+        || (typeof currentUserCoords !== 'undefined' ? currentUserCoords : null); } catch (e) {}
+    const rawPts = (a && Array.isArray(a.track.points)) ? a.track.points : [];
+    const cacheKey = (a ? a.track.id : '') + ':' + rawPts.length + ':' + (rawPts.length ? (rawPts[rawPts.length - 1].time || '') : '')
+        + ':' + (gps0 && isFinite(gps0.lat) ? gps0.lat.toFixed(5) + ',' + gps0.lon.toFixed(5) : '');
+    if (pocketLiveCache && pocketLiveCache.key === cacheKey) return pocketLiveCache.value;
+    let pts = [], colour = '#2563eb';
+    if (a && Array.isArray(a.track.points)) {
+        colour = a.track.color || colour;
+        pts = a.track.points.filter(q => q && isFinite(q.lat) && isFinite(q.lon))
+            .map(q => ({ time: Number(q.time) || 0, lat: q.lat, lon: q.lon, gap: false }));
+        for (let i = 1; i < pts.length; i++) {
+            const q = pts[i - 1], r = pts[i];
+            r.gap = distanceMeters(q.lat, q.lon, r.lat, r.lon) > 1000 || (q.time && r.time && r.time - q.time > 10 * 60000);
+        }
+    }
+    const gps = gps0;
+    if (gps && isFinite(gps.lat) && isFinite(gps.lon)) {
+        const last = pts[pts.length - 1];
+        if (!last || distanceMeters(last.lat, last.lon, gps.lat, gps.lon) > 1) pts.push({ time: Date.now(), lat: gps.lat, lon: gps.lon, gap: false });
+    } else if (!pts.length && typeof lastKnownMapCoords !== 'undefined' && lastKnownMapCoords
+        && isFinite(lastKnownMapCoords.lat) && isFinite(lastKnownMapCoords.lon)) {
+        pts = [{ time: Date.now(), lat: lastKnownMapCoords.lat, lon: lastKnownMapCoords.lon, gap: false }];
+    }
+    const features = [];
+    let part = [];
+    const pushPart = () => {
+        if (part.length > 1) features.push({ type: 'Feature', properties: { gap: false }, geometry: { type: 'LineString', coordinates: part } });
+        part = [];
+    };
+    pts.forEach((q, i) => {
+        const coord = [q.lon, q.lat];
+        if (i && q.gap && part.length) {
+            const prev = part[part.length - 1];
+            pushPart();
+            features.push({ type: 'Feature', properties: { gap: true }, geometry: { type: 'LineString', coordinates: [prev, coord] } });
+        }
+        part.push(coord);
+    });
+    pushPart();
+    if (pts.length) {
+        features.push({ type: 'Feature', properties: { kind: 'start' }, geometry: { type: 'Point', coordinates: [pts[0].lon, pts[0].lat] } });
+        const last = pts[pts.length - 1];
+        features.push({ type: 'Feature', properties: { kind: 'current' }, geometry: { type: 'Point', coordinates: [last.lon, last.lat] } });
+    }
+    const value = { colour, pts, data: { type: 'FeatureCollection', features } };
+    pocketLiveCache = { key: cacheKey, value };
+    return value;
+}
+function pocketMapPadding() {
+    const top = document.getElementById('pocket-lock-info');
+    const bottom = document.getElementById('pocket-lock-controls');
+    const h = window.innerHeight || 800;
+    let topPad = 105, bottomPad = 165;
+    try {
+        if (top) topPad = Math.min(h - 180, Math.max(70, top.getBoundingClientRect().bottom + 10));
+        if (bottom) bottomPad = Math.min(h - 180, Math.max(90, h - bottom.getBoundingClientRect().top + 10));
+    } catch (e) {}
+    if (topPad + bottomPad > h - 160) { const over = topPad + bottomPad - (h - 160); topPad -= over / 2; bottomPad -= over / 2; }
+    return { top: Math.max(30, topPad), bottom: Math.max(30, bottomPad), left: 28, right: 28 };
+}
+function pocketUpdateMap(forceCamera) {
+    if (!pocketMap || !pocketMapReady) return;
+    const track = pocketLiveTrack();
+    const last = track.pts[track.pts.length - 1];
+    const dataKey = track.pts.length + ':' + (last ? last.lat.toFixed(5) + ',' + last.lon.toFixed(5) : '');
+    if (forceCamera || dataKey !== pocketMapDataKey) {
+        pocketMapDataKey = dataKey;
+        try {
+            const src = pocketMap.getSource('pocket-live');
+            if (src) src.setData(track.data);
+            if (pocketMap.getLayer('pocket-live-line')) pocketMap.setPaintProperty('pocket-live-line', 'line-color', track.colour);
+            if (pocketMap.getLayer('pocket-live-gaps')) pocketMap.setPaintProperty('pocket-live-gaps', 'line-color', track.colour);
+        } catch (e) {}
+    }
+    if (!last) return;
+    // Follow the current position at a detecting zoom, moving only after a real move
+    // and at most every few seconds, so the map is not rendering constantly.
+    const key = last.lat.toFixed(4) + ',' + last.lon.toFixed(4);
+    const now = Date.now();
+    if (!forceCamera && (key === pocketMapCameraKey || now - pocketMapCameraAt < 4000)) return;
+    pocketMapCameraKey = key; pocketMapCameraAt = now;
+    try { pocketMap.easeTo({ center: [last.lon, last.lat], zoom: 17, padding: pocketMapPadding(), duration: forceCamera ? 0 : 700, essential: true }); } catch (e) {}
+}
+async function pocketInitMap() {
+    const holder = document.getElementById('pocket-map');
+    if (!holder || pocketMap || typeof maplibregl === 'undefined') return;
+    const token = ++pocketMapToken;
+    const track = pocketLiveTrack();
+    const last = track.pts[track.pts.length - 1];
+    const center = last ? [last.lon, last.lat] : [-4.2, 50.3];
+    // The dig's own background if it has one, otherwise the outdoor map, as in Trekta.
+    let bg = 'outdoor', overlay = 0;
+    try {
+        const open = (typeof surveys !== 'undefined' && Array.isArray(surveys)) ? surveys.find(q => q.status === 'Open') : null;
+        const chosen = (typeof getDigMapBg === 'function') ? getDigMapBg(open) : 'none';
+        if (chosen && chosen !== 'none') bg = chosen;
+        if (open && typeof getDigOverlay === 'function') overlay = getDigOverlay(open);
+        const credit = document.getElementById('pocket-map-credit');
+        if (credit && typeof MAP_BG_STYLES !== 'undefined' && MAP_BG_STYLES[bg]) {
+            credit.innerHTML = MAP_BG_STYLES[bg].credit + ((overlay > 0 && typeof overlayCreditHtml === 'function') ? overlayCreditHtml(overlay) : '');
+        }
+    } catch (e) {}
+    let style = 'https://tiles.openfreemap.org/styles/liberty';
+    try {
+        if (typeof loadBgStyle === 'function') style = await loadBgStyle(bg);
+        if (overlay > 0 && typeof OVERLAY_BASES !== 'undefined' && OVERLAY_BASES.includes(bg) && typeof addOverlayToStyle === 'function') style = addOverlayToStyle(style, overlay);
+    } catch (e) { style = 'https://tiles.openfreemap.org/styles/liberty'; }
+    if (!pocketLocked || token !== pocketMapToken || pocketMap || !holder.isConnected) return;
+    try { if (typeof ensureBgMapProtocol === 'function') ensureBgMapProtocol(); } catch (e) {}
+    try {
+        pocketMap = new maplibregl.Map({
+            container: holder, style, center, zoom: last ? 17 : 7,
+            interactive: false, attributionControl: false, fadeDuration: 0, maxZoom: 20,
+            transformRequest: (url) => (typeof isCachedMapUrl === 'function' && isCachedMapUrl(url))
+                ? { url: url.replace(/^https:\/\//, 'detektamap://') } : { url }
+        });
+    } catch (e) { pocketMap = null; return; }
+    pocketMap.on('load', () => {
+        if (!pocketLocked || !pocketMap) return;
+        try {
+            pocketMap.addSource('pocket-live', { type: 'geojson', data: pocketLiveTrack().data });
+            pocketMap.addLayer({ id: 'pocket-live-casing', type: 'line', source: 'pocket-live', filter: ['==', ['geometry-type'], 'LineString'],
+                layout: { 'line-join': 'round', 'line-cap': 'round' },
+                paint: { 'line-color': '#ffffff', 'line-width': 10, 'line-opacity': 0.92 } });
+            pocketMap.addLayer({ id: 'pocket-live-line', type: 'line', source: 'pocket-live',
+                filter: ['all', ['==', ['geometry-type'], 'LineString'], ['!=', ['get', 'gap'], true]],
+                layout: { 'line-join': 'round', 'line-cap': 'round' },
+                paint: { 'line-color': '#2563eb', 'line-width': 6, 'line-opacity': 0.98 } });
+            pocketMap.addLayer({ id: 'pocket-live-gaps', type: 'line', source: 'pocket-live',
+                filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'gap'], true]],
+                layout: { 'line-join': 'round', 'line-cap': 'round' },
+                paint: { 'line-color': '#2563eb', 'line-width': 5, 'line-dasharray': [1.5, 1.5], 'line-opacity': 0.9 } });
+            pocketMap.addLayer({ id: 'pocket-live-points', type: 'circle', source: 'pocket-live', filter: ['==', ['geometry-type'], 'Point'],
+                paint: {
+                    'circle-radius': ['match', ['get', 'kind'], 'current', 10, 7],
+                    'circle-color': ['match', ['get', 'kind'], 'current', '#2563eb', '#16a34a'],
+                    'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3
+                } });
+        } catch (e) {}
+        pocketMapReady = true;
+        try { pocketMap.resize(); } catch (e) {}
+        pocketUpdateMap(true);
+    });
+    pocketMap.on('error', () => {});   // stats and controls stay readable over the fallback background
+    pocketMap.on('webglcontextlost', () => { pocketMapReady = false; });
+}
+function pocketDestroyMap() {
+    pocketMapToken++;
+    pocketMapReady = false; pocketMapCameraKey = ''; pocketMapCameraAt = 0; pocketMapDataKey = '';
+    if (pocketMap) { try { pocketMap.remove(); } catch (e) {} pocketMap = null; }
 }
 function pocketUpdateText() {
     const el = document.getElementById('pocket-lock-info'); if (!el) return;
     const s = pocketTrackStats();
-    const clock = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    if (!s) { el.innerHTML = `<div style="font-size:44px;font-weight:700;">${clock}</div><div style="font-size:18px;margin-top:10px;color:#fca5a5;">Not tracking</div>`; return; }
+    const nowD = new Date();
+    const clock = nowD.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const dateLine = nowD.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    const camBtn = document.getElementById('pocket-camera');
+    if (camBtn) camBtn.style.display = 'flex';   // Photo always on the pocket lock, tracking or not, as in Trekta
+    const finBtn = document.getElementById('pocket-finish');
+    if (finBtn) finBtn.style.display = s ? 'block' : 'none';
+    pocketUpdateMap(false);
+    if (!s) {
+        el.innerHTML = `<div style="display:flex;align-items:baseline;justify-content:center;gap:8px;flex-wrap:wrap;line-height:1.1;"><span style="font-size:24px;font-weight:800;line-height:1;">${clock}</span><span style="font-size:12px;color:#f3f4f6;">${escapeHtml(dateLine)}</span></div><div style="font-size:13px;margin-top:3px;color:#fca5a5;">Not tracking</div>`;
+        return;
+    }
     const hh = Math.floor(s.secs / 3600), mm = Math.floor((s.secs % 3600) / 60), ss = s.secs % 60;
     const dur = (hh ? hh + ':' + String(mm).padStart(2, '0') : mm) + ':' + String(ss).padStart(2, '0');
     const dist = s.metres >= 1000 ? (s.metres / 1000).toFixed(2) + ' km' : Math.round(s.metres) + ' m';
-    el.innerHTML = `<div style="font-size:44px;font-weight:700;">${clock}</div>
-        <div style="font-size:15px;margin-top:14px;color:#86efac;"><i class="fas fa-circle" style="font-size:9px;vertical-align:middle;"></i> Tracking · ${escapeHtml(s.dig)}</div>
-        <div style="font-size:30px;font-weight:700;margin-top:8px;">${dur}</div>
-        <div style="font-size:22px;margin-top:4px;">${dist}</div>`;
+    el.innerHTML = `<div style="display:flex;align-items:baseline;justify-content:center;gap:8px;flex-wrap:wrap;line-height:1.1;"><span style="font-size:24px;font-weight:800;line-height:1;">${clock}</span><span style="font-size:12px;color:#f3f4f6;">${escapeHtml(dateLine)}</span></div>
+        <div style="font-size:13px;font-weight:700;margin-top:3px;line-height:1.15;color:#ffffff;text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 6px rgba(0,0,0,.65);"><i class="fas fa-circle" style="font-size:8px;vertical-align:middle;color:#4ade80;"></i> Tracking · ${escapeHtml(s.name)}${s.dig ? ' · ' + escapeHtml(s.dig) : ''}</div>
+        <div style="display:flex;align-items:baseline;justify-content:center;gap:12px;margin-top:3px;line-height:1.1;"><span style="font-size:20px;font-weight:800;">${dur}</span><span style="font-size:17px;font-weight:700;">${dist}</span></div>`;
+}
+function pocketPhotoSay(t) {
+    const msg = document.getElementById('pocket-photo-msg');
+    if (msg) msg.textContent = t || '';
+}
+/** Photo on the pocket lock: photograph a kept find without unlocking, saved exactly as
+ *  the Log a find Photo button saves it. */
+function pocketTakePhoto() {
+    const open = (typeof surveys !== 'undefined' && Array.isArray(surveys)) ? surveys.find(q => q.status === 'Open') : null;
+    if (!open) { pocketPhotoSay('No open dig — unlock and open a dig first'); return; }
+    let gps = null;
+    try { gps = (typeof getBestLiveGpsCoordsOrNull === 'function' ? getBestLiveGpsCoordsOrNull() : null)
+        || (typeof currentUserCoords !== 'undefined' ? currentUserCoords : null)
+        || (typeof smoothedUserCoords !== 'undefined' ? smoothedUserCoords : null); } catch (e) {}
+    if (!gps || !isFinite(gps.lat) || !isFinite(gps.lon)) { pocketPhotoSay('No GPS fix yet — wait for your blue dot'); return; }
+    const input = document.getElementById('quick-photo-target-input');
+    if (!input) { pocketPhotoSay('Camera is not available'); return; }
+    _quickPhotoTargetPending = { photoOnly: true, pocket: true };
+    pocketPhotoSay('');
+    input.click();
 }
 function pocketBlock(e) {
     if (!pocketLocked) return;
     const onPad = e.target && e.target.closest && e.target.closest('#pocket-unlock');
+    const onFinish = e.target && e.target.closest && e.target.closest('#pocket-finish');
+    const onCam = e.target && e.target.closest && e.target.closest('#pocket-camera');
+    if (e.target && e.target.id === 'quick-photo-target-input') return;   // let the camera picker open
+    if (onCam) {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+        if (pocketHold) { pocketCancelHold('Only touch one button — start again'); return; }
+        if (e.type === 'pointerup') pocketTakePhoto();
+        return;
+    }
     if (e.cancelable) e.preventDefault();
     e.stopPropagation();
     if (e.type === 'pointerdown') {
         pocketTouches.add(e.pointerId);
-        // The countdown only runs while the padlock is the only thing touching the screen:
-        // a second touch anywhere (another finger, a bump against your chest) starts it again from the beginning
-        if (pocketHold && e.pointerId !== pocketHold.id) pocketCancelHold('Only touch the padlock — start again');
-        else if (onPad && !pocketHold && pocketTouches.size === 1) pocketStartHold(e.pointerId);
-        else if (onPad && pocketTouches.size > 1) pocketCancelHold('Only touch the padlock — start again');
+        // The count only runs while one button is the only thing touching the screen:
+        // the padlock to unlock, or Finish tracking to end the track. A second touch
+        // anywhere (another finger, a bump against your chest) starts it again.
+        if (pocketHold && e.pointerId !== pocketHold.id) pocketCancelHold('Only touch one button — start again');
+        else if ((onPad || onFinish) && !pocketHold && pocketTouches.size === 1) pocketStartHold(e.pointerId, onFinish ? 'finish' : 'unlock');
+        else if ((onPad || onFinish) && pocketTouches.size > 1) pocketCancelHold('Only touch one button — start again');
     }
     if (e.type === 'pointerup' || e.type === 'pointercancel') {
         pocketTouches.delete(e.pointerId);
         if (pocketHold && e.pointerId === pocketHold.id) pocketCancelHold();
     }
-    if (e.type === 'pointermove' && pocketHold && e.pointerId === pocketHold.id && !onPad) pocketCancelHold();
+    if (e.type === 'pointermove' && pocketHold && e.pointerId === pocketHold.id
+        && !(pocketHold.kind === 'finish' ? onFinish : onPad)) pocketCancelHold();
 }
-function pocketStartHold(id) {
+function pocketStartHold(id, kind) {
     const ring = document.getElementById('pocket-ring');
-    pocketHold = { id, t0: performance.now(), raf: 0 };
+    const bar = document.getElementById('pocket-finish-progress');
+    const label = document.getElementById('pocket-finish-label');
+    pocketHold = { id, kind: kind || 'unlock', t0: performance.now(), raf: 0 };
     const step = () => {
         if (!pocketHold) return;
         const f = Math.min(1, (performance.now() - pocketHold.t0) / POCKET_UNLOCK_MS);
-        if (ring) ring.style.strokeDashoffset = String(283 * (1 - f));
-        const hint = document.getElementById('pocket-hint');
-        if (hint) hint.textContent = f < 1 ? `Keep holding… ${Math.ceil((1 - f) * POCKET_UNLOCK_MS / 1000)}` : 'Unlocked';
-        if (f >= 1) { pocketHold = null; pocketLock(false); return; }
+        const left = Math.ceil((1 - f) * POCKET_UNLOCK_MS / 1000);
+        if (pocketHold.kind === 'finish') {
+            if (bar) bar.style.width = (f * 100).toFixed(1) + '%';
+            if (label) label.textContent = f < 1 ? `Keep holding to finish… ${left}` : 'Finishing tracking…';
+        } else {
+            if (ring) ring.style.strokeDashoffset = String(283 * (1 - f));
+            const hint = document.getElementById('pocket-hint');
+            if (hint) hint.textContent = f < 1 ? `Keep holding… ${left}` : 'Unlocked';
+        }
+        if (f >= 1) {
+            const doneKind = pocketHold.kind;
+            pocketHold = null;
+            pocketLock(false);
+            // Finishing tracking also unlocks, so the finished track (and any backup offer) can be seen
+            if (doneKind === 'finish' && typeof handleStopTrackClick === 'function') handleStopTrackClick();
+            return;
+        }
         pocketHold.raf = requestAnimationFrame(step);
     };
     pocketHold.raf = requestAnimationFrame(step);
@@ -5850,10 +6073,12 @@ function pocketCancelHold(msg) {
     if (pocketHold && pocketHold.raf) cancelAnimationFrame(pocketHold.raf);
     pocketHold = null;
     const ring = document.getElementById('pocket-ring'); if (ring) ring.style.strokeDashoffset = '283';
+    const bar = document.getElementById('pocket-finish-progress'); if (bar) bar.style.width = '0%';
+    const label = document.getElementById('pocket-finish-label'); if (label) label.textContent = 'Hold 3 seconds to finish tracking';
     const hint = document.getElementById('pocket-hint');
     if (hint) {
-        hint.textContent = msg || 'Hold the padlock for 5 seconds to unlock';
-        if (msg) setTimeout(() => { if (!pocketHold && hint.isConnected) hint.textContent = 'Hold the padlock for 5 seconds to unlock'; }, 2500);
+        hint.textContent = msg || 'Hold the padlock for 3 seconds to unlock';
+        if (msg) setTimeout(() => { if (!pocketHold && hint.isConnected) hint.textContent = 'Hold the padlock for 3 seconds to unlock'; }, 2500);
     }
 }
 /** Turn the pocket lock on or off. */
@@ -5864,20 +6089,40 @@ function pocketLock(on) {
         const c = document.createElement('div');
         c.id = 'pocket-lock';
         c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', 'Screen locked');
-        c.style.cssText = 'position:fixed;inset:0;z-index:100000;background:#000;color:#e5e7eb;touch-action:none;user-select:none;-webkit-user-select:none;' +
-            'display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(48px + env(safe-area-inset-top)) 20px calc(40px + env(safe-area-inset-bottom));font-family:Arial,sans-serif;text-align:center;';
+        c.style.cssText = 'position:fixed;inset:0;z-index:100000;background:#dbeafe;color:#fff;touch-action:none;user-select:none;-webkit-user-select:none;' +
+            'overflow:hidden;font-family:Arial,sans-serif;text-align:center;';
         c.innerHTML = `
-            <div id="pocket-lock-info"></div>
-            <div>
-                <div id="pocket-unlock" style="width:120px;height:120px;margin:0 auto;position:relative;touch-action:none;">
-                    <svg viewBox="0 0 100 100" style="position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);pointer-events:none;">
-                        <circle cx="50" cy="50" r="45" fill="none" stroke="#374151" stroke-width="6"/>
-                        <circle id="pocket-ring" cx="50" cy="50" r="45" fill="none" stroke="#22c55e" stroke-width="6" stroke-linecap="round" stroke-dasharray="283" stroke-dashoffset="283"/>
-                    </svg>
-                    <div style="position:absolute;inset:18px;border-radius:50%;background:#1f2937;display:flex;align-items:center;justify-content:center;font-size:34px;color:#e5e7eb;pointer-events:none;">
-                        <i class="fas fa-lock"></i></div>
+            <div id="pocket-map" aria-hidden="true" style="position:absolute;inset:0;background:linear-gradient(160deg,#dbeafe,#dcfce7);"></div>
+            <div aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(0,0,0,.07),rgba(0,0,0,0) 22%,rgba(0,0,0,0) 78%,rgba(0,0,0,.09));"></div>
+            <div style="position:relative;z-index:2;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(8px + env(safe-area-inset-top)) 8px calc(8px + env(safe-area-inset-bottom));box-sizing:border-box;">
+                <div id="pocket-lock-info" style="width:min(100%,520px);box-sizing:border-box;padding:6px 10px 7px;border-radius:12px;background:rgba(17,24,39,.30);border:1px solid rgba(255,255,255,.28);box-shadow:0 3px 12px rgba(0,0,0,.18);text-shadow:0 1px 5px rgba(0,0,0,.85),0 0 2px rgba(0,0,0,.75);"></div>
+                <div id="pocket-lock-controls" style="width:min(100%,440px);box-sizing:border-box;padding:0;background:transparent;border:0;box-shadow:none;text-shadow:0 1px 5px rgba(0,0,0,.85),0 0 2px rgba(0,0,0,.75);">
+                    <div id="pocket-photo-msg" style="min-height:0;margin-bottom:4px;font-size:12px;font-weight:700;color:#bbf7d0;text-shadow:0 1px 5px rgba(0,0,0,.85);"></div>
+                    <button type="button" id="pocket-finish" aria-label="Hold for 3 seconds to finish tracking"
+                        style="display:none;position:relative;overflow:hidden;width:100%;height:44px;margin-bottom:6px;border-radius:12px;border:2px solid rgba(252,165,165,.9);background:rgba(127,29,29,.88);color:#fff;font-family:Arial,sans-serif;font-size:14px;font-weight:800;touch-action:none;box-shadow:0 3px 10px rgba(0,0,0,.28);">
+                        <span id="pocket-finish-progress" style="position:absolute;left:0;top:0;bottom:0;width:0%;background:rgba(239,68,68,.9);"></span>
+                        <span style="position:relative;display:flex;align-items:center;justify-content:center;gap:10px;height:100%;">
+                            <i class="fas fa-flag-checkered"></i><span id="pocket-finish-label">Hold 3 seconds to finish tracking</span>
+                        </span>
+                    </button>
+                    <div style="display:flex;align-items:center;justify-content:center;gap:16px;">
+                        <button type="button" id="pocket-camera" aria-label="Take a photo of a find"
+                            style="display:flex;width:64px;height:64px;flex:none;border-radius:50%;border:2px solid rgba(74,222,128,.92);background:rgba(20,83,45,.90);color:#fff;align-items:center;justify-content:center;flex-direction:column;gap:1px;font-family:Arial,sans-serif;touch-action:none;box-shadow:0 3px 10px rgba(0,0,0,.28);">
+                            <i class="fas fa-camera" style="font-size:22px;"></i>
+                            <span style="font-size:11px;font-weight:700;">Photo</span>
+                        </button>
+                        <div id="pocket-unlock" style="width:72px;height:72px;flex:none;position:relative;touch-action:none;">
+                            <svg viewBox="0 0 100 100" style="position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);pointer-events:none;">
+                                <circle cx="50" cy="50" r="45" fill="none" stroke="rgba(255,255,255,.42)" stroke-width="6"/>
+                                <circle id="pocket-ring" cx="50" cy="50" r="45" fill="none" stroke="#4ade80" stroke-width="6" stroke-linecap="round" stroke-dasharray="283" stroke-dashoffset="283"/>
+                            </svg>
+                            <div style="position:absolute;inset:10px;border-radius:50%;background:rgba(31,41,55,.92);display:flex;align-items:center;justify-content:center;font-size:21px;color:#fff;pointer-events:none;box-shadow:0 3px 10px rgba(0,0,0,.28),inset 0 0 0 1px rgba(255,255,255,.28);">
+                                <i class="fas fa-lock"></i></div>
+                        </div>
+                    </div>
+                    <div id="pocket-hint" style="width:fit-content;max-width:100%;margin:5px auto 0;padding:3px 9px;border-radius:999px;background:rgba(17,24,39,.38);font-size:12px;font-weight:700;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.8);">Hold the padlock for 3 seconds to unlock</div>
+                    <div id="pocket-map-credit" style="margin-top:3px;font-size:8px;color:rgba(255,255,255,.9);text-shadow:0 1px 4px rgba(0,0,0,.85);">Map data © OpenStreetMap contributors · © OpenMapTiles</div>
                 </div>
-                <div id="pocket-hint" style="margin-top:14px;font-size:15px;color:#9ca3af;">Hold the padlock for 5 seconds to unlock</div>
             </div>`;
         ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'dblclick', 'contextmenu', 'touchstart', 'touchmove', 'touchend', 'wheel', 'mousedown', 'mouseup']
             .forEach(t => c.addEventListener(t, pocketBlock, { passive: false }));
@@ -5886,6 +6131,8 @@ function pocketLock(on) {
         // Full screen hides Android's navigation bar, so the edge of the screen is less likely to be brushed
         pocketEnteredFs = false;
         fsArmBack();   // Back is ignored while locked
+        try { syncScreenWakeLock(); } catch (e) {}
+        pocketInitMap();
         pocketUpdateText();
         pocketTimer = setInterval(pocketUpdateText, 1000);
     } else if (!on && pocketLocked) {
@@ -5893,10 +6140,13 @@ function pocketLock(on) {
         pocketTouches.clear();
         pocketCancelHold();
         if (pocketTimer) { clearInterval(pocketTimer); pocketTimer = null; }
+        pocketDestroyMap();
         const c = document.getElementById('pocket-lock'); if (c) c.remove();
         try { if (pocketEnteredFs && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); } catch (e) {}
         pocketEnteredFs = false;
+        // Relock: while tracking, the automatic lock counts 30 seconds without a touch from here
         pocketLastTouch = Date.now();
+        try { syncScreenWakeLock(); } catch (e) {}
         setTimeout(fsDisarmBack, 0);
     }
 }
@@ -5957,7 +6207,7 @@ setInterval(() => {
 }, 2000);
 /** The Pocket lock button (shown while tracking). */
 function pocketLockBtnHtml(cls) {
-    return `<button type="button" onclick="pocketLock(true)" title="Lock the screen (hold the padlock 5 seconds to unlock)" class="pocket-btn ${cls}">
+    return `<button type="button" onclick="pocketLock(true)" title="Lock the screen (hold the padlock 3 seconds to unlock)" class="pocket-btn ${cls}">
         <span class="mr-1">${POCKET_ICO}</span> Pocket lock</button>`;
 }
 
@@ -5970,7 +6220,7 @@ function setKeepScreenOnEnabled(on) {
     if (currentPage === 'Settings') render();
 }
 function wantScreenWakeLock() {
-    return isKeepScreenOnEnabled() && isAnyTrackRecording() && document.visibilityState === 'visible';
+    return document.visibilityState === 'visible' && ((typeof pocketLocked !== 'undefined' && pocketLocked) || (isKeepScreenOnEnabled() && isAnyTrackRecording()));
 }
 async function syncScreenWakeLock() {
     if (!isWakeLockSupported()) return;
@@ -9883,8 +10133,9 @@ function quickLogTargetByVDI(raw, sourceLabel = '', opts = {}) {
     // Only restart auto-refresh if tracking is on
     if (isTrackingActive) startCompassAutoRefresh();
 
-    // Re-render once so the new pin appears immediately
-    updateMapWithUserLocationAndRender();
+    // Re-render once so the new pin appears immediately (not under the pocket lock:
+    // the pin is there when you unlock, and the lock screen stays undisturbed)
+    if (!(typeof pocketLocked !== 'undefined' && pocketLocked)) updateMapWithUserLocationAndRender();
 
     return true;
 }
@@ -14818,7 +15069,7 @@ function buttonTipText(b) {
     const oc = b.getAttribute('onclick') || '', id = b.id || '';
     const T = [
         [/toggleMapLock/, () => mapLocked ? "The map is locked. Tap to unlock it, so you can move and zoom." : "Lock the map, so it can't be moved or zoomed by accident."],
-        [/pocketLock\(true\)/, () => "Pocket lock: the screen goes black and ignores touches. Hold the padlock for 5 seconds to unlock."],
+        [/pocketLock\(true\)/, () => "Pocket lock: a live map that ignores touches, with a Photo button. Hold the padlock for 3 seconds to unlock."],
         [/toggleExploreFullscreen/, () => (typeof exploreFullscreen !== 'undefined' && exploreFullscreen) ? "Leave full screen." : "Full screen: hide the bars, to see more of the map."],
         [/enterMapFullscreen|^map-fs-btn$/, () => "Full screen: the map fills the whole screen."],
         [/exitMapFullscreen/, () => "Leave full screen."],
@@ -21966,7 +22217,7 @@ if (!openSurvey) {
                     : `<button type="button" id="track-toggle-btn" onclick="handleStartTrackClick()" title="Start tracking"
                             class="flex-1 min-w-0 h-12 rounded-xl bg-green-600 hover:bg-green-700 text-white font-bold shadow flex flex-col items-center justify-center leading-tight">
                             <span class="text-base whitespace-nowrap"><i class="fas fa-play mr-1"></i>Start tracking</span></button>`;
-                const lockBtn = on ? `<button type="button" onclick="pocketLock(true)" title="Pocket lock: lock the screen (hold the padlock 5 seconds to unlock)"
+                const lockBtn = on ? `<button type="button" onclick="pocketLock(true)" title="Pocket lock: lock the screen (hold the padlock 3 seconds to unlock)"
                             class="pocket-btn w-14 shrink-0 h-12 rounded-xl bg-gray-900 hover:bg-black text-white shadow flex flex-col items-center justify-center leading-tight"><span class="text-base">${POCKET_ICO}</span><span class="text-[10px] font-semibold">Pocket</span></button>` : '';
                 return `<div class="flex gap-2 mb-2">${trackBtn}${lockBtn}</div>`;
             })()}
@@ -22471,7 +22722,7 @@ return `
                            onchange="setPocketAutoLockEnabled(this.checked)">
                     <span>
                         <span class="font-semibold text-gray-800">Pocket lock after 30 seconds without a touch</span>
-                        <span class="block text-sm text-gray-600">While tracking, the screen goes black and ignores every touch, so a phone on a lanyard or in a pocket can't press anything. Tracking carries on, and the time, tracking time and distance are shown. Hold the padlock for 5 seconds to unlock. The <strong>Pocket lock</strong> button under Stop tracking locks it at once.</span>
+                        <span class="block text-sm text-gray-600">While tracking, the screen shows a live map with your track being drawn and ignores every touch except its Photo, Finish tracking and padlock buttons, so a phone on a lanyard or in a pocket can't press anything. Tracking carries on, and the time, date, tracking time and distance are shown. Hold the padlock for 3 seconds to unlock. The <strong>Pocket lock</strong> button under Stop tracking locks it at once.</span>
                         <span class="block text-sm text-gray-600 mt-1">A 10-second countdown comes first, with <strong>Not now</strong> and <strong>Not this session</strong> buttons.</span>
                     </span>
                 </label>
@@ -25175,7 +25426,7 @@ async function handleFindCardPhotoSelected(event) {
     const find = Array.isArray(finds) ? finds.find(f => String(f.id) === String(findId)) : null;
     if (!find) { showMessage('Find not found.', 'error'); return; }
 
-    showMessage('Processing photo...', 'info');
+    if (fromPocket) sayPocket('Saving photo…'); else showMessage('Processing photo...', 'info');
 
     let photoData = '';
     try {
@@ -25429,6 +25680,8 @@ async function handleQuickPhotoTargetSelected(event) {
 
     const p = _quickPhotoTargetPending;
     _quickPhotoTargetPending = null;
+    const fromPocket = !!p.pocket;
+    const sayPocket = t => { if (fromPocket && typeof pocketPhotoSay === 'function') pocketPhotoSay(t); };
     try { event.target.value = ''; } catch(e) {}
 
     // V3.57: Photo saves with no VDI; add one later on the find card if wanted.
@@ -25478,7 +25731,7 @@ async function handleQuickPhotoTargetSelected(event) {
         photoData = await stampDataUrlDetekta(photoData, { name, detector, datetime: dt, coords });
     } catch(err) {
         try { URL.revokeObjectURL(blobUrl); } catch(e) {}
-        showMessage('Photo could not be processed.', 'error');
+        if (fromPocket) sayPocket('Photo could not be saved'); else showMessage('Photo could not be processed.', 'error');
         return;
     }
 
@@ -25493,23 +25746,25 @@ async function handleQuickPhotoTargetSelected(event) {
         console.error('Failed to store photo in IDB:', err);
         setPhotoLock(true, 'a photo could not be saved');   // V3.12
         // Fall back to storing in target as legacy data URL
-        quickLogTargetByVDI('', 'Photo', {
+        const okFallback = quickLogTargetByVDI('', 'Photo', {
             type: 'Unidentified',
             noVdi: true,
             status: 'Dug',   // V2.91
             autoName: 'time',
             targetPhotoData: photoData
         });
+        sayPocket(okFallback !== false ? 'Find saved' : 'Find NOT saved');
         return;
     }
 
-    quickLogTargetByVDI('', 'Photo', {
+    const okPhoto = quickLogTargetByVDI('', 'Photo', {
         type: 'Unidentified',
         noVdi: true,
         status: 'Dug',   // V2.91: a find you photographed has been dug
         autoName: 'time',
         photos: photoRefs
     });
+    sayPocket(okPhoto !== false ? 'Find saved' : 'Find NOT saved');
 }
 
 
