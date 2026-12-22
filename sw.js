@@ -1,29 +1,15 @@
-const CACHE_NAME = "detekta-cache-v196"; // <-- bump this on every deployment
+const CACHE_NAME = "detekta-cache-v197"; // <-- bump this on every deployment
 // Since V1.31 every library is built into index.html, so this list is
 // everything the app needs to run with no signal.
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.json",
+  "./privacy.html",
   "./assets/icon-192.png",
   "./assets/geotiff.js",
   "./assets/icon-512.png",
-  "./assets/dig-it-hero.png",
-  "./assets/shot-digs.jpg",
-  "./assets/shot-dig-card.jpg",
-  "./assets/shot-map.jpg",
-  "./assets/shot-map-lidar.jpg",
-  "./assets/shot-scout.jpg",
-  "./assets/shot-pin-card.jpg",
-  "./assets/shot-fullscreen.jpg",
-  "./assets/shot-explore.jpg",
-  "./assets/shot-map-grid.jpg",
-  "./assets/shot-finds.jpg",
-  "./assets/shot-find-card.jpg",
-  "./assets/shot-place-map.jpg",
-  "./assets/shot-sunlight.jpg",
-  "./assets/shot-settings.jpg",
-  "./assets/shot-backup.jpg"
+  "./assets/dig-it-hero.png"
 ];
 // Install: pre-cache app shell.
 // Each file is added on its own, so one missing picture can't stop the
