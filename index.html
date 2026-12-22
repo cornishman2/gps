@@ -1473,7 +1473,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.74.0';         // change whenever you publish
+const APP_VERSION = '3.75.0';         // change whenever you publish
 const APP_BUILD = '2026-12-22';      // optional, you can keep as a date string
 
         
@@ -3928,7 +3928,7 @@ function renderHelpPage() {
         <div class="text-sm text-gray-700 space-y-1 mb-3">
           <div><strong>Junk</strong> — logs junk at your GPS position straight away. No photo and no VDI number are saved.</div>
           <div><strong>Photo</strong> — opens the camera and saves a kept find at your GPS position. No VDI number is saved. If you cancel the camera, nothing is logged.</div>
-          <div><strong>Stake</strong> — drops a black marker at your GPS position straight away, named <strong>Stake</strong>. There is no name form. You can rename it later in the <strong>Stakes</strong> list at the bottom of the Map screen. A stake is a marker, not a find, so it does not appear on the Finds tab.</div>
+          <div><strong>Stake</strong> — drops a black marker at your GPS position straight away, named <strong>Stake 1</strong>, <strong>Stake 2</strong>, and so on. There is no name form. You can rename it later in the <strong>Stakes</strong> list at the bottom of the Map screen. A stake is a marker, not a find, so it does not appear on the Finds tab.</div>
           <div>You can add a VDI number later on the find card, under <strong>More details</strong>.</div>
           <div>Tap the chevron on the panel to shrink it to a thin “Log a find” bar. Tap the bar to open it again.</div>
         </div>
@@ -14483,12 +14483,24 @@ function renderPlaceMapPage() {
 }
 
 // ---------- STAKES ----------
-// V3.57: Stake saves in one tap, named "Stake" - no name form. Rename it later if wanted.
+// V3.75: Stake saves in one tap with the next number for this dig
+// ("Stake 1", "Stake 2", and so on) - no name form. Rename it later if
+// wanted. Existing stakes are never renamed by this.
+function nextStakeName(dig) {
+    let n = 1;
+    const targets = Array.isArray(dig?.targets) ? dig.targets : [];
+    targets.forEach(t => {
+        const m = /^Stake (\d+)$/.exec(String(t?.description || ''));
+        if (m && isStakeTarget(t)) n = Math.max(n, +m[1] + 1);
+    });
+    return 'Stake ' + n;
+}
 function logStakeOneTap() {
     const r = canCreate('targets');
     if (!r.ok) { showMessage(r.reason, 'error'); return; }
     stakePanelOpen = false;
-    quickLogTargetByVDI(-100, 'STAKE', { description: 'Stake', type: 'Something else' });
+    const openSurvey = surveys.find(s => s.status === 'Open');
+    quickLogTargetByVDI(-100, 'STAKE', { description: nextStakeName(openSurvey), type: 'Something else' });
 }
 
 function stakeDisplayName(stake) {
@@ -20299,8 +20311,7 @@ function exploreQuickStake() {
     let dig = open && nearDig(open, c0.lat, c0.lng) ? open : researchDigNear(c0.lat, c0.lng);
     if (!dig) dig = newResearchDig(researchPlaceName(c0.lat, c0.lng));
     if (!Array.isArray(dig.targets)) dig.targets = [];
-    let n = 1; dig.targets.forEach(t => { const m = /^Stake (\d+)$/.exec(String(t.description || '')); if (m && isStakeTarget(t)) n = Math.max(n, +m[1] + 1); });
-    const c = exploreMap.getCenter(), now = Date.now(), id = generateId(), name = 'Stake ' + n;
+    const c = exploreMap.getCenter(), now = Date.now(), id = generateId(), name = nextStakeName(dig);
     dig.targets.unshift({
         id, description: name, vdi: '-100', depth: 'Unknown', type: 'Something else', status: 'Not dug',
         time: now, coordinates: `${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}`, accuracy: 0,
