@@ -1473,7 +1473,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.65.0';         // change whenever you publish
+const APP_VERSION = '3.66.0';         // change whenever you publish
 const APP_BUILD = '2026-12-19';      // optional, you can keep as a date string
 
         
@@ -11121,7 +11121,7 @@ function processLiveGpsPosition(position) {
     if (!stoppedForDriving && smoothedUserCoords && activeTrackId && activeTrackSurveyId) {
         logPointToActiveTrack(smoothedUserCoords.lat, smoothedUserCoords.lon, accuracy);
     }
-    if (!stoppedForDriving) { try { autoTrackFeed(currentUserCoords.lat, currentUserCoords.lon, accuracy); } catch (e) {} }   // V2.62
+    if (!stoppedForDriving) { try { autoTrackFeed(currentUserCoords.lat, currentUserCoords.lon, accuracy, position.coords.speed); } catch (e) {} }   // V2.62
 
     if (accuracy < bestLiveAccuracy) {
         bestLiveAccuracy = accuracy;
@@ -21488,7 +21488,7 @@ function logPointToActiveTrack(lat, lon, accuracy) {
 // were there and what you found, the dig keeps a visit diary, and tracks can be shown as coverage.
 // =====================================================================
 const AUTO_TRACK_IDLE_MS = 20 * 60000;
-let autoTrackBuf = [];                 // recent good fixes {t, lat, lon}
+let autoTrackBuf = [];                 // recent good fixes {t, lat, lon, acc, speed}
 let autoTrackLastCheck = 0, autoTrackLastMoveT = 0, autoTrackSuppressUntil = 0;
 function autoTrackOn() { try { return localStorage.getItem('detekta_auto_track') !== '0'; } catch (e) { return true; } }
 function setAutoTrackOn(on) { try { localStorage.setItem('detekta_auto_track', on ? '1' : '0'); } catch (e) {} showMessage(on ? 'Detekta will start a track by itself when you start detecting.' : 'Tracks will only start when you tap Start tracking.', 'info'); rerenderCompassIfActive(); }
@@ -21507,11 +21507,49 @@ function autoTrackMinuteSteps(now) {
     const steps = []; for (let i = 1; i < cs.length; i++) steps.push(distanceMeters(cs[i - 1].lat, cs[i - 1].lon, cs[i].lat, cs[i].lon));
     return steps;
 }
-/** Does the last five minutes look like detecting? Moving a little most minutes, never at a brisk walk. */
-function autoTrackLooksLikeDetecting(steps) {
-    if (!steps) return false;
-    const moving = steps.filter(s => s >= 4).length, total = steps.reduce((a, s) => a + s, 0);
-    return moving >= 3 && Math.max(...steps) <= 60 && total >= 25;
+/**
+ * Evidence from the last five minutes. Indoor GPS can wander several metres a minute
+ * while the phone is still, so position drift on its own is not enough (V3.66):
+ * real detecting must also cover a proper path and, when the phone reports speed,
+ * show repeated walking-speed readings. A still phone reports speed at or near zero
+ * even when its plotted position drifts.
+ */
+function autoTrackEvidence(now) {
+    const steps = autoTrackMinuteSteps(now);
+    if (!steps) return null;
+    const fixes = autoTrackBuf.filter(f => now - f.t < 5 * 60000);
+    if (fixes.length < 20) return null;
+    const accs = fixes.map(f => f.acc).filter(a => isFinite(a)).sort((a, b) => a - b);
+    const medianAcc = accs.length ? accs[Math.floor(accs.length / 2)] : Infinity;
+    // 15-second middle points, oldest first: the smoothed path actually covered.
+    const quarter = [];
+    for (let k = 19; k >= 0; k--) {
+        const inQ = fixes.filter(f => now - f.t >= k * 15000 && now - f.t < (k + 1) * 15000);
+        if (inQ.length) quarter.push({ lat: inQ.reduce((a, f) => a + f.lat, 0) / inQ.length, lon: inQ.reduce((a, f) => a + f.lon, 0) / inQ.length });
+    }
+    let path = 0;
+    for (let i = 1; i < quarter.length; i++) path += distanceMeters(quarter[i - 1].lat, quarter[i - 1].lon, quarter[i].lat, quarter[i].lon);
+    let spread = 0;
+    for (let i = 0; i < quarter.length; i++) for (let j = i + 1; j < quarter.length; j++) {
+        spread = Math.max(spread, distanceMeters(quarter[i].lat, quarter[i].lon, quarter[j].lat, quarter[j].lon));
+    }
+    const speedFixes = fixes.filter(f => typeof f.speed === 'number' && isFinite(f.speed) && f.speed >= 0);
+    const fastFixes = speedFixes.filter(f => f.speed >= 0.35);
+    const fastMinutes = new Set(fastFixes.map(f => Math.floor((now - f.t) / 60000))).size;
+    const recentFast = fastFixes.filter(f => now - f.t < 2 * 60000).length;
+    return { steps, medianAcc, path, spread, speedReadings: speedFixes.length, fast: fastFixes.length, fastMinutes, recentFast };
+}
+/** Does the last five minutes look like detecting, rather than a still phone drifting? */
+function autoTrackLooksLikeDetecting(ev) {
+    if (!ev || ev.medianAcc > 12) return false;
+    const steps = ev.steps;
+    const moving = steps.filter(s => s >= 8).length, total = steps.reduce((a, s) => a + s, 0);
+    if (Math.max(...steps) > 65) return false;                 // brisk walking / driving off
+    const displacement = moving >= 3 && total >= 45;           // minute centres really travelling
+    const coveredPath = (ev.path >= 80 && ev.spread >= 18) || (ev.path >= 105 && ev.spread >= 14);
+    if (!displacement && !coveredPath) return false;           // slow back-and-forth over a small grid
+    if (ev.speedReadings >= 30) return ev.fast >= 10 && ev.fastMinutes >= 3;
+    return total >= 60 && ev.spread >= 35;                     // no speed readings: demand much more
 }
 function autoTrackNearDig(survey, lat, lon) {
     let known = 0, near = false;
@@ -21520,15 +21558,16 @@ function autoTrackNearDig(survey, lat, lon) {
     (survey.tracks || []).forEach(tr => { const p = (tr.points || [])[0]; if (p) look(p.lat, p.lon); });
     return known === 0 || near;        // a brand-new dig has nothing to compare with
 }
-function autoTrackFeed(lat, lon, acc) {
+function autoTrackFeed(lat, lon, acc, speed) {
     const now = Date.now();
     if (!isFinite(lat) || !isFinite(lon)) return;
-    if (acc == null || acc <= 25) autoTrackBuf.push({ t: now, lat, lon });
+    // Only fixes good enough to judge movement by; vague indoor fixes caused false starts.
+    if (typeof acc === 'number' && isFinite(acc) && acc <= 15) autoTrackBuf.push({ t: now, lat, lon, acc, speed: typeof speed === 'number' && isFinite(speed) && speed >= 0 ? speed : null });
     while (autoTrackBuf.length && now - autoTrackBuf[0].t > 6 * 60000) autoTrackBuf.shift();
     if (now - autoTrackLastCheck < 10000) return;
     autoTrackLastCheck = now;
-    const steps = autoTrackMinuteSteps(now);
-    if (steps && steps.slice(0, 2).some(s => s >= 4)) autoTrackLastMoveT = now;
+    const ev = autoTrackEvidence(now);
+    if (ev && (ev.steps.slice(0, 2).some(s => s >= 8) || ev.recentFast >= 5)) autoTrackLastMoveT = now;
     const active = getActiveTrack();
     // an automatic track ends when you've not moved for 20 minutes (lunch, a chat at the gate)
     if (active && active.track.auto && autoTrackLastMoveT && now - autoTrackLastMoveT > AUTO_TRACK_IDLE_MS && now - (active.track.createdAt || 0) > AUTO_TRACK_IDLE_MS) {
@@ -21537,7 +21576,7 @@ function autoTrackFeed(lat, lon, acc) {
     }
     if (active || !autoTrackOn() || now < autoTrackSuppressUntil) return;
     const openSurvey = surveys.find(s => s.status === 'Open');
-    if (!openSurvey || !autoTrackLooksLikeDetecting(steps) || !autoTrackNearDig(openSurvey, lat, lon)) return;
+    if (!openSurvey || !autoTrackLooksLikeDetecting(ev) || !autoTrackNearDig(openSurvey, lat, lon)) return;
     autoTrackStart(openSurvey);
 }
 function autoTrackStart(openSurvey) {
@@ -21549,7 +21588,7 @@ function autoTrackStart(openSurvey) {
     // the last few minutes count too: you were already detecting
     const pts = []; let last = null;
     autoTrackBuf.filter(f => Date.now() - f.t < 5 * 60000).forEach(f => {
-        if (!last || distanceMeters(last.lat, last.lon, f.lat, f.lon) >= 2) { pts.push({ time: f.t, lat: f.lat, lon: f.lon, accuracy: null }); last = f; }
+        if (!last || distanceMeters(last.lat, last.lon, f.lat, f.lon) >= 2) { pts.push({ time: f.t, lat: f.lat, lon: f.lon, accuracy: isFinite(f.acc) ? f.acc : null }); last = f; }
     });
     if (pts.length) { active.track.points = pts.concat(active.track.points || []); active.track.createdAt = pts[0].time; }
     autoTrackLastMoveT = Date.now();
