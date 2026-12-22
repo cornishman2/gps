@@ -317,8 +317,6 @@ return maplibregl$1;
       box-shadow: 0 0 0 2px #fff !important;
   }
   html.hc .map-pin span { border: 2px solid #000 !important; color: #000 !important; font-weight: 700; box-shadow: none !important; }
-  html.hc .scout-dot-iron { width: 11px !important; height: 11px !important; background: #000 !important; border: 2px solid #fff !important; box-shadow: 0 0 0 1px #000 !important; }
-  html.hc .scout-dot-good { border: 3px solid #000 !important; box-shadow: none !important; }
   /* V2.87: tracks look the same as in Explore, high contrast or not (thin line, soft white edge) */
   html.hc .place-pin { border: 3px solid #000 !important; box-shadow: 0 0 0 2px #fff !important; }
 
@@ -335,13 +333,11 @@ return maplibregl$1;
   .fs-panel { background: rgba(255,255,255,0.72); box-shadow: 0 2px 8px rgba(0,0,0,0.2);
               -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
   .fs-panel .mb-3, .fs-panel .mb-2 { margin-bottom: 0.35rem !important; }
-  #fs-map .fs-panel p, #fs-map .fs-scout p { display: none; }
+  #fs-map .fs-panel p { display: none; }
   .fs-stake-box > div { margin: 0 !important; }
   .fs-stake-box .bg-purple-50 { background: #faf5ff !important; }      /* explanations take too much room over the map */
   .fs-track { opacity: 0.92; box-shadow: 0 2px 6px rgba(0,0,0,0.25); }
-  .fs-scout > div { background: rgba(255,255,255,0.72) !important; margin-bottom: 0 !important; }
-  .fs-scout .h-32 { height: 6rem !important; }
-  html.hc .fs-ctl, html.hc .fs-panel, html.hc .fs-scout > div { background: #fff !important; color: #000 !important;
+  html.hc .fs-ctl, html.hc .fs-panel { background: #fff !important; color: #000 !important;
             border: 2px solid #000 !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
   html.hc .fs-ctl-on { background: #000 !important; color: #fff !important; }
   html.hc .fs-track { opacity: 1; border: 2px solid #000 !important; }
@@ -1477,7 +1473,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.63.0';         // change whenever you publish
+const APP_VERSION = '3.64.0';         // change whenever you publish
 const APP_BUILD = '2026-12-19';      // optional, you can keep as a date string
 
         
@@ -1520,19 +1516,43 @@ let compassQuickTargetIdDraft = '';
 
 // Map layer toggles (UI checkboxes on Compass/Map page)
 // These affect what is DRAWN, but NOT the bounds/auto-zoom calculation.
-let showMapTargets = true;
-let showMapStakes  = true; // Stakes are targets with VDI -100
-let showMapFinds   = true;
-let showMapTracks  = true;
-let showMapScout   = false;  // V2.88: scouting dots no longer shown (Scout removed)
+// V3.64: four groups only - Scheduled Monuments (remembered separately),
+// Tracks, Finds and Stakes, each with its own Labels tick. Choices are
+// remembered between visits.
+const MAP_LAYER_DEFAULTS = { tracks: true, trackLabels: true, finds: true, findLabels: true, stakes: true, stakeLabels: true };
+function loadMapLayers() {
+    const out = Object.assign({}, MAP_LAYER_DEFAULTS);
+    try {
+        const saved = JSON.parse(localStorage.getItem('detekta_map_layers') || 'null');
+        if (saved && typeof saved === 'object') {
+            Object.keys(MAP_LAYER_DEFAULTS).forEach(k => { if (typeof saved[k] === 'boolean') out[k] = saved[k]; });
+        }
+    } catch (e) {}
+    return out;
+}
+let mapLayers = loadMapLayers();
+let showMapStakes  = mapLayers.stakes; // Stakes are targets with VDI -100
+let showMapFinds   = mapLayers.finds;
+let showMapTracks  = mapLayers.tracks;
 let mapToolsExpanded = false; // "More map tools" panel on the Map page
-let mapMode = 'detect';   // V2.88: Scout mode removed; the Map has one way of working
 
 // Map label toggles (Compass/Map page)
-let showMapTargetLabels = true;
-let showMapFindLabels   = true;
-let showMapTrackLabels  = true;
-let showMapStakeLabels  = true;
+let showMapFindLabels   = mapLayers.findLabels;
+let showMapTrackLabels  = mapLayers.trackLabels;
+let showMapStakeLabels  = mapLayers.stakeLabels;
+
+function setMapLayer(key, on) {
+    if (!Object.prototype.hasOwnProperty.call(MAP_LAYER_DEFAULTS, key)) return;
+    mapLayers[key] = !!on;
+    showMapTracks = mapLayers.tracks;
+    showMapTrackLabels = mapLayers.trackLabels;
+    showMapFinds = mapLayers.finds;
+    showMapFindLabels = mapLayers.findLabels;
+    showMapStakes = mapLayers.stakes;
+    showMapStakeLabels = mapLayers.stakeLabels;
+    try { localStorage.setItem('detekta_map_layers', JSON.stringify(mapLayers)); } catch (e) {}
+    rerenderCompassIfActive();
+}
 
 // Map layers panel (Compass/Map page) expand/collapse state
 let mapLayersExpanded = true;
@@ -2265,19 +2285,20 @@ function drawTileGrid() {
             'Iron Junk':'#4b5563','Modern Junk':'#9ca3af','Unidentified':'#8b5cf6'
         };
 
-        const allTargets = (showMapTargets || showMapStakes)
+        const allTargets = (showMapFinds || showMapStakes)
             ? (Array.isArray(survey.targets) ? survey.targets.filter(t => t && !t.deleted) : [])
             : [];
-        const allFinds = (Array.isArray(finds) ? finds.filter(f => f && !f.deleted
+        const allFinds = showMapFinds
+            ? (Array.isArray(finds) ? finds.filter(f => f && !f.deleted
                 && String(f.surveyId) === String(survey.id)) : [])
-            .filter(f => (getFindStage(f) === 'Signal') ? showMapTargets : showMapFinds);
+            : [];
 
         for (const t of allTargets) {
             const c = parseCoords(t.coordinates);
             if (!c || !inCanvas(c.lat, c.lon)) continue;
             const isStake = String(t.vdi).trim() === '-100';
             if (isStake && !showMapStakes) continue;
-            if (!isStake && !showMapTargets) continue;
+            if (!isStake && !showMapFinds) continue;
             const cp = wToPx(c.lat, c.lon);
             ctx.beginPath();
             if (isStake) {
@@ -3370,21 +3391,6 @@ const TOURS = {
         { page: 'Compass', target: () => tourVisible('#target-map-container'),
           text: "Back on the normal screen, everything else, like tracks and the Tile Grid, is in the panels under the map. That's the map buttons." }
     ] },
-    scout: { title: 'Detect & Scout', mins: 2, icon: 'fa-walking', steps: [
-        { text: "Detekta has two ways of working a field: Detect, for searching properly and digging, and Scout, for a quick walk over new ground to see where it's worth searching." },
-        { page: 'Compass', target: () => { const b = document.querySelector('[onclick="setMapMode(\'detect\')"]'); return b ? b.parentElement : null; },
-          text: "Tap Detect or Scout to switch. Detect gives you the find buttons and the Tile Grid." },
-        { page: 'Compass', setup: () => { mapMode = 'scout'; }, target: () => { const b = tourVisible('[onclick="logScoutDot(\'iron\')"]'); return b ? b.parentElement : null; },
-          text: "In Scout, walk quickly and tap IRON for every iron signal, without digging. Tap GOOD SIGNAL for anything promising. Iron shows where people lived and worked, so lots of iron is a good sign, and no iron means move on." },
-        { page: 'Compass', target: () => tourVisible('#target-map-container'),
-          text: "Each tap leaves a dot on the map: grey for iron and green for good signals. Where the dots cluster together is your hotspot." },
-        { page: 'Compass', target: () => tourVisible('[onclick="undoScoutDot()"]'),
-          text: "Tapped by mistake? Undo last removes the last dot." },
-        { page: 'Compass', target: () => tourVisible('[onclick="gridHere()"]'),
-          text: "When you're standing in a cluster, tap Grid here. Detekta puts a fifteen-metre Tile Grid around you and switches to Detect, so you can search the hotspot properly.", say: "When you're standing in a cluster, tap Grid here. Detekta puts a fifteen metre Tile Grid around you and switches to Detect, so you can search the hotspot properly." },
-        { page: 'Compass', setup: () => { mapMode = 'detect'; }, target: () => { const b = document.querySelector('[onclick="setMapMode(\'detect\')"]'); return b ? b.parentElement : null; },
-          text: "Tap Detect any time to go back to searching and logging finds. That's Detect and Scout." }
-    ] },
     tracks: { title: 'Tracks & sessions', mins: 3, icon: 'fa-route', steps: [
         { text: "A track is a line on the map showing where you walked. Over time, your tracks show which parts of a field you've searched, and which you haven't." },
         { page: 'Compass', target: () => document.getElementById('track-toggle-btn'),
@@ -3494,8 +3500,6 @@ function tourMakePracticeDig() {
             let bits = ''; for (let r = 0; r < sz; r++) for (let q = 0; q < sz; q++) bits += (r < 6 || (r === 6 && q < 8)) ? '1' : '0';
             return { enabled: true, sizeM: sz, centerLat: cl, centerLon: co, swLat: cl - 7.5 / 110574, swLon: co - 7.5 / k, originLat: cl, originLon: co, rotationDeg: 0, coverageBits: bits }; })(),
         gridTileCompletedAreas: [],
-        scoutDots: (() => { const d = [], k = 111320 * Math.cos(c.lat * Math.PI / 180); const P = [[5,5,'iron'],[8,9,'iron'],[11,7,'iron'],[13,12,'good'],[15,10,'iron'],[16,15,'iron'],[12,16,'good'],[18,13,'iron'],[30,40,'iron'],[-10,30,'iron']];
-            P.forEach((p, i) => d.push({ id: '__sd' + i, kind: p[2], lat: c.lat + p[0] / 111132, lon: c.lon + p[1] / k, t: now - (60 - i) * 60000 })); return d; })(),
         tracks: [{ id: '__tk1', name: 'Session · today', createdAt: now - 40 * 60000, isRecording: false, isVisible: true, color: 'rgba(59,130,246,0.9)', auto: true, points: pts }] };
 }
 function tourMakePracticeFinds() {
@@ -3515,8 +3519,8 @@ function tourStart(id, auto, queue) {
     surveys.push(tourMakePracticeDig());
     finds = (Array.isArray(finds) ? finds : []).concat(tourMakePracticeFinds());
     tourState = { id, i: 0, auto: !!auto, queue: queue || [], prevOpenId: prevOpen ? prevOpen.id : null, timer: 0, prevPage: currentPage, prevExpanded: new Set(expandedSurveyIds),
-        ui: { tracksPanelExpanded, mapToolsExpanded, findButtonsMin, findsFilterExpanded, newSurveyPanelOpen, expandedFindIds: new Set(expandedFindIds), mapMode, tileGridExpanded, fsTopMin, fsFindMin } };
-    mapMode = 'detect'; tileGridExpanded = true; fsTopMin = false; fsFindMin = false;
+        ui: { tracksPanelExpanded, mapToolsExpanded, findButtonsMin, findsFilterExpanded, newSurveyPanelOpen, expandedFindIds: new Set(expandedFindIds), tileGridExpanded, fsTopMin, fsFindMin } };
+    tileGridExpanded = true; fsTopMin = false; fsFindMin = false;
     expandedSurveyIds.delete('__tour'); expandedSurveyIds.add('__seen___tour');
     findButtonsMin = false;
     render();
@@ -3536,7 +3540,7 @@ function tourEnd(finished) {
     try { if (gridAdjusting) finishGridAdjust(true); } catch (e) {}
     try { if (isMapFullscreen) exitMapFullscreen(); } catch (e) {}
     fsBgPanelOpen = false;
-    if (st.ui) { mapMode = st.ui.mapMode; tileGridExpanded = st.ui.tileGridExpanded; fsTopMin = st.ui.fsTopMin; fsFindMin = st.ui.fsFindMin; }
+    if (st.ui) { tileGridExpanded = st.ui.tileGridExpanded; fsTopMin = st.ui.fsTopMin; fsFindMin = st.ui.fsFindMin; }
     if (st.ui) { tracksPanelExpanded = st.ui.tracksPanelExpanded; mapToolsExpanded = st.ui.mapToolsExpanded; findButtonsMin = st.ui.findButtonsMin; findsFilterExpanded = st.ui.findsFilterExpanded; newSurveyPanelOpen = st.ui.newSurveyPanelOpen; expandedFindIds = st.ui.expandedFindIds; }
     exploreStakeBoxOpen = false;
     const el = document.getElementById('tour-layer'); if (el) el.remove();
@@ -3870,14 +3874,9 @@ function renderHelpPage() {
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-compass"></i> Map Page — Dig Map</h3>
         <p class="text-sm text-gray-700 mb-3">The main field screen. Shows a north-up plot of all finds, stakes and recorded tracks for the open dig. The dig name and its find (dug), stake and track counts are shown above the map. If no dig is open, the page shows a prompt directing you to the Digs page to open or create one.</p>
-        <p class="text-sm text-gray-700 mb-3">Tap the <i class="fas fa-expand"></i> button in the corner of the map for <strong>full screen</strong>: the map fills the screen and the controls float over it — drag to move the map, pinch to zoom, and tap <i class="fas fa-layer-group"></i> for the background and Old map slider. Tap <i class="fas fa-compress"></i> (or use Back) to return. To see more map, tap <i class="fas fa-chevron-up"></i> on the top panel to shrink it to a small bar (Stop while tracking), and <i class="fas fa-chevron-down"></i> on the Log a find panel to shrink that to a thin bar. Tap either bar to open it again. Underneath the normal map, the arrow buttons pan the map. In Detect mode the tile grid controls and Tile Grid panel are shown straight away under the logging buttons. <strong>More map tools</strong> opens the map layers (including Scouting dots), current GPS and the list of tracks.</p>
+        <p class="text-sm text-gray-700 mb-3">Tap the <i class="fas fa-expand"></i> button in the corner of the map for <strong>full screen</strong>: the map fills the screen and the controls float over it — drag to move the map, pinch to zoom, and tap <i class="fas fa-layer-group"></i> for the background and Old map slider. Tap <i class="fas fa-compress"></i> (or use Back) to return. To see more map, tap <i class="fas fa-chevron-up"></i> on the top panel to shrink it to a small bar (Stop while tracking), and <i class="fas fa-chevron-down"></i> on the Log a find panel to shrink that to a thin bar. Tap either bar to open it again. Underneath the normal map, the arrow buttons pan the map. The tile grid controls and Tile Grid panel are shown straight away under the logging buttons. <strong>More map tools</strong> opens the map layers, current GPS and the list of tracks.</p>
 
-        <p class="text-sm font-bold text-gray-700 mb-1">Not-dug pin colours (fill = VDI range, border = blue)</p>
-        <div class="flex flex-wrap gap-1 text-xs mb-3">
-          <span class="text-gray-600">Not-dug pins are filled with the colour of the quick button you pressed (Blue, Sky, Green, Amber, Red) so you can see the VDI spread at a glance.</span>
-        </div>
-
-        <p class="text-sm font-bold text-gray-700 mb-1">Dug pin colours (Kept by find type, Junk is light grey)</p>
+        <p class="text-sm font-bold text-gray-700 mb-1">Find pin colours (by find type, Junk is light grey)</p>
         <div class="flex flex-wrap gap-1 text-xs mb-1">
           <span class="inline-block px-2 py-1 rounded bg-yellow-100 text-yellow-800 font-semibold">Yellow – Coin</span>
           <span class="inline-block px-2 py-1 rounded bg-amber-800 text-white font-semibold">Brown – Button</span>
@@ -3904,7 +3903,7 @@ function renderHelpPage() {
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Map layers</p>
-        <p class="text-sm text-gray-700 mb-3">Open <strong>More map tools</strong> to switch layers on and off: Tracks, Track labels, Not dug, Not dug labels, Dug, Dug labels, Stakes, Stake labels and Scouting dots. Track labels also control the tile-grid labels on the map.</p>
+        <p class="text-sm text-gray-700 mb-3">Open <strong>More map tools</strong> to switch layers on and off: Scheduled Monuments, Tracks, Finds and Stakes, each of Tracks, Finds and Stakes with its own Labels tick. Your choices are remembered. Track labels also control the tile-grid labels on the map.</p>
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Tracking</p>
@@ -4044,7 +4043,7 @@ function renderHelpPage() {
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Export Open Dig as ZIP</p>
-        <p class="text-sm text-gray-700 mb-3">Packages the open dig — finds, stakes, tracks, scouting dots, grid and all photos — into a single <strong>.zip</strong> file saved to your Downloads folder. This is the recommended backup method. Use after every session.</p>
+        <p class="text-sm text-gray-700 mb-3">Packages the open dig — finds, stakes, tracks, grid and all photos — into a single <strong>.zip</strong> file saved to your Downloads folder. This is the recommended backup method. Use after every session.</p>
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Export Photo Gallery (Download)</p>
@@ -14305,7 +14304,7 @@ let placeCardHidden = false;   // V3.06: the pop-up card steps aside while you r
 let placeMapZoom = 1;
 let placeMapSelectedId = null;
 let placeMapColourBy = 'stage';     // 'stage' | 'visit'
-let placeMapShow = { Kept: true, Junk: true, Signal: true, Scout: false };   // V2.88: Scout chip removed
+let placeMapShow = { Kept: true, Junk: true, Signal: true };
 const PLACE_VISIT_COLOURS = ['#2563eb','#dc2626','#16a34a','#d97706','#9333ea','#0891b2','#db2777','#65a30d','#475569','#ea580c'];
 const PLACE_STAGE_COLOURS = { Kept: '#16a34a', Junk: '#9ca3af', Signal: '#3b82f6' };
 
@@ -14466,11 +14465,6 @@ function renderPlaceMapPage() {
         if (!placeMapShow[st]) return;
         pts.push({ kind: 'find', id: f.id, lat: c.lat, lon: c.lon, stage: st, visit: digIndex.get(String(f.surveyId)) });
     });
-    if (placeMapShow.Scout) {
-        digs.forEach((d, i) => (Array.isArray(d.scoutDots) ? d.scoutDots : []).forEach(sd => {
-            if (sd && isFinite(sd.lat) && isFinite(sd.lon)) pts.push({ kind: 'scout', lat: sd.lat, lon: sd.lon, scoutKind: sd.kind, visit: i });
-        }));
-    }
 
     const counts = { Kept: 0, Junk: 0, Signal: 0 };
     digFinds.forEach(f => counts[getFindStage(f)]++);
@@ -14491,11 +14485,6 @@ function renderPlaceMapPage() {
         const dots = pts.map((q, i) => {
             const x = 50 + ((xs[i] - vx) / vspan) * 100;
             const y = 50 - ((ys[i] - vy) / vspan) * 100;
-            if (q.kind === 'scout') {
-                const good = q.scoutKind === 'good';
-                return `<div class="absolute rounded-full pointer-events-none" style="position:absolute;left:${x.toFixed(2)}%;top:${y.toFixed(2)}%;width:6px;height:6px;
-                        transform:translate(-50%,-50%) scale(${inv});background:${good ? '#22c55e' : 'rgba(55,65,81,0.6)'};z-index:1"></div>`;
-            }
             const col = placeMapColourBy === 'visit' ? PLACE_VISIT_COLOURS[q.visit % PLACE_VISIT_COLOURS.length] : PLACE_STAGE_COLOURS[q.stage];
             const sel = placeMapSelectedId === q.id;
             return `<div class="absolute rounded-full cursor-pointer place-pin" data-mx="${xs[i]}" data-my="${ys[i]}" onclick="placeMapSelectedId=(placeMapSelectedId==='${q.id}'?null:'${q.id}');placeCardHidden=false;render();"
@@ -14605,7 +14594,7 @@ function renderPlaceMapPage() {
     </div>`;
 }
 
-// ---------- SCOUTING (fast walk: iron / good-signal dots, saved with the dig) ----------
+// ---------- STAKES ----------
 // V3.57: Stake saves in one tap, named "Stake" - no name form. Rename it later if wanted.
 function logStakeOneTap() {
     const r = canCreate('targets');
@@ -14714,7 +14703,7 @@ function mapCtlColumnHtml(full) {
         ${lockCtlHtml(sz)}
         ${monumentsCtlHtml(sz)}
         ${ctlBtnHtml('resetMapView(event)', '<i class="fas fa-vector-square"></i>', 'Fit everything', false, sz)}
-        ${full && mapMode !== 'scout' ? gridAdjustBtnHtml('', true) : ''}
+        ${full ? gridAdjustBtnHtml('', true) : ''}
         ${full ? mapRotateBtnHtml('', true) : ''}
     </div>`;
 }
@@ -14738,10 +14727,6 @@ function setFsFindMin(on) { fsFindMin = !!on; try { localStorage.setItem('detekt
 function renderFullscreenMapHtml(openSurvey, pointsForPlot) {
     const rec = Array.isArray(openSurvey.tracks) ? openSurvey.tracks.find(t => t && t.isRecording) : null;
     const tracking = isAnyTrackRecording();
-    const modeBtn = (m, icon, label) => `
-        <button type="button" onclick="setMapMode('${m}')"
-                class="fs-ctl px-3 h-11 rounded-xl font-bold text-sm ${mapMode === m ? 'fs-ctl-on' : ''}">
-            <i class="fas ${icon} mr-1"></i>${label}</button>`;
     const sideBtn = (onclick, inner, title, extra = '') => `
         <button type="button" onclick="${onclick}" title="${title}" ${extra}
                 class="fs-ctl w-12 h-12 rounded-xl font-bold text-lg flex items-center justify-center">${inner}</button>`;
@@ -14781,10 +14766,8 @@ function renderFullscreenMapHtml(openSurvey, pointsForPlot) {
 
         <!-- Bottom: logging -->
         <div style="position:absolute;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:5;">
-            ${gridAdjusting && mapMode !== 'scout'
+            ${gridAdjusting
                 ? `${gridFineButtonsHtml()}${gridAdjustBarHtml()}`
-                : mapMode === 'scout'
-                ? `<div class="fs-scout">${renderScoutPanelHtml(openSurvey)}</div>`
                 : fsFindMin
                 ? `<div class="fs-panel rounded-xl px-3 py-1 flex items-center gap-2 cursor-pointer select-none" onclick="setFsFindMin(false)" title="Show the find buttons">
                        <i class="fas fa-camera"></i><span class="flex-1 text-sm font-bold">Log a find</span>
@@ -15090,8 +15073,6 @@ function buttonTipText(b) {
         [/setFsTopMin\(true\)/, () => "Shrink these controls, to see more of the map."],
         [/setFsTopMin\(false\)/, () => "Bring the controls back."],
         [/toggleFsBgPanel/, () => "Choose the map background."],
-        [/setMapMode\('scout'\)/, () => "Scout: walk quickly and tap for iron or good signals."],
-        [/setMapMode\('detect'\)/, () => "Detect: search properly, log finds and use the Tile Grid."],
         [/handleStartTrackClick/, () => "Start or stop tracking, which draws where you walk."]
     ];
     for (const [re, f] of T) if (re.test(oc) || re.test(id)) return f();
@@ -15320,90 +15301,10 @@ document.addEventListener('click', (e) => {
     }
 }, true);
 
-function setMapMode(mode) { mapMode = 'detect'; }   // V2.88: Scout removed
-
-function logScoutDot(kind) {
-    const dig = surveys.find(s => s.status === 'Open');
-    if (!dig) { showMessage('Start or open a dig first.', 'error'); return; }
-    ensureTrackingThen(() => {
-        const c = getBestLiveGpsCoordsOrNull();
-        if (!c) { showMessage('Waiting for GPS — try again in a moment.', 'warning'); return; }
-        if (!Array.isArray(dig.scoutDots)) dig.scoutDots = [];
-        dig.scoutDots.push({ id: generateId(), kind: kind === 'good' ? 'good' : 'iron', lat: c.lat, lon: c.lon, t: Date.now() });
-        dig.dateLastChanged = Date.now();
-        saveSurveysToLocalStorage();
-        if (navigator.vibrate) navigator.vibrate(kind === 'good' ? [40, 60, 40] : 40);
-        const n = dig.scoutDots.filter(d => d.kind === (kind === 'good' ? 'good' : 'iron')).length;
-        showMessage(kind === 'good' ? `Good signal (${n})` : `Iron (${n})`, 'success');
-        rerenderCompassIfActive();
-    });
-}
-
-function undoScoutDot() {
-    const dig = surveys.find(s => s.status === 'Open');
-    if (!dig || !Array.isArray(dig.scoutDots) || !dig.scoutDots.length) { showMessage('Nothing to undo.', 'info'); return; }
-    const d = dig.scoutDots.pop();
-    saveSurveysToLocalStorage();
-    showMessage(`Removed last ${d.kind === 'good' ? 'good signal' : 'iron'} dot.`, 'info');
-    rerenderCompassIfActive();
-}
-
-/** Found a hotspot: drop a 15 m grid centred on where you stand, then switch to detecting. */
-function gridHere() {
-    const c = getBestLiveGpsCoordsOrNull();
-    if (!c) { showMessage('No GPS fix yet.', 'warning'); return; }
-    setGridTileToCurrentGps(15);
-    const dig = getCompassOpenSurvey();
-    if (!dig || !dig.gridTile) return;
-    const t = dig.gridTile, half = (Number(t.sizeM) || 15) / 2;
-    const mPerDegLon = 111320 * Math.cos(c.lat * Math.PI / 180);
-    t.centerLat = c.lat; t.centerLon = c.lon;
-    t.swLat = c.lat - half / 110574; t.swLon = c.lon - half / mPerDegLon;
-    t.originLat = c.lat; t.originLon = c.lon;
-    saveSurveysToLocalStorage();
-    mapMode = 'detect';
-    try { localStorage.setItem('detekta_map_mode', 'detect'); } catch (e) {}
-    tileGridExpanded = true;
-    showMessage('15 m grid placed around you. Detect it in parallel lines.', 'success');
-    zoomMapToGrid();
-    rerenderCompassIfActive();
-}
-
-function renderScoutPanelHtml(dig) {
-    const dots = Array.isArray(dig.scoutDots) ? dig.scoutDots : [];
-    const iron = dots.filter(d => d.kind === 'iron').length;
-    const good = dots.filter(d => d.kind === 'good').length;
-    return `
-    <div class="bg-white p-3 rounded-xl shadow-lg border border-gray-100 mb-3">
-        <div class="grid grid-cols-2 gap-3">
-            <button type="button" onclick="logScoutDot('iron')"
-                    class="h-32 rounded-2xl bg-gray-700 active:bg-gray-900 text-white shadow-lg flex flex-col items-center justify-center select-none">
-                <span class="text-3xl font-extrabold tracking-wide">IRON</span>
-                <span class="text-sm opacity-80 mt-1">${iron} logged</span>
-            </button>
-            <button type="button" onclick="logScoutDot('good')"
-                    class="h-32 rounded-2xl bg-green-600 active:bg-green-800 text-white shadow-lg flex flex-col items-center justify-center select-none">
-                <span class="text-2xl font-extrabold leading-tight text-center">GOOD<br>SIGNAL</span>
-                <span class="text-sm opacity-80 mt-1">${good} logged</span>
-            </button>
-        </div>
-        <div class="grid grid-cols-2 gap-2 mt-2">
-            <button type="button" onclick="undoScoutDot()"
-                    class="py-3 rounded-xl bg-gray-200 hover:bg-gray-300 font-bold text-sm"><i class="fas fa-undo mr-1"></i> Undo last</button>
-            <button type="button" onclick="gridHere()"
-                    class="py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm"><i class="fas fa-th mr-1"></i> Grid here</button>
-        </div>
-        <p class="text-xs text-gray-500 mt-2">
-            Walk fast and tap <strong>IRON</strong> for every iron signal. Iron shows where people have been;
-            no iron, move on. When the dots cluster, tap <strong>Grid here</strong> and detect it properly.
-        </p>
-    </div>`;
-}
-
 // ---------- JUST GO: one-tap dig start ----------
 // --- BACKUP REMINDERS ---
-// A dig "needs a backup" when it has something in it (finds, stakes, scouting
-// dots, tracks or photos) and it has changed since it was last exported or
+// A dig "needs a backup" when it has something in it (finds, stakes,
+// tracks or photos) and it has changed since it was last exported or
 // shared. Changes are detected with a fingerprint of the dig and its finds,
 // so any edit — a new find, a stage change, a photo, a renamed track — counts.
 const BACKUP_WARN_DAYS = 7;
@@ -20780,9 +20681,8 @@ function getMapPinLabelText(t) {
         return (stakeDesc && stakeDesc !== 'STAKE') ? stakeDesc : 'Stake';
     }
 
-    // Label toggles
-    if (isFind && !showMapFindLabels) return '';
-    if (!isFind && !showMapTargetLabels) return '';
+    // Label toggle: Finds labels cover finds and any old non-stake target pins
+    if (!showMapFindLabels) return '';
     if (isFind) {
         return String(t.findType || t.findCategory || t.type || 'Find');
     }
@@ -20865,15 +20765,6 @@ function renderTargetPlot(targets, userCoordsOrNull = null) {
     // Visible tracks from open dig (for bounding box + drawing)
     let visibleTracks = [];
     const openSurveyForMap = surveys.find(s => s.status === 'Open');
-    // Scouting dots count towards the map bounds
-    if (false && openSurveyForMap && Array.isArray(openSurveyForMap.scoutDots)) {   // V2.88: Scout removed
-        openSurveyForMap.scoutDots.forEach(d => {
-            if (d && isFinite(d.lat) && isFinite(d.lon)) {
-                allCoords.push({ id: d.id, lat: d.lat, lon: d.lon, type: 'Scout', scoutKind: d.kind,
-                                 description: '', vdi: '', status: '', accuracy: 0, centerOnMap: false, isFind: false, isUser: false });
-            }
-        });
-    }
     if (openSurveyForMap && Array.isArray(openSurveyForMap.tracks)) {
         visibleTracks = openSurveyForMap.tracks.filter(t =>
             t && t.isVisible !== false && Array.isArray(t.points) && t.points.length > 1
@@ -21151,12 +21042,10 @@ const toPercent = (x, y) => {
     if (!t) return false;
     if (t.isUser) return false;
     if (t.type === 'Track') return false;
-    if (t.type === 'Scout') return false;
     if (t.type === 'TileBound') return false;
     // draw-only toggles (bounds still includes all coords)
-    if (t.isFind) return !!showMapFinds;
     if (isStakeTarget(t)) return !!showMapStakes;
-    return !!showMapTargets;
+    return !!showMapFinds;
 }) // only pins here
         .map(t => {
             const { xPct, yPct } = toPercent(t.x, t.y);
@@ -21498,15 +21387,6 @@ const toPercent = (x, y) => {
                 ${monumentsHtml}
                 ${gridTileHtml}
                 ${trackSvgHtml}
-                ${showMapScout ? coordsMeters.filter(c => c.type === 'Scout').map(c => {
-                    const pp = toPercent(c.x, c.y);
-                    const good = c.scoutKind === 'good';
-                    return `<div class="absolute pointer-events-none rounded-full ${good ? 'scout-dot-good' : 'scout-dot-iron'}"
-                        style="left:${pp.xPct.toFixed(6)}%;top:${pp.yPct.toFixed(6)}%;width:${good ? 10 : 7}px;height:${good ? 10 : 7}px;
-                               transform:translate(-50%,-50%) scale(var(--iz, ${invZoom}));z-index:9;
-                               background:${good ? '#22c55e' : 'rgba(55,65,81,0.75)'};
-                               ${good ? 'border:2px solid white;box-shadow:0 0 2px rgba(0,0,0,.5);' : ''}"></div>`;
-                }).join('') : ''}
                 ${pinsHtml}
                 ${userHtml}
             </div>
@@ -22201,14 +22081,10 @@ if (!openSurvey) {
             </div>`;
             })()}
 
-            <!-- Mode + tracking: one row (V1.97) -->
+            <!-- Tracking: one row -->
             ${(() => {
                 const on = isAnyTrackRecording();
                 const rec = Array.isArray(openSurvey.tracks) ? openSurvey.tracks.find(t => t && t.isRecording) : null;
-                const modeBtn = (m, icon, label) => `<button type="button" onclick="setMapMode('${m}')"
-                        class="flex-1 min-w-0 h-12 rounded-xl font-bold text-sm shadow ${mapMode === m ? 'text-white' : 'bg-gray-200 text-gray-700'}"
-                        style="${mapMode === m ? 'background-color: rgb(var(--color-primary));' : ''}">
-                    <i class="fas ${icon} mr-1"></i>${label}</button>`;
                 const trackBtn = on
                     ? `<button type="button" id="track-toggle-btn" onclick="handleStopTrackClick()"
                             title="Stop tracking · ${escapeHtml(rec ? (rec.name || 'Track') : 'recording')}${screenWakeLock ? ' (screen stays on while tracking)' : ''}"
@@ -22224,14 +22100,14 @@ if (!openSurvey) {
             ${(() => { const u = smoothedUserCoords || currentUserCoords; return u ? renderMonumentWarningHtml(u.lat, u.lon) : ''; })()}
 
             <!-- The grid's move and rotate buttons: just above the map, so you can see the grid while you use them -->
-            ${mapMode !== 'scout' ? gridFineButtonsHtml() : ''}
-            ${mapMode !== 'scout' && !isMapFullscreen ? gridAdjustBarHtml() : ''}
+            ${gridFineButtonsHtml()}
+            ${!isMapFullscreen ? gridAdjustBarHtml() : ''}
             <!-- Map -->
             <div class="relative bg-white rounded-xl shadow-sm border border-gray-200 mb-2 overflow-hidden">
                 ${renderTargetPlot(pointsForPlot, showUserPosition ? (smoothedUserCoords || currentUserCoords) : null)}
                 ${mapCtlColumnHtml(false)}
                 ${isMapFullscreen ? '' : mapRotateBtnHtml('top:8px;left:8px;z-index:3;')}
-                ${isMapFullscreen || mapMode === 'scout' ? '' : gridAdjustBtnHtml('top:60px;left:8px;z-index:3;')}
+                ${isMapFullscreen ? '' : gridAdjustBtnHtml('top:60px;left:8px;z-index:3;')}
             </div>
             ${fsBgPanelOpen ? renderBgMapControlsHtml(getDigMapBg(openSurvey), 'setDigMapBg', getDigOverlay(openSurvey), 'dig', isMapFullscreen) : ''}
 
@@ -22245,8 +22121,7 @@ if (!openSurvey) {
 
 
 
-            ${mapMode === 'scout' ? renderScoutPanelHtml(openSurvey) : ''}
-            <div style="${mapMode === 'scout' ? 'display:none' : ''}">
+            <div>
                     ${buildFindButtonsPanelHtml(getQuickTargetRangesEffective())}
 
             <!-- (The grid's move and rotate buttons are just above the map since V1.66) -->
@@ -22356,45 +22231,33 @@ if (!openSurvey) {
     <i class="fas ${mapLayersExpanded ? 'fa-chevron-up' : 'fa-chevron-down'} map-panel-chevron text-gray-400 ml-2"></i>
   </div>
   <div class="map-panel-body mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-sm" style="${mapLayersExpanded ? '' : 'display:none'}">
-        <label class="flex items-center gap-2 select-none">
-            <input id="map-show-scout-cb" type="checkbox" class="h-4 w-4" onchange="(function(cb){showMapScout=cb.checked;rerenderCompassIfActive();})(this)" ${showMapScout ? 'checked' : ''}>
-            <span>Scouting dots</span>
-        </label>
-        <label class="flex items-center gap-2 select-none">
+        <label class="flex items-center gap-2 select-none col-span-2">
             <input id="map-show-monuments-cb" type="checkbox" class="h-4 w-4" onchange="setShowMonuments(this.checked)" ${isShowMonuments() ? 'checked' : ''}>
             <span>Scheduled Monuments</span>
         </label>
         <label class="flex items-center gap-2 select-none">
-            <input id="map-show-tracks-cb" type="checkbox" class="h-4 w-4" onchange="(function(cb){showMapTracks=cb.checked;rerenderCompassIfActive();})(this)" ${showMapTracks ? 'checked' : ''}>
-            <span>Show Tracks</span>
+            <input id="map-show-tracks-cb" type="checkbox" class="h-4 w-4" onchange="setMapLayer('tracks', this.checked)" ${showMapTracks ? 'checked' : ''}>
+            <span>Tracks</span>
+        </label>
+        <label class="flex items-center gap-2 select-none ${showMapTracks ? '' : 'opacity-40'}">
+            <input id="map-show-track-labels-cb" type="checkbox" class="h-4 w-4" onchange="setMapLayer('trackLabels', this.checked)" ${showMapTrackLabels ? 'checked' : ''} ${showMapTracks ? '' : 'disabled'}>
+            <span>Labels</span>
         </label>
         <label class="flex items-center gap-2 select-none">
-            <input id="map-show-track-labels-cb" type="checkbox" class="h-4 w-4" onchange="(function(cb){showMapTrackLabels=cb.checked;rerenderCompassIfActive();})(this)" ${showMapTrackLabels ? 'checked' : ''}>
-            <span>Track Labels</span>
+            <input id="map-show-finds-cb" type="checkbox" class="h-4 w-4" onchange="setMapLayer('finds', this.checked)" ${showMapFinds ? 'checked' : ''}>
+            <span>Finds</span>
+        </label>
+        <label class="flex items-center gap-2 select-none ${showMapFinds ? '' : 'opacity-40'}">
+            <input id="map-show-find-labels-cb" type="checkbox" class="h-4 w-4" onchange="setMapLayer('findLabels', this.checked)" ${showMapFindLabels ? 'checked' : ''} ${showMapFinds ? '' : 'disabled'}>
+            <span>Labels</span>
         </label>
         <label class="flex items-center gap-2 select-none">
-            <input id="map-show-targets-cb" type="checkbox" class="h-4 w-4" onchange="(function(cb){showMapTargets=cb.checked;rerenderCompassIfActive();})(this)" ${showMapTargets ? 'checked' : ''}>
-            <span>Show Not dug</span>
+            <input id="map-show-stakes-cb" type="checkbox" class="h-4 w-4" onchange="setMapLayer('stakes', this.checked)" ${showMapStakes ? 'checked' : ''}>
+            <span>Stakes</span>
         </label>
-        <label class="flex items-center gap-2 select-none">
-            <input id="map-show-target-labels-cb" type="checkbox" class="h-4 w-4" onchange="(function(cb){showMapTargetLabels=cb.checked;rerenderCompassIfActive();})(this)" ${showMapTargetLabels ? 'checked' : ''}>
-            <span>Not dug Labels</span>
-        </label>
-        <label class="flex items-center gap-2 select-none">
-            <input id="map-show-finds-cb" type="checkbox" class="h-4 w-4" onchange="(function(cb){showMapFinds=cb.checked;rerenderCompassIfActive();})(this)" ${showMapFinds ? 'checked' : ''}>
-            <span>Show Dug</span>
-        </label>
-        <label class="flex items-center gap-2 select-none">
-            <input id="map-show-find-labels-cb" type="checkbox" class="h-4 w-4" onchange="(function(cb){showMapFindLabels=cb.checked;rerenderCompassIfActive();})(this)" ${showMapFindLabels ? 'checked' : ''}>
-            <span>Dug Labels</span>
-        </label>
-        <label class="flex items-center gap-2 select-none">
-            <input id="map-show-stakes-cb" type="checkbox" class="h-4 w-4" onchange="(function(cb){showMapStakes=cb.checked;rerenderCompassIfActive();})(this)" ${showMapStakes ? 'checked' : ''}>
-            <span>Show Stakes</span>
-        </label>
-        <label class="flex items-center gap-2 select-none">
-            <input id="map-show-stake-labels-cb" type="checkbox" class="h-4 w-4" onchange="(function(cb){showMapStakeLabels=cb.checked;rerenderCompassIfActive();})(this)" ${showMapStakeLabels ? 'checked' : ''}>
-            <span>Stake Labels</span>
+        <label class="flex items-center gap-2 select-none ${showMapStakes ? '' : 'opacity-40'}">
+            <input id="map-show-stake-labels-cb" type="checkbox" class="h-4 w-4" onchange="setMapLayer('stakeLabels', this.checked)" ${showMapStakeLabels ? 'checked' : ''} ${showMapStakes ? '' : 'disabled'}>
+            <span>Labels</span>
         </label>
   </div>
 </div>
