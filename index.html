@@ -1493,7 +1493,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.83.0';         // change whenever you publish
+const APP_VERSION = '3.84.0';         // change whenever you publish
 const APP_BUILD = '2026-12-25';      // optional, you can keep as a date string
 
         
@@ -1585,6 +1585,19 @@ function setMapLayer(key, on) {
 let mapLayersExpanded = true;
 let tileGridExpanded = true;
 let tracksPanelExpanded = true;
+let currentGpsPanelExpanded = (() => { try { return localStorage.getItem('detekta_current_gps_expanded') !== '0'; } catch (e) { return true; } })();
+function toggleCurrentGpsPanel() {
+    currentGpsPanelExpanded = !currentGpsPanelExpanded;
+    try { localStorage.setItem('detekta_current_gps_expanded', currentGpsPanelExpanded ? '1' : '0'); } catch (e) {}
+    const body = document.getElementById('current-gps-body');
+    const chevron = document.getElementById('current-gps-chevron');
+    const summary = document.getElementById('current-gps-summary');
+    const heading = document.getElementById('current-gps-heading');
+    if (body) body.style.display = currentGpsPanelExpanded ? '' : 'none';
+    if (chevron) { chevron.classList.toggle('fa-chevron-up', currentGpsPanelExpanded); chevron.classList.toggle('fa-chevron-down', !currentGpsPanelExpanded); }
+    if (summary) summary.style.display = currentGpsPanelExpanded ? 'none' : '';
+    if (heading) heading.style.borderBottomWidth = currentGpsPanelExpanded ? '' : '0';
+}
 
 
 let showUserPosition = true; // default: show user location on the map
@@ -3416,7 +3429,7 @@ const TOURS = {
         { page: 'Compass', setup: () => { try { if (isMapFullscreen) exitMapFullscreen(); } catch (e) {} }, target: () => tourVisible('#target-map-container'),
           text: "Tap a find's pin on the map, and a small card shows its photo, name, type and status. Tap Photo to add another photo, or Edit to open the find, where you can change anything. Tap the pin again to close the card." },
         { page: 'Compass', target: () => tourVisible('#target-map-container'),
-          text: "Back on the normal screen, Log a find and the Grid are below the map. More map tools holds Map layers, Current GPS, Tracks for this dig and Routes for this dig. The Stakes list is at the very bottom. That is the map buttons." }
+          text: "Back on the normal screen, Log a find and the Grid are below the map. More map tools holds Map layers, Current GPS (tap its heading to minimise it), Tracks for this dig and Routes for this dig. The Stakes list is at the very bottom. That is the map buttons." }
     ] },
     tracks: { title: 'Routes & tracks', mins: 4, icon: 'fa-route', steps: [
         { text: "A Route is planned: it has no date or time. A Track is where you actually went, with real dates and times. Routes are dashed lines. Tracks are solid lines." },
@@ -3977,7 +3990,7 @@ function renderHelpPage() {
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Current GPS display</p>
-        <p class="text-sm text-gray-700 mb-2">Open <strong>More map tools → Current GPS</strong>. It shows whether your position is <strong>Showing</strong> or <strong>Hidden</strong>. The coordinates, grid reference and Google Maps choices are full-width rows. Tap a row to copy that position or open it in Google Maps. A clear <strong>Accuracy</strong> line shows how good the GPS fix is, for example “Accuracy: ±3.0m”. When your position is hidden, it shows the last known position. <strong>GPS details</strong> opens more information.</p>
+        <p class="text-sm text-gray-700 mb-2">Open <strong>More map tools → Current GPS</strong>. Tap its heading to minimise it or open it again; Detekta remembers your choice. It shows whether your position is <strong>Showing</strong> or <strong>Hidden</strong>. The coordinates, grid reference and Google Maps choices are full-width rows. Tap a row to copy that position or open it in Google Maps. A clear <strong>Accuracy</strong> line shows how good the GPS fix is, for example “Accuracy: ±3.0m”. When your position is hidden, it shows the last known position. <strong>GPS details</strong> opens more information.</p>
         <p class="text-sm text-gray-700 mb-3"><strong>GPS coordinates and the photo stamp</strong> — GPS coordinates only appear on the photo stamp once the app has received at least one fix during the current session. The fix is obtained when you visit the Map page and show your position or start tracking. If you take a photo before visiting the Map page, the stamp will show your name, detector, and date/time but no coordinates. For best results, visit the Map page first at the start of each session.</p>
 
         <hr class="border-t border-gray-100 my-3">
@@ -4141,7 +4154,7 @@ function renderHelpPage() {
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-play-circle"></i> Demo Dig</h3>
         <p class="text-sm text-gray-700 mb-2">When you first open Detekta, a <strong>🟢 Demo Dig — Try Me!</strong> appears on the Digs page. It contains pre-loaded signals, finds, stakes, tracks and one dashed planned Route — but they have no coordinates yet.</p>
         <p class="text-sm text-gray-700 mb-2">To bring the demo to life, take your phone outside to a park, a beach, or any open ground. Then tap <strong>Open</strong> on the demo dig. All the finds, stakes, tracks and the planned Route will be placed around your actual GPS position so everything appears on the map right where you are.</p>
-        <p class="text-sm text-gray-700 mb-2">Once open, explore freely — try the Map page, browse the finds, experiment with the Grid, log a find of your own, and open <strong>More map tools → Routes for this dig</strong> to edit the demo Route or follow it. Nothing you do in the demo dig affects any real data.</p>
+        <p class="text-sm text-gray-700 mb-2">Once open, explore freely — try the Map page, browse the finds, experiment with the Grid, log a find of your own, and open <strong>More map tools → Routes for this dig</strong> to edit the demo Route, <strong>Demo search lanes</strong>, or follow it. The first time it appears, Detekta opens that panel for you and points it out. Tap its name to centre it on the map. Nothing you do in the demo dig affects any real data.</p>
         <p class="text-sm text-gray-700">When you are ready to start detecting for real, delete the demo dig from the Digs page and create your own.</p>
       </div>
 
@@ -9293,8 +9306,10 @@ function demoRouteCentre(survey) {
         .filter(f => f && String(f.surveyId) === String(survey && survey.id))
         .forEach(f => addCoords(f.coordinates));
     if (!pts.length) {
-        const gps = (typeof getBestLiveGpsCoordsOrNull === 'function') ? getBestLiveGpsCoordsOrNull() : null;
-        return gps && realLatLon(gps.lat, gps.lon) ? { lat: gps.lat, lon: gps.lon } : null;
+        const gps = (typeof getBestLiveGpsCoordsOrNull === 'function' ? getBestLiveGpsCoordsOrNull() : null)
+            || (typeof lastKnownMapCoords !== 'undefined' ? lastKnownMapCoords : null)
+            || (typeof currentUserCoords !== 'undefined' ? currentUserCoords : null);
+        return gps && realLatLon(gps.lat, gps.lon) ? { lat: Number(gps.lat), lon: Number(gps.lon) } : null;
     }
     return {
         lat: pts.reduce((a, q) => a + q.lat, 0) / pts.length,
@@ -9308,9 +9323,11 @@ function demoRouteCentre(survey) {
  * User digs are never touched.
  */
 function ensureDemoRoute(survey, centre) {
-    if (!survey || !survey.isDemo || survey.demoRouteAdded) return false;
+    if (!survey || !survey.isDemo) return false;
     if (!Array.isArray(survey.routes)) survey.routes = [];
-    if (survey.routes.length) { survey.demoRouteAdded = true; return false; }
+    if (survey.routes.some(r => r && String(r.id) === 'demo_route_1')) { survey.demoRouteAdded = true; return 'exists'; }
+    if (survey.demoRouteAdded) return false;   // deleted demo Route stays deleted
+    if (survey.routes.length) { survey.demoRouteAdded = true; return false; }   // user's own Route: leave alone
     const c = (centre && realLatLon(centre.lat, centre.lon)) ? centre : demoRouteCentre(survey);
     if (!c) return false;   // no centre yet: try again on a later open
     const mPerDegLon = 111320 * Math.cos(c.lat * Math.PI / 180);
@@ -9326,6 +9343,37 @@ function ensureDemoRoute(survey, centre) {
         }))
     });
     survey.demoRouteAdded = true;
+    return 'added';
+}
+/**
+ * V3.84: make the Demo Route findable the first time it is there to be found.
+ * Opens More map tools and Routes for this dig once, turns the Routes layer
+ * on, and says where it is. Later opens do not nag or reopen panels.
+ */
+function revealDemoRouteOnce(survey, ensureResult) {
+    if (!survey || !survey.isDemo || survey.demoRouteRevealed) return false;
+    const route = (Array.isArray(survey.routes) ? survey.routes : []).find(r => r && String(r.id) === 'demo_route_1');
+    if (!route) return false;
+    survey.demoRouteRevealed = true;
+    route.isVisible = true;
+    if (!mapLayers.routes || !mapLayers.routeLabels) {
+        mapLayers.routes = true; mapLayers.routeLabels = true;
+        showMapRoutes = true; showMapRouteLabels = true;
+        try { localStorage.setItem('detekta_map_layers', JSON.stringify(mapLayers)); } catch (e) {}
+    }
+    mapToolsExpanded = true;
+    routesPanelExpanded = true;
+    selectedRouteId = route.id;
+    saveSurveysToLocalStorage();
+    if (!window._demoRouteRevealScheduled) {
+        window._demoRouteRevealScheduled = true;
+        setTimeout(() => {
+            window._demoRouteRevealScheduled = false;
+            const panel = document.getElementById('routes-panel');
+            if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            showMessage('Demo route: “Demo search lanes” is in Routes for this dig below. Tap its name to centre it on the map.', 'success');
+        }, 350);
+    }
     return true;
 }
 
@@ -13642,7 +13690,7 @@ async function handleSurveyAction(button) {
                                 if (watchFired) return;
                                 watchFired = true;
                                 navigator.geolocation.clearWatch(watchId);
-                                showMessage('Could not get a GPS fix. Please try again outside.', 'error');
+                                showMessage('Could not get a GPS fix, so the Demo Dig and its Route are still waiting to be placed. Please try again outside.', 'error');
                             },
                             { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
                         );
@@ -13732,7 +13780,7 @@ async function handleSurveyAction(button) {
                     ];
 
                     // One dashed planned Route around the same GPS centre (V3.83)
-                    ensureDemoRoute(survey, demoGps);
+                    revealDemoRouteOnce(survey, ensureDemoRoute(survey, demoGps));
 
                     // Clear pending defs — no longer needed, saves storage
                     delete survey.demoPending;
@@ -13742,9 +13790,10 @@ async function handleSurveyAction(button) {
                     delete survey.demoTrackOffsets;
                 }
 
-                // Existing Demo Dig from before V3.83: add its planned Route once,
-                // around the demo content already on the map. User digs untouched.
-                if (survey.isDemo) ensureDemoRoute(survey);
+                // Existing Demo Dig: add its planned Route once around the demo
+                // content already on the map (no fresh GPS needed), and reveal
+                // it once so it can be found. User digs untouched.
+                if (survey.isDemo && !survey.demoPending) revealDemoRouteOnce(survey, ensureDemoRoute(survey));
 
                 // ✅ Opening a dig must start "clean"
                 resetLiveTrackingAndRecordingState();
@@ -15306,6 +15355,7 @@ function renderRoutesPanelHtml(openSurvey) {
   <p class="text-xs text-gray-500 mt-2">
     A Route is planned and has no date or time. Following it starts tracking and creates a Track. Tick a route to show it on the map. Tap its name to centre it.
   </p>
+  ${openSurvey.isDemo && openSurvey.demoPending ? '<p class="text-sm text-amber-800 bg-amber-50 border border-amber-300 rounded-lg p-2 mt-2">The Demo Route is waiting for a GPS fix. Take the phone outside, then open the Demo Dig from the Digs page: “Demo search lanes” will be placed around you and will appear here.</p>' : ''}
   <div class="mt-2">
     ${routesListHtml}
   </div>` : ''}
@@ -23451,6 +23501,11 @@ function renderTracksPanel(openSurvey) {
 
 function renderCompassPage(isAutoRefresh = false) {
     const openSurvey = surveys.find(s => s.status === 'Open');
+    // V3.84: an already-open Demo Dig never goes through the Open action, so
+    // ensure/reveal its Route here too. Cheap flag checks on later renders.
+    if (openSurvey && openSurvey.isDemo && !openSurvey.demoPending && !openSurvey.demoRouteRevealed) {
+        revealDemoRouteOnce(openSurvey, ensureDemoRoute(openSurvey));
+    }
     if (typeof routeDesign !== 'undefined' && routeDesign
         && (!openSurvey || String(routeDesign.digId) !== String(openSurvey.id))) {
         endRouteDesign();
@@ -23795,13 +23850,18 @@ if (!openSurvey) {
   </div>
 </div>
 
-<!-- Current GPS (V3.65: tidy aligned rows, as in Trekta) -->
-<div class="mt-2 bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
-  <div class="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-3">
+<!-- Current GPS (V3.65 tidy rows; V3.84 heading minimises, remembered) -->
+<div id="current-gps-panel" class="mt-2 bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
+  <div id="current-gps-heading" class="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-3 cursor-pointer select-none" style="${currentGpsPanelExpanded ? '' : 'border-bottom-width:0'}"
+       onclick="toggleCurrentGpsPanel()" title="Tap to ${currentGpsPanelExpanded ? 'minimise' : 'open'} Current GPS">
     <h3 class="text-lg font-semibold text-gray-700 flex items-center"><i class="fas fa-satellite-dish mr-2"></i>Current GPS</h3>
-    <span class="text-xs font-semibold px-2 py-0.5 rounded-full flex-shrink-0 ${showUserPosition ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}">${showUserPosition ? 'Showing' : 'Hidden'}</span>
+    <span class="flex items-center gap-2 flex-shrink-0">
+      <span id="current-gps-summary" class="text-xs text-gray-500 font-semibold" style="${currentGpsPanelExpanded ? 'display:none' : ''}">${showUserPosition && typeof currentUserAccuracy === 'number' && isFinite(currentUserAccuracy) && currentUserAccuracy > 0 ? '±' + currentUserAccuracy.toFixed(1) + 'm' : ''}</span>
+      <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${showUserPosition ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}">${showUserPosition ? 'Showing' : 'Hidden'}</span>
+      <i id="current-gps-chevron" class="fas ${currentGpsPanelExpanded ? 'fa-chevron-up' : 'fa-chevron-down'} text-gray-400"></i>
+    </span>
   </div>
-  <div class="px-4 py-3">
+  <div id="current-gps-body" class="px-4 py-3" style="${currentGpsPanelExpanded ? '' : 'display:none'}">
     ${(() => {
       const c = getBestLiveGpsCoordsOrNull() || lastKnownMapCoords;
       const acc = (typeof currentUserAccuracy === 'number' && isFinite(currentUserAccuracy)) ? currentUserAccuracy : 0;
