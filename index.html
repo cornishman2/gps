@@ -1493,7 +1493,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.84.0';         // change whenever you publish
+const APP_VERSION = '3.85.0';         // change whenever you publish
 const APP_BUILD = '2026-12-25';      // optional, you can keep as a date string
 
         
@@ -3507,9 +3507,9 @@ const TOURS = {
         { page: 'Export', target: () => TOUR_H('h4', /Export Photo Gallery/),
           text: "Export Photo Gallery downloads all the dig's photos in one go, to keep or to share." },
         { page: 'Export', target: () => TOUR_H('h4', /Export Open Dig as GPX/),
-          text: "GPX saves stakes, finds and timed tracks for other mapping apps. Planned routes stay in the dig ZIP backup, not in GPX.", say: "G P X saves stakes, finds and timed tracks for other mapping apps. Planned routes stay in the dig zip backup, not in G P X." },
+          text: "GPX saves stakes, finds, planned Routes and timed tracks for other mapping apps. Planned Routes have no times; timed Tracks keep their real times.", say: "G P X saves stakes, finds, planned routes and timed tracks for other mapping apps. Planned routes have no times; timed tracks keep their real times." },
         { page: 'Export', target: () => TOUR_H('h4', /Import Dig \(ZIP or JSON\)/),
-          text: "Import brings a dig back from a ZIP file, for example on a new phone, or a dig a friend has sent you.", say: "Import brings a dig back from a zip file, for example on a new phone, or a dig a friend has sent you." },
+          text: "Import brings a dig back from a ZIP file, for example on a new phone, or a dig a friend has sent you. Import GPX below it brings in waypoints, planned Routes and timed tracks; an untimed line becomes a planned Route, never a Track with invented times.", say: "Import brings a dig back from a zip file, for example on a new phone, or a dig a friend has sent you. Import G P X below it brings in waypoints, planned routes and timed tracks; an untimed line becomes a planned route, never a track with invented times." },
         { page: 'Home', setup: () => { expandedSurveyIds.add('__tour'); }, target: () => document.querySelector('[onclick="shareSurveyAsZip()"]') || TOUR_DIG(),
           text: "On the Digs tab, Share sends a dig to a friend by WhatsApp, email or any other app, and they open it in their own Detekta." },
         { page: 'Home', target: () => document.getElementById('active-surveys-list'),
@@ -4112,7 +4112,7 @@ function renderHelpPage() {
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Export Open Dig as GPX</p>
-        <p class="text-sm text-gray-700 mb-2">Exports the open dig as a standard <strong>.gpx</strong> file compatible with Google Maps, OsmAnd, and most mapping apps. Tick any combination of the three checkboxes to include: Stakes, Finds and/or Tracks. Planned Routes are not included in GPX; use the dig ZIP backup to keep them.</p>
+        <p class="text-sm text-gray-700 mb-2">Exports the open dig as a standard <strong>.gpx</strong> file compatible with Google Maps, OsmAnd, and most mapping apps. Tick any combination of the four checkboxes to include: Stakes, Finds, Tracks and/or Routes. Planned Routes are written as GPX routes with no date or time; Tracks keep their real times. The dig ZIP backup still keeps everything, including photos.</p>
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Import Dig (ZIP or JSON)</p>
@@ -4120,7 +4120,7 @@ function renderHelpPage() {
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Import GPX</p>
-        <p class="text-sm text-gray-700 mb-2">Imports a <strong>.gpx</strong> file, or GPX text you paste in (for example from another app or a message), and adds timed tracks and waypoints to the currently open dig. Waypoints come in as stakes (spots to check); finds that Detekta exported itself come back as finds. Planned GPX routes and untimed lines are not imported yet, and Detekta will say so rather than invent times. Tick the checkbox to close the current open dig first and create a new one from the GPX instead.</p>
+        <p class="text-sm text-gray-700 mb-2">Imports a <strong>.gpx</strong> file, or GPX text you paste in (for example from another app or a message), into the currently open dig. Waypoints come in as stakes (spots to check); finds that Detekta exported itself come back as finds. A planned GPX route becomes a dashed Route. A track with complete, increasing real times becomes a Track; an untimed, partly timed or out-of-order line becomes a planned Route instead, with no times invented. Separate segments become separate Routes or Tracks, so lines are not joined across a break. Exact duplicate Routes already in the dig are skipped. Tick the checkbox to close the current open dig first and create a new one from the GPX instead.</p>
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Import a Find via QR Code</p>
@@ -10221,12 +10221,14 @@ function exportOpenSurveyAsGPX() {
     const exportStakes  = document.getElementById('gpx-export-stakes')?.checked ?? true;
     const exportFinds   = document.getElementById('gpx-export-finds')?.checked ?? true;
     const exportTracks  = document.getElementById('gpx-export-tracks')?.checked ?? true;
+    const exportRoutes  = document.getElementById('gpx-export-routes')?.checked ?? true;
 
     const parts = [];
     if (exportTargets) parts.push('Targets');
     if (exportStakes)  parts.push('Stakes');
     if (exportFinds)   parts.push('Finds');
     if (exportTracks)  parts.push('Tracks');
+    if (exportRoutes)  parts.push('Routes');
 
     const what = parts.length ? parts.join(', ') : 'Nothing (no boxes ticked)';
 
@@ -10264,8 +10266,9 @@ function actuallyExportOpenSurveyAsGPX(toText) {
     const exportStakes  = document.getElementById('gpx-export-stakes')?.checked ?? true;
     const exportFinds   = document.getElementById('gpx-export-finds')?.checked ?? true;
     const exportTracks  = document.getElementById('gpx-export-tracks')?.checked ?? true;
+    const exportRoutes  = document.getElementById('gpx-export-routes')?.checked ?? true;
 
-    if (!exportTargets && !exportStakes && !exportFinds && !exportTracks) {
+    if (!exportTargets && !exportStakes && !exportFinds && !exportTracks && !exportRoutes) {
         showMessage('Nothing selected to export (tick at least one box).', 'error');
         if (btn) {
             btn.disabled = false;
@@ -10338,6 +10341,9 @@ function actuallyExportOpenSurveyAsGPX(toText) {
 
                     const tRaw = p.time || p.timestamp || p.date || null;
                     const timeIso = tRaw ? new Date(tRaw).toISOString() : '';
+                    const altRaw = p.alt != null ? p.alt : p.ele;
+                    const ele = (altRaw != null && String(altRaw).trim() !== '' && Number.isFinite(Number(altRaw)))
+                        ? `\n        <ele>${Number(altRaw)}</ele>` : '';
 
                     const acc = (p.accuracy != null && String(p.accuracy).trim() !== '') ? String(p.accuracy) : '';
                     const ext = acc
@@ -10345,7 +10351,7 @@ function actuallyExportOpenSurveyAsGPX(toText) {
                         : '';
 
                     return `
-      <trkpt lat="${p.lat}" lon="${p.lon}">${timeIso ? `\n        <time>${timeIso}</time>` : ''}${ext}
+      <trkpt lat="${p.lat}" lon="${p.lon}">${ele}${timeIso ? `\n        <time>${timeIso}</time>` : ''}${ext}
       </trkpt>`;
                 })
                 .filter(Boolean)
@@ -10368,11 +10374,32 @@ return `
   </trk>`;
        };
 
+        const makeRte = (route) => {
+            const validPoints = routePoints(route);
+            if (validPoints.length < 2) return '';
+            const pts = validPoints.map(p => {
+                const ele = (p.alt != null && Number.isFinite(Number(p.alt)))
+                    ? `\n        <ele>${Number(p.alt)}</ele>` : '';
+                return `\n      <rtept lat="${p.lat}" lon="${p.lon}">${ele}\n      </rtept>`;
+            }).join('');
+            const name = String(route.name || '').trim() || 'Route';
+            const desc = String(route.description || '').trim()
+                || 'Planned route (no date or time). Following it in Detekta creates a Track.';
+            const hex = routeColourToHex(route.color);
+            const extParts = [];
+            if (hex) extParts.push(`      <detekta:color>${xmlEscape(hex)}</detekta:color>`);
+            if (route.color) extParts.push(`      <detekta:colour>${xmlEscape(route.color)}</detekta:colour>`);
+            extParts.push(`      <detekta:visible>${route.isVisible === false ? 'false' : 'true'}</detekta:visible>`);
+            const ext = `\n    <extensions>\n${extParts.join('\n')}\n    </extensions>`;
+            return `\n  <rte>\n    <name>${xmlEscape(name)}</name>\n    <desc>${xmlEscape(desc)}</desc>${ext}${pts}\n  </rte>`;
+        };
+
         // Header/metadata (best practice)
         const header = `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1"
      creator="Detekta"
-     xmlns="http://www.topografix.com/GPX/1/1">
+     xmlns="http://www.topografix.com/GPX/1/1"
+     xmlns:detekta="https://cornishman2.github.io/gps/detekta">
   <metadata>
     <name>${xmlEscape(openSurvey.name || 'Open Dig')}</name>
     <time>${nowIso}</time>
@@ -10487,10 +10514,18 @@ return `
             return xml;
         }).filter(Boolean).join('');
 
-        const routeCount = ensureSurveyRoutes(openSurvey).length;
-        const footer = `\n</gpx>\n`;
+        // Planned Routes (conditional): standard GPX <rte>, no invented times.
+        const surveyRoutes = ensureSurveyRoutes(openSurvey);
+        let rteCount = 0;
+        const rtes = (!exportRoutes) ? '' : surveyRoutes.map(route => {
+            const xml = makeRte(route);
+            if (xml) rteCount++;
+            return xml;
+        }).filter(Boolean).join('');
 
-        const gpx = header + '\n' + wptsTargets + '\n' + wptsStakes + '\n' + wptsFinds + '\n' + trks + footer;
+        const footer = `\n</gpx>\n`;
+        const gpx = header + '\n' + wptsTargets + '\n' + wptsStakes + '\n' + wptsFinds + '\n' + rtes + '\n' + trks + footer;
+        const exportCounts = `${rteCount} route${rteCount === 1 ? '' : 's'}, ${trkCount} track${trkCount === 1 ? '' : 's'}, ${wptCountStakes} stake${wptCountStakes === 1 ? '' : 's'}, ${wptCountFinds} find${wptCountFinds === 1 ? '' : 's'}`;
 
         // GPX as text, to copy and paste into another app (no file needed)
         if (toText) {
@@ -10498,8 +10533,11 @@ return `
             const box = document.getElementById('gpx-text-out'); if (box) box.value = gpx;
             const wrap = document.getElementById('gpx-text-wrap'); if (wrap) wrap.classList.remove('hidden');
             log('GPX shown below as text, ready to copy.');
-            if (routeCount) log(`Planned routes not included in GPX: ${routeCount}. Use the dig ZIP backup to keep routes.`);
-            showMessage(routeCount ? 'GPX ready to copy. Planned routes are not included in GPX.' : 'GPX ready to copy.', 'success');
+            log(exportRoutes ? `Routes: ${rteCount}` : 'Routes: SKIPPED');
+            log(exportTracks ? `Tracks: ${trkCount}` : 'Tracks: SKIPPED');
+            log(exportStakes ? `Waypoints (stakes): ${wptCountStakes}` : 'Waypoints (stakes): SKIPPED');
+            log(exportFinds ? `Waypoints (finds): ${wptCountFinds}` : 'Waypoints (finds): SKIPPED');
+            showMessage(`GPX ready to copy: ${exportCounts}.`, 'success');
             return;
         }
 
@@ -10529,9 +10567,9 @@ return `
         log(exportStakes  ? `Waypoints (stakes): ${wptCountStakes}`  : `Waypoints (stakes): SKIPPED`);
         log(exportFinds   ? `Waypoints (finds): ${wptCountFinds}`    : `Waypoints (finds): SKIPPED`);
         log(exportTracks  ? `Tracks: ${trkCount}`                    : `Tracks: SKIPPED`);
-        if (routeCount) log(`Planned routes not included in GPX: ${routeCount}. Use the dig ZIP backup to keep routes.`);
+        log(exportRoutes  ? `Routes: ${rteCount}`                    : `Routes: SKIPPED`);
 
-        showMessage(routeCount ? 'GPX export complete. Planned routes are not included in GPX.' : 'GPX export complete.', 'success');
+        showMessage(`GPX export complete: ${exportCounts}.`, 'success');
     } catch (e) {
         console.error('GPX export failed:', e);
         log(`ERROR: ${e.message || 'Unknown error'}`);
@@ -10670,8 +10708,8 @@ function renderExportPage() {
             <div class="bg-white p-4 rounded-xl shadow-lg border-l-4 border-emerald-500">
                 <h4 class="text-lg font-semibold text-emerald-700 mb-2">Export Open Dig as GPX</h4>
                 <p class="text-sm text-gray-600 mb-3">
-                    This creates a <strong>.GPX file</strong> containing the currently open dig: its finds, stakes and timed tracks.
-                    Planned Routes are not included in GPX; use the dig ZIP backup to keep them.
+                    This creates a <strong>.GPX file</strong> containing the currently open dig: its finds, stakes, planned Routes and timed tracks.
+                    Planned Routes have no date or time. Tracks keep their real times.
                     This can be imported into many mapping apps.
                 </p>
 
@@ -10691,6 +10729,11 @@ function renderExportPage() {
                     <label class="flex items-center gap-2">
                         <input id="gpx-export-tracks" type="checkbox" checked class="h-4 w-4">
                         <span><strong>Export Tracks</strong></span>
+                    </label>
+
+                    <label class="flex items-center gap-2">
+                        <input id="gpx-export-routes" type="checkbox" checked class="h-4 w-4">
+                        <span><strong>Export Routes</strong></span>
                     </label>
                 </div>
 
@@ -10752,7 +10795,7 @@ function renderExportPage() {
             <div class="bg-white p-4 rounded-xl shadow-lg border-l-4 border-sky-500">
                 <h4 class="text-lg font-semibold text-sky-700 mb-2">Import GPX</h4>
                 <p class="text-sm text-gray-600 mb-3">
-                    Import a <strong>.gpx</strong> file containing waypoints and/or timed tracks. Waypoints come in as <strong>stakes</strong>: spots to check. Planned GPX routes are not imported yet.
+                    Import a <strong>.gpx</strong> file containing waypoints, planned routes and/or tracks. Waypoints come in as <strong>stakes</strong>: spots to check. Planned routes and untimed lines come in as dashed <strong>Routes</strong>; only a track with complete, increasing real times comes in as a Track.
                 </p>
 
                 <label class="flex items-center gap-2 text-sm text-gray-700 mb-3">
@@ -11266,13 +11309,7 @@ function processLiveGpsPosition(position) {
 }
 
 
-/** GPX by copy and paste. Planned routes (<rte>) are recognised separately and are not turned into timed Tracks. */
-function gpxRoutesAsTracks(t) {
-    return String(t || '').replace(/<rte\b[^>]*>([\s\S]*?)<\/rte>/gi, (m, inner) => {
-        const i = inner.search(/<rtept\b/i), head = i < 0 ? inner : inner.slice(0, i), pts = i < 0 ? '' : inner.slice(i);
-        return '<trk>' + head + '<trkseg>' + pts.replace(/<rtept\b/gi, '<trkpt').replace(/<\/rtept>/gi, '</trkpt>') + '</trkseg></trk>';
-    });
-}
+/** GPX by copy and paste. Planned routes (<rte>) are read as planned Routes. */
 /** Finds the GPX inside pasted text (an AI reply often has words or ``` marks around it). */
 function gpxCleanPasted(raw) {
     const t = String(raw || '');
@@ -11294,7 +11331,7 @@ function gpxImportPasted() {
     if (!String(raw || '').trim()) { showMessage('Paste some GPX into the box first.', 'error'); return; }
     const gpx = gpxCleanPasted(raw);
     if (!gpx) { showMessage("That doesn't look like GPX. It should start with <gpx or <?xml and end with </gpx>.", 'error'); return; }
-    const doc = new DOMParser().parseFromString(gpxRoutesAsTracks(gpx), 'application/xml');
+    const doc = new DOMParser().parseFromString(gpx, 'application/xml');
     if (doc.getElementsByTagName('parsererror').length) { showMessage('That GPX has a mistake in it, so it cannot be read. If it came from an AI, ask for it again, complete.', 'error'); return; }
     if (!/<(wpt|trkpt|rtept)\b/i.test(gpx)) { showMessage('That GPX has no points or routes in it.', 'error'); return; }
     const nm = ((gpx.match(/<metadata>[\s\S]*?<name>([\s\S]*?)<\/name>/i) || gpx.match(/<(?:trk|rte)>\s*<name>([\s\S]*?)<\/name>/i) || [])[1] || 'Pasted GPX')
@@ -11377,17 +11414,16 @@ async function handleGpxImport(event) {
             const wptCount = parsed?.waypoints?.length || 0;
             const trkCount = parsed?.tracks?.length || 0;
             const plannedCount = parsed?.plannedRoutes?.length || 0;
+            const skippedInvalidPoints = parsed?.skipped?.invalidPoints || 0;
+            const skippedInvalidLines = parsed?.skipped?.invalidLines || 0;
 
-            appendLog(`Detected: ${wptCount} waypoint(s), ${trkCount} timed track(s), ${plannedCount} planned route(s)`);
+            appendLog(`Detected: ${wptCount} waypoint(s), ${plannedCount} planned route(s), ${trkCount} timed track(s)`);
+            (parsed?.skipped?.details || []).forEach(line => appendLog(line));
+            if (skippedInvalidPoints) appendLog(`Skipped invalid point(s): ${skippedInvalidPoints}`);
 
-            if (!wptCount && !trkCount) {
-                if (plannedCount) {
-                    showMessageLong('That GPX contains a planned route. Planned GPX routes are not imported yet, so nothing was added and no times were invented.', 'warning', 7000);
-                    appendLog('Planned GPX route(s) not imported in this version. Design the route in Detekta, or import a timed GPX track.');
-                } else {
-                    showMessageLong('No waypoints or timed tracks found in this GPX.', 'warning', 5000);
-                    appendLog('Nothing to import (no <wpt> and no timed <trkpt> found).');
-                }
+            if (!wptCount && !trkCount && !plannedCount) {
+                showMessageLong('No valid waypoints, planned routes or timed tracks found in this GPX.', 'warning', 5000);
+                appendLog('Nothing to import (no valid <wpt>, <rte> or <trk> line found).');
                 return;
             }
 
@@ -11438,8 +11474,10 @@ async function handleGpxImport(event) {
             } else {
                 if (!Array.isArray(destSurvey.targets)) destSurvey.targets = [];
                 if (!Array.isArray(destSurvey.tracks)) destSurvey.tracks = [];
-                appendLog(`Merging into open survey: "${destSurvey.name}"`);
+                appendLog(`Merging into open dig: "${destSurvey.name}"`);
             }
+            normalizeSurveyRoutes(destSurvey);
+            appendLog(`Destination dig: "${destSurvey.name}"`);
 
             // ---- import waypoints -> targets ----
             let importedTargets = 0, importedStakes = 0;
@@ -11511,11 +11549,12 @@ async function handleGpxImport(event) {
                     createdAt: trk.points[0].timeMs,
                     isRecording: false,
                     isVisible: true,
-                    color: pickTrackColor(destSurvey.tracks.length),
+                    color: routeColourFromGpx(trk.extensions?.colour || trk.extensions?.color, destSurvey.tracks.length),
                     points: trk.points.map(p => ({
                         time: p.timeMs,
                         lat: p.lat,
                         lon: p.lon,
+                        ...(p.alt != null ? { alt: p.alt } : {}),
                         accuracy: (p.accuracy != null ? p.accuracy : null)
                     }))
                 };
@@ -11524,17 +11563,69 @@ async function handleGpxImport(event) {
                 importedTracks++;
             }
 
+            // ---- import planned routes ----
+            // Exact duplicate geometry already in the destination dig is
+            // skipped, whatever its name, so re-importing an exported file
+            // into the same dig does not pile up copies.
+            let importedRoutes = 0, skippedDuplicateRoutes = 0;
+            const routeGeometryKey = (points) => (points || [])
+                .map(pt => `${Number(pt.lat).toFixed(6)},${Number(pt.lon).toFixed(6)}`).join(';');
+            const existingRouteGeometry = new Set(ensureSurveyRoutes(destSurvey)
+                .map(route => routeGeometryKey(routePoints(route))).filter(Boolean));
+            for (const planned of (parsed.plannedRoutes || [])) {
+                const points = (planned.points || [])
+                    .map(pt => (pt.alt == null ? { lat: pt.lat, lon: pt.lon } : { lat: pt.lat, lon: pt.lon, alt: pt.alt }));
+                if (points.length < 2) continue;
+                const key = routeGeometryKey(points);
+                const plannedName = String(planned.name || '').trim();
+                if (existingRouteGeometry.has(key)) {
+                    skippedDuplicateRoutes++;
+                    appendLog(`Duplicate route skipped${plannedName ? `: "${plannedName}"` : ''} (already in "${destSurvey.name}").`);
+                    continue;
+                }
+                const route = {
+                    id: generateId(),
+                    name: plannedName || nextRouteName(destSurvey),
+                    description: String(planned.desc || '').trim(),
+                    color: routeColourFromGpx(planned.extensions?.colour || planned.extensions?.color,
+                        ensureSurveyRoutes(destSurvey).length),
+                    isVisible: true,
+                    points
+                };
+                ensureSurveyRoutes(destSurvey).push(route);
+                existingRouteGeometry.add(key);
+                importedRoutes++;
+                appendLog(`Route "${route.name}": planned, no times, in Routes for this dig.`);
+            }
+            if (importedRoutes) {
+                // Make the new Routes findable: layer and labels on.
+                if (!mapLayers.routes || !mapLayers.routeLabels) {
+                    mapLayers.routes = true;
+                    mapLayers.routeLabels = true;
+                    showMapRoutes = true;
+                    showMapRouteLabels = true;
+                    try { localStorage.setItem('detekta_map_layers', JSON.stringify(mapLayers)); } catch (e) {}
+                    appendLog('Routes map layer turned on so the imported route(s) show on the Map.');
+                }
+                routesPanelExpanded = true;
+            }
+
             destSurvey.dateLastChanged = Date.now();
             saveSurveysToLocalStorage();
 
+            const skippedTotal = skippedDuplicateRoutes + skippedInvalidLines;
             appendLog('---');
+            appendLog(`Destination dig: "${destSurvey.name}"`);
+            appendLog(`Imported routes:  ${importedRoutes}`);
+            appendLog(`Imported tracks:  ${importedTracks}`);
             appendLog(`Imported stakes:  ${importedStakes}`);
             if (importedTargets) appendLog(`Imported finds:   ${importedTargets}`);
-            appendLog(`Imported tracks:  ${importedTracks}`);
-            if (plannedCount) appendLog(`Planned GPX route(s) not imported: ${plannedCount}. No times were invented.`);
+            if (skippedDuplicateRoutes) appendLog(`Skipped duplicate routes: ${skippedDuplicateRoutes}`);
+            if (skippedInvalidLines) appendLog(`Skipped invalid lines: ${skippedInvalidLines}`);
+            if (skippedInvalidPoints) appendLog(`Skipped invalid points: ${skippedInvalidPoints}`);
 
             // Final message: success if full import, info + reason if stopped early
-            const baseMsg = `GPX imported: ${importedStakes} stake${importedStakes === 1 ? '' : 's'}${importedTargets ? ', ' + importedTargets + ' find' + (importedTargets === 1 ? '' : 's') : ''}, ${importedTracks} track${importedTracks === 1 ? '' : 's'}${plannedCount ? `. ${plannedCount} planned GPX route${plannedCount === 1 ? ' was' : 's were'} not imported` : ''}.`;
+            const baseMsg = `GPX imported into "${destSurvey.name}": ${importedRoutes} route${importedRoutes === 1 ? '' : 's'}, ${importedTracks} track${importedTracks === 1 ? '' : 's'}, ${importedStakes} stake${importedStakes === 1 ? '' : 's'}${importedTargets ? ', ' + importedTargets + ' find' + (importedTargets === 1 ? '' : 's') : ''}${skippedTotal ? `, ${skippedTotal} skipped` : ''}.`;
             if (stoppedEarly) {
                 appendLog(`NOTE: Import stopped early — ${stopReason}`);
                 showMessageLong(`${baseMsg} (Stopped early: ${stopReason})`, 'info', 7000);
@@ -11579,121 +11670,161 @@ async function handleGpxImport(event) {
         
 /**
  * GPX parser that is tolerant of namespaces and different exporters.
- * It does NOT require getElementsByTagNameNS; it matches by element.localName.
+ * It matches by element.localName and reads name/desc/time/ele only from
+ * direct children, so a point's name can never become its line's name.
+ * Planned <rte> lines and untimed/partly timed/out-of-order <trk> lines
+ * become planned Routes; only a <trk> whose every kept point has a real,
+ * strictly increasing time becomes a Track. Segment breaks are kept by
+ * returning each segment as its own Route or Track.
  */
 function parseGpxToObjects_Loose(gpxText) {
     const parser = new DOMParser();
     const xml = parser.parseFromString(gpxText, 'application/xml');
-
-    // Detect parse errors
     if (xml.getElementsByTagName('parsererror').length) {
         throw new Error('GPX XML parse error.');
     }
 
-    const allElements = Array.from(xml.getElementsByTagName('*'));
-
-    const firstChildText = (el, local) => {
-        if (!el) return '';
-        const child = Array.from(el.getElementsByTagName('*'))
-            .find(n => (n.localName || n.nodeName) === local);
+    const local = n => (n && (n.localName || n.nodeName)) || '';
+    const childrenNamed = (el, name) => el ? Array.from(el.children || []).filter(n => local(n) === name) : [];
+    const childText = (el, name) => {
+        const child = childrenNamed(el, name)[0];
         return child && child.textContent ? child.textContent.trim() : '';
     };
-
-    const parseExtensionsLoose = (el) => {
+    const childNumber = (el, name) => {
+        const t = childText(el, name);
+        if (!t) return null;
+        const v = Number(t);
+        return Number.isFinite(v) ? v : null;
+    };
+    const childTimeMs = (el) => {
+        const t = childText(el, 'time');
+        if (!t) return null;
+        const v = Date.parse(t);
+        return Number.isFinite(v) ? v : null;
+    };
+    const parseExtensions = (el) => {
         const out = {};
-        if (!el) return out;
-
-        const ext = Array.from(el.getElementsByTagName('*'))
-            .find(n => (n.localName || n.nodeName) === 'extensions');
+        const ext = childrenNamed(el, 'extensions')[0];
         if (!ext) return out;
-
         Array.from(ext.children || []).forEach(ch => {
-            const k = ch.localName || ch.nodeName;
+            const k = local(ch);
             const v = (ch.textContent || '').trim();
-            if (k && v) out[k] = v;
+            if (k && v && out[k] === undefined) out[k] = v;
+            // One level of nesting (some exporters wrap their values).
+            Array.from(ch.children || []).forEach(grand => {
+                const gk = local(grand);
+                const gv = (grand.textContent || '').trim();
+                if (gk && gv && out[gk] === undefined) out[gk] = gv;
+            });
         });
-
         return out;
     };
 
-    // metadata name
-    const metadata = allElements.find(n => (n.localName || n.nodeName) === 'metadata') || null;
-    const metadataName = metadata ? firstChildText(metadata, 'name') : '';
-
-    // waypoints
-    const wptEls = allElements.filter(n => (n.localName || n.nodeName) === 'wpt');
-    const waypoints = wptEls.map(wpt => {
-        const lat = Number(wpt.getAttribute('lat'));
-        const lon = Number(wpt.getAttribute('lon'));
-        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-
-        const name = firstChildText(wpt, 'name');
-        const desc = firstChildText(wpt, 'desc');
-        const timeStr = firstChildText(wpt, 'time');
-        const timeMs = timeStr ? Date.parse(timeStr) : null;
-
-        const extensions = parseExtensionsLoose(wpt);
-
+    const skipped = { invalidPoints: 0, invalidLines: 0, details: [] };
+    const validLatLon = (lat, lon) => Number.isFinite(lat) && Number.isFinite(lon)
+        && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
+    const parsePoint = (pt) => {
+        const lat = Number(pt.getAttribute('lat'));
+        const lon = Number(pt.getAttribute('lon'));
+        if (!validLatLon(lat, lon)) { skipped.invalidPoints++; return null; }
+        const ext = parseExtensions(pt);
+        const acc = (ext.accuracy != null && String(ext.accuracy).trim() !== '') ? Number(ext.accuracy) : null;
         return {
             lat, lon,
-            name, desc,
-            timeMs: (timeMs && !isNaN(timeMs)) ? timeMs : null,
-            extensions
+            timeMs: childTimeMs(pt),
+            alt: childNumber(pt, 'ele'),
+            accuracy: (acc != null && Number.isFinite(acc)) ? acc : null,
+            name: childText(pt, 'name'),
+            desc: childText(pt, 'desc')
         };
-    }).filter(Boolean);
+    };
 
-    // Planned routes are counted so the import can say plainly that they were
-    // not imported, instead of inventing times and calling them Tracks.
-    const rteEls = allElements.filter(n => (n.localName || n.nodeName) === 'rte');
-    const plannedRoutes = rteEls.map(rte => ({
-        name: firstChildText(rte, 'name') || '',
-        points: Array.from(rte.getElementsByTagName('*'))
-            .filter(n => (n.localName || n.nodeName) === 'rtept')
-            .map(pt => ({ lat: Number(pt.getAttribute('lat')), lon: Number(pt.getAttribute('lon')) }))
-            .filter(pt => Number.isFinite(pt.lat) && Number.isFinite(pt.lon))
-    })).filter(r => r.points.length);
+    const root = xml.documentElement;
+    const metadata = childrenNamed(root, 'metadata')[0] || null;
+    const metadataName = metadata ? childText(metadata, 'name') : '';
 
-    // tracks + points
-    const trkEls = allElements.filter(n => (n.localName || n.nodeName) === 'trk');
-    const allTracks = trkEls.map(trk => {
-        const name = firstChildText(trk, 'name') || '';
-        const desc = firstChildText(trk, 'desc') || '';
+    const waypoints = [];
+    for (const wpt of childrenNamed(root, 'wpt')) {
+        const lat = Number(wpt.getAttribute('lat'));
+        const lon = Number(wpt.getAttribute('lon'));
+        if (!validLatLon(lat, lon)) { skipped.invalidPoints++; continue; }
+        waypoints.push({
+            lat, lon,
+            name: childText(wpt, 'name'),
+            desc: childText(wpt, 'desc'),
+            timeMs: childTimeMs(wpt),
+            alt: childNumber(wpt, 'ele'),
+            extensions: parseExtensions(wpt)
+        });
+    }
 
-        const trkptEls = Array.from(trk.getElementsByTagName('*'))
-            .filter(n => (n.localName || n.nodeName) === 'trkpt');
-
-        const points = trkptEls.map(pt => {
-            const lat = Number(pt.getAttribute('lat'));
-            const lon = Number(pt.getAttribute('lon'));
-            if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-
-            const timeStr = firstChildText(pt, 'time');
-            const timeMs = timeStr ? Date.parse(timeStr) : null;
-
-            const ext = parseExtensionsLoose(pt);
-            const acc = (ext.accuracy != null && String(ext.accuracy).trim() !== '')
-                ? Number(ext.accuracy)
-                : null;
-
-            return {
-                lat, lon,
-                timeMs: (timeMs && !isNaN(timeMs)) ? timeMs : null,
-                accuracy: (acc != null && !isNaN(acc)) ? acc : null
-            };
-        }).filter(Boolean);
-
-        return { name, desc, points };
-    });
     const tracks = [];
-    allTracks.forEach(trk => {
-        if (!trk.points.length) return;
-        if (trk.points.every(pt => pt.timeMs)) tracks.push(trk);
-        else plannedRoutes.push({ name: trk.name, points: trk.points });
-    });
+    const plannedRoutes = [];
+    const segmentName = (baseName, index, total) => {
+        const base = String(baseName || '').trim();
+        if (!base) return '';
+        return total > 1 && index > 0 ? `${base} ${index + 1}` : base;
+    };
 
-    return { metadataName, waypoints, tracks, plannedRoutes };
+    // Planned routes: always Routes, whatever any point times say.
+    for (const rte of childrenNamed(root, 'rte')) {
+        const name = childText(rte, 'name');
+        const points = childrenNamed(rte, 'rtept').map(parsePoint).filter(Boolean)
+            .map(p => ({ lat: p.lat, lon: p.lon, alt: p.alt }));
+        if (points.length < 2) {
+            skipped.invalidLines++;
+            skipped.details.push(`Planned route${name ? ` "${name}"` : ''} skipped: fewer than two valid points.`);
+            continue;
+        }
+        plannedRoutes.push({
+            name, desc: childText(rte, 'desc'), points,
+            extensions: parseExtensions(rte), sourceKind: 'route'
+        });
+    }
+
+    // Recorded tracks, segment by segment.
+    for (const trk of childrenNamed(root, 'trk')) {
+        const name = childText(trk, 'name');
+        const desc = childText(trk, 'desc');
+        const extensions = parseExtensions(trk);
+        const segmentEls = childrenNamed(trk, 'trkseg');
+        const rawSegments = segmentEls.length
+            ? segmentEls.map(seg => childrenNamed(seg, 'trkpt'))
+            : [childrenNamed(trk, 'trkpt')];
+        const segments = rawSegments.map(pts => pts.map(parsePoint).filter(Boolean));
+        const keptSegments = [];
+        segments.forEach((points, i) => {
+            if (points.length >= 2) keptSegments.push(points);
+            else if (points.length === 1 || rawSegments[i].length) {
+                skipped.invalidLines++;
+                skipped.details.push(`Track${name ? ` "${name}"` : ''} segment ${i + 1} skipped: fewer than two valid points.`);
+            }
+        });
+        if (!keptSegments.length) continue;
+
+        // The whole <trk> is a Track only if every kept point, in order,
+        // has a real time and the times strictly increase. Otherwise the
+        // whole line is planned: each segment becomes its own Route and
+        // any partial times are stripped, never completed by invention.
+        const allPoints = keptSegments.flat();
+        const timesComplete = allPoints.every((pt, i) =>
+            pt.timeMs != null && (i === 0 || pt.timeMs > allPoints[i - 1].timeMs));
+
+        keptSegments.forEach((points, i) => {
+            const lineName = segmentName(name, i, keptSegments.length);
+            if (timesComplete) {
+                tracks.push({ name: lineName, desc, points, extensions, sourceKind: 'track' });
+            } else {
+                plannedRoutes.push({
+                    name: lineName, desc, extensions, sourceKind: 'track',
+                    points: points.map(p => ({ lat: p.lat, lon: p.lon, alt: p.alt }))
+                });
+            }
+        });
+    }
+
+    return { metadataName, waypoints, tracks, plannedRoutes, skipped };
 }
-
 
 
 /** If a waypoint <name> looks like a VDI number, use it. */
@@ -14989,7 +15120,31 @@ function routePointLatLon(p) {
     if (!p) return null;
     const lat = Array.isArray(p) ? Number(p[0]) : Number(p.lat);
     const lon = Array.isArray(p) ? Number(p[1]) : Number(p.lon);
-    return realLatLon(lat, lon) ? { lat, lon } : null;
+    if (!realLatLon(lat, lon)) return null;
+    const altRaw = Array.isArray(p) ? p[2] : (p.alt != null ? p.alt : p.ele);
+    const alt = (altRaw != null && String(altRaw).trim() !== '' && Number.isFinite(Number(altRaw))) ? Number(altRaw) : null;
+    return alt == null ? { lat, lon } : { lat, lon, alt };
+}
+function routeColourToHex(colour) {
+    const text = String(colour || '').trim();
+    const hex = /^#([0-9a-f]{6})$/i.exec(text);
+    if (hex) return '#' + hex[1].toUpperCase();
+    const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(text);
+    if (!rgb) return '';
+    return '#' + rgb.slice(1, 4).map(v => Math.max(0, Math.min(255, Number(v))).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+function routeColourFromGpx(value, fallbackIndex) {
+    const text = String(value || '').trim();
+    if (ROUTE_COLOURS.some(x => x.c === text)) return text;
+    const named = { blue:'#3B82F6', red:'#EF4444', green:'#22C55E', amber:'#F59E0B', orange:'#F59E0B', purple:'#A855F7', teal:'#14B8A6', pink:'#EC4899', slate:'#64748B', grey:'#64748B', gray:'#64748B', black:'#000000', white:'#FFFFFF', yellow:'#EAB308' };
+    let hex = routeColourToHex(text) || named[text.toLowerCase()] || '';
+    const short = /^#([0-9a-f]{3})$/i.exec(text);
+    if (short) hex = '#' + short[1].split('').map(ch => ch + ch).join('').toUpperCase();
+    if (hex) {
+        const match = ROUTE_COLOURS.find(x => routeColourToHex(x.c) === hex);
+        return match ? match.c : hex;
+    }
+    return ROUTE_COLOURS[Math.abs(Number(fallbackIndex) || 0) % ROUTE_COLOURS.length].c;
 }
 function routePoints(route) {
     return (route && Array.isArray(route.points) ? route.points : []).map(routePointLatLon).filter(Boolean);
@@ -15609,7 +15764,7 @@ function startRouteDesign(routeId) {
     if (route) {
         name = route.name || 'Route';
         color = route.color || color;
-        points = routePoints(route).map(p => ({ lat: p.lat, lon: p.lon }));
+        points = routePoints(route).map(p => (p.alt == null ? { lat: p.lat, lon: p.lon } : { lat: p.lat, lon: p.lon, alt: p.alt }));
         selectedRouteId = route.id;
     } else {
         const input = document.getElementById('plan-route-name');
@@ -15669,7 +15824,7 @@ function saveRouteDesign() {
     if (routeDesign.points.length < 2) { showMessage('Add at least two points before saving the route.', 'warning'); return; }
     const open = surveys.find(s => String(s.id) === String(routeDesign.digId));
     if (!open) { showMessage('That dig is no longer open, so the route was not saved.', 'error'); return; }
-    const points = routeDesign.points.map(p => ({ lat: p.lat, lon: p.lon }));
+    const points = routeDesign.points.map(p => (p.alt == null ? { lat: p.lat, lon: p.lon } : { lat: p.lat, lon: p.lon, alt: p.alt }));
     let route;
     if (routeDesign.routeId) {
         route = getRouteById(open, routeDesign.routeId);
