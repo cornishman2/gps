@@ -352,7 +352,7 @@ return maplibregl$1;
   html.hc #hc-toggle-btn { background: #000 !important; color: #fff !important; border-color: #000 !important; }
   html.hc #hc-toggle-btn * { color: #fff !important; }
 
-  /* Routes (V3.78): planned dashed lines and the design toolbar */
+  /* Routes (V3.78, lock/drag fix V3.79): planned dashed lines and the design toolbar */
   .route-design-toolbar { box-sizing: border-box; width: 100%; }
   .route-design-toolbar button { touch-action: manipulation; }
   .route-design-marker { -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
@@ -1481,7 +1481,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.78.0';         // change whenever you publish
+const APP_VERSION = '3.79.0';         // change whenever you publish
 const APP_BUILD = '2026-12-25';      // optional, you can keep as a date string
 
         
@@ -3411,7 +3411,7 @@ const TOURS = {
         { page: 'Compass', setup: () => { routesPanelExpanded = true; planRoutePanelExpanded = true; }, target: () => document.getElementById('routes-panel'),
           text: "Routes has its own panel below Log a find. Plan a route lets you give the route a name and colour, or leave the name blank and Detekta will call it Route 1, Route 2, and so on." },
         { page: 'Compass', setup: () => { routesPanelExpanded = true; planRoutePanelExpanded = true; }, target: () => document.querySelector('[onclick="startRouteDesign()"]'),
-          text: "Tap Design route on map, then tap the map to add points. Straight dashed lines join them. Drag a numbered point to move it. Drag a plus splitter to break a line and bend it. The toolbar shows the distance and has Undo, Last, Point, Clear, Cancel and Save." },
+          text: "Tap Design route on map, then tap the map to add points. Straight dashed lines join them. Drag a numbered point to move it. Drag a plus splitter to break a line and bend it. Designing keeps your map lock choice: locked, the map stays still while you drag points; unlocked, dragging a point still moves the point, and dragging empty map moves the map. The toolbar shows the distance and has Undo, Last, Point, Clear, Cancel and Save." },
         { page: 'Compass', setup: () => { routesPanelExpanded = true; planRoutePanelExpanded = false; }, target: () => document.querySelector('[onclick^="followRoute"]') || document.getElementById('routes-panel'),
           text: "Tap Follow route when you are ready to search it. Detekta starts ordinary tracking and creates a Track linked to the route. The dashed route stays for another day. Reverse follows it from the other end." },
         { text: "A track is a line on the map showing where you walked. Over time, your tracks show which parts of a field you've searched, and which you haven't." },
@@ -3935,7 +3935,7 @@ function renderHelpPage() {
         <p class="text-sm font-bold text-gray-700 mb-1">Routes</p>
         <p class="text-sm text-gray-700 mb-2">A <strong>Route</strong> is planned ground: it has no date or time and is drawn as a dashed line, with <strong>S</strong> at the start and <strong>F</strong> at the finish. A <strong>Track</strong> is where you actually went, with real dates and times, and is drawn solid.</p>
         <p class="text-sm text-gray-700 mb-2">Open <strong>Routes</strong> below Log a find, then <strong>Plan a route</strong>. Give it a name and colour if you like. If you leave the name blank, Detekta calls it <strong>Route 1</strong>, <strong>Route 2</strong>, and so on in that dig. Tap <strong>Design route on map</strong>, then tap the map to add points. Straight dashed lines join them and the distance is shown as you work.</p>
-        <p class="text-sm text-gray-700 mb-2">Tap a numbered point to select it; it turns orange. Drag it to move it. Drag a <strong>+</strong> splitter in the middle of a line to break that line into two and bend it. One finger moves the map and two fingers pinch to zoom. The toolbar under the map has <strong>Undo</strong>, <strong>Last</strong>, <strong>Point</strong>, <strong>Clear</strong>, <strong>Cancel</strong> and <strong>Save route</strong>. In full screen the same toolbar sits above Log a find.</p>
+        <p class="text-sm text-gray-700 mb-2">Tap a numbered point to select it; it turns orange. Drag it to move it. Drag a <strong>+</strong> splitter in the middle of a line to break that line into two and bend it. Designing or editing keeps your map lock choice. With the map locked it cannot move or zoom, but taps still add points and dragging a point or splitter still moves it. With the map unlocked, dragging a point or splitter moves that point, dragging empty map moves the map, and two fingers pinch to zoom. The padlock still works while designing. The toolbar under the map has <strong>Undo</strong>, <strong>Last</strong>, <strong>Point</strong>, <strong>Clear</strong>, <strong>Cancel</strong> and <strong>Save route</strong>. In full screen the same toolbar sits above Log a find.</p>
         <p class="text-sm text-gray-700 mb-2">Each saved route can be shown or hidden, tapped to centre it, followed, edited, renamed or deleted. Delete asks inside the route card, not in a pop-up. While you edit a route’s points, its old saved line is hidden so you only see the line you are changing. Cancel puts the old line back exactly. Save replaces it once.</p>
         <p class="text-sm text-gray-700 mb-3">Tap <strong>Follow route</strong> to start ordinary tracking in the open dig. Detekta creates a normal Track linked to the route, while the dashed route stays ready to use again. <strong>Reverse</strong> follows from the finish end. While following, Detekta shows the route name, distance remaining and how far you are from the line when GPS is available. Stop or finish tracking to end following; the Route remains. Finds and stakes you log belong to the dig and Track as usual, not to the planned Route. Routes also show read-only in Explore; design and follow them from the Map.</p>
 
@@ -14827,7 +14827,7 @@ async function confirmInlineStakeDelete(stakeId) {
 
 
 // =====================================================================
-// ROUTES (V3.78)
+// ROUTES (V3.78; V3.79 keeps the user's map lock while designing/editing)
 // A Route is planned: straight dashed lines between points tapped on the
 // map, with no date or time. A Track is where you actually went, with real
 // dates and times. Following a Route starts ordinary tracking and creates
@@ -14843,9 +14843,10 @@ let planRouteColour = 'rgba(34,197,94,0.9)';
 let routeRenameId = null;
 let routeDeleteId = null;
 let selectedRouteId = null;
-let routeDesign = null;          // { digId, routeId, name, color, points, selected, selectedKind, status, undo, wasLocked, toolbarCollapsed }
+let routeDesign = null;          // { digId, routeId, name, color, points, selected, selectedKind, status, undo, toolbarCollapsed }
 let routeDesignPointer = null;   // finger currently selecting/dragging a point or splitter
 let routeDesignTap = null;       // possible tap-to-add-point, cancelled by a pan or pinch
+let routeDesignActivePointers = new Set();  // fingers on the map while designing (multi-touch cancels tap-to-add)
 const routeGeometryCache = new Map();
 
 const ROUTE_COLOURS = [
@@ -15418,10 +15419,10 @@ function startRouteDesign(routeId) {
         selectedKind: null,
         status: route ? 'Editing the dashed line. Cancel puts the saved route back exactly.' : '',
         undo: [],
-        wasLocked: !!mapLocked,
         toolbarCollapsed: false
     };
-    mapLocked = false;   // designing needs one-finger pan and pinch zoom; restored on save/cancel
+    // V3.79: keep the user's lock choice. Locked stays locked (points still
+    // drag); unlocked stays unlocked (point drags still win over map pan).
     lockPick = false;
     if (route && points.length) {
         const lat = points.reduce((a, p) => a + p.lat, 0) / points.length;
@@ -15436,17 +15437,16 @@ function startRouteDesign(routeId) {
     rerenderCompassIfActive();
     setTimeout(scrollRouteDesignIntoView, 80);
     setTimeout(scrollRouteDesignIntoView, 750);
-    showMessage('Tap the map to add points. Drag the map to move it, pinch to zoom.', 'info');
+    showMessage(mapLocked ? 'Map locked. Tap to add points; drag a point to move it. Tap the padlock to unlock.' : 'Tap the map to add points. Drag a point to move it; drag empty map to move the map, pinch to zoom.', 'info');
 }
 function endRouteDesign() {
     if (!routeDesign) return;
-    const wasLocked = routeDesign.wasLocked;
     routeDesign = null;
     routeDesignPointer = null;
     routeDesignTap = null;
+    routeDesignActivePointers.clear();
     mapGestureActive = false;
-    mapLocked = !!wasLocked;
-    try { localStorage.setItem('detekta_map_locked', mapLocked ? '1' : '0'); } catch (e) {}
+    // V3.79: leave the lock exactly as the user last set it.
 }
 function cancelRouteDesign() {
     if (!routeDesign) return;
@@ -15673,8 +15673,22 @@ document.addEventListener('pointerdown', (e) => {
     if (!routeDesign || currentPage !== 'Compass') return;
     const container = e.target && e.target.closest ? e.target.closest('#target-map-container') : null;
     if (!container || (e.target.closest && e.target.closest('button'))) return;
+    routeDesignActivePointers.add(e.pointerId);
     if (routeDesignPointer && routeDesignPointer.id !== e.pointerId) {
-        // Second finger while holding a marker: put the marker back and pinch.
+        // Second finger while holding a marker: put the marker back. Unlocked,
+        // the two fingers pinch; locked, the map must not move or zoom at all.
+        if (mapLocked) {
+            const first = routeDesignPointer;
+            if (first.inserted) routeDesign.points.splice(first.index, 1);
+            else if (first.kind === 'point' && first.orig) routeDesign.points[first.index] = first.orig;
+            routeDesignPointer = null;
+            routeDesignTap = null;
+            mapGestureActive = false;
+            updateRouteDesignOverlayDom();
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            return;
+        }
         const first = routeDesignPointer;
         if (first.inserted) routeDesign.points.splice(first.index, 1);
         else if (first.kind === 'point' && first.orig) routeDesign.points[first.index] = first.orig;
@@ -15693,7 +15707,14 @@ document.addEventListener('pointerdown', (e) => {
         } catch (err) {}
         updateRouteDesignOverlayDom();
         e.preventDefault();
-        e.stopPropagation();
+        e.stopImmediatePropagation();
+        return;
+    }
+    if (routeDesignActivePointers.size > 1) {
+        // Second finger on empty map: this is a pinch (unlocked) or nothing
+        // (locked), never a tap-to-add.
+        routeDesignTap = null;
+        if (mapLocked) { e.preventDefault(); e.stopImmediatePropagation(); }
         return;
     }
     let nearest = null;
@@ -15724,8 +15745,14 @@ document.addEventListener('pointerdown', (e) => {
         };
         mapGestureActive = true;   // no GPS/Map redraw can rebuild this marker under the finger
         routeDesignSelect(nearest.kind, nearest.index, true);
+        // V3.79: this handler and the map-pan handler are both capture
+        // listeners on document, so stopPropagation() did NOT stop the pan
+        // listener and the map dragged with the point. Stop it outright,
+        // clear any pan state, and capture the pointer to the map.
+        try { fsPointers.delete(e.pointerId); if (!fsPointers.size) fsGesture = null; } catch (err) {}
+        try { container.setPointerCapture(e.pointerId); } catch (err) {}
         e.preventDefault();
-        e.stopPropagation();
+        e.stopImmediatePropagation();
         return;
     }
     routeDesignTap = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t: Date.now(), moved: false };
@@ -15741,7 +15768,7 @@ document.addEventListener('pointermove', (e) => {
     drag.lastY = e.clientY;
     if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 12) {
         e.preventDefault();
-        e.stopPropagation();
+        e.stopImmediatePropagation();
         return;
     }
     if (!drag.snapshotTaken) {
@@ -15758,10 +15785,24 @@ document.addEventListener('pointermove', (e) => {
             drag.index = drag.index + 1;
             drag.kind = 'point';
             drag.inserted = true;
+            // V3.79: do not rebuild markers under the finger. Turn the dragged
+            // splitter marker into the new point marker and renumber the
+            // markers after it in place; the two new splitters appear when
+            // the finger lifts and the map redraws.
+            document.querySelectorAll('.route-design-marker').forEach(el => {
+                const k = el.dataset.kind, ix = Number(el.dataset.index);
+                if (k === 'splitter' && ix === drag.index - 1) {
+                    el.dataset.kind = 'point';
+                    el.dataset.index = String(drag.index);
+                    el.setAttribute('aria-label', 'Route point ' + (drag.index + 1));
+                    const face = el.querySelector('.route-design-face');
+                    if (face) { face.textContent = String(drag.index + 1); face.style.background = '#f97316'; face.style.color = '#ffffff'; }
+                } else if (ix >= drag.index) {
+                    el.dataset.index = String(ix + 1);
+                }
+            });
             routeDesignSelect('point', drag.index, false);
             routeDesign.status = 'Point ' + (drag.index + 1) + ' added — drag it to bend the line.';
-            // The new point needs its own marker and two new splitters.
-            drawCompassOnceKeepingScroll();
             mapGestureActive = true;
         }
     }
@@ -15772,10 +15813,11 @@ document.addEventListener('pointermove', (e) => {
         updateRouteDesignOverlayDom();
     }
     e.preventDefault();
-    e.stopPropagation();
+    e.stopImmediatePropagation();
 }, true);
 function routeDesignPointerEnd(e) {
     if (!routeDesign) return;
+    routeDesignActivePointers.delete(e.pointerId);
     const drag = routeDesignPointer;
     if (drag && drag.id === e.pointerId) {
         routeDesignPointer = null;
@@ -15786,15 +15828,16 @@ function routeDesignPointerEnd(e) {
                 : 'Point ' + (drag.index + 1) + ' moved.';
             syncRouteDesignToolbar();
             try { fsSuppressClick = true; setTimeout(() => { fsSuppressClick = false; }, 350); } catch (err) {}
+            if (drag.inserted) drawCompassOnceKeepingScroll();   // new splitters + renumbered markers
         }
         e.preventDefault();
-        e.stopPropagation();
+        e.stopImmediatePropagation();
         return;
     }
     const tap = routeDesignTap;
     if (tap && tap.id === e.pointerId) {
         routeDesignTap = null;
-        if (e.type === 'pointerup' && !tap.moved && Date.now() - tap.t < 800
+        if (e.type === 'pointerup' && !tap.moved && routeDesignActivePointers.size === 0 && Date.now() - tap.t < 800
             && !(typeof fsGesture !== 'undefined' && fsGesture && fsGesture.pinch)) {
             const ll = routeScreenToLatLon(e.clientX, e.clientY);
             if (ll && realLatLon(ll.lat, ll.lon)) {
@@ -16348,14 +16391,14 @@ function gpsFixOrWarn() {
     showMessage("No GPS fix yet. Wait for your blue dot, then log it.", 'error');
     return false;
 }
-function toggleMapLock() { if (typeof routeDesign !== 'undefined' && routeDesign) { showMessage('Save or cancel the route design before locking the map.', 'warning'); return; } setMapLocked(!mapLocked); }
+function toggleMapLock() { setMapLocked(!mapLocked); }   // V3.79: padlock works while designing/editing a route too
 // V3.51: the map starts locked (until you choose otherwise). If you try to drag sideways or pinch a locked map, say how to unlock it.
 (function () {
     let st = null, last = 0;
     const hint = () => { const n = Date.now(); if (n - last < 30000) return; last = n; showMessage('Map locked — tap the padlock to move or zoom it.', 'info'); };
     const onMap = e => e.target && e.target.closest && e.target.closest('#place-map-container,#target-map-container');
     document.addEventListener('touchstart', e => {
-        st = null; if (!mapLocked || !onMap(e)) return;
+        st = null; if (!mapLocked || !onMap(e) || (typeof routeDesign !== 'undefined' && routeDesign)) return;
         if (e.touches.length > 1) { hint(); return; }
         st = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     }, { passive: true, capture: true });
