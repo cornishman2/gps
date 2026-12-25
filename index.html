@@ -351,6 +351,14 @@ return maplibregl$1;
 
   html.hc #hc-toggle-btn { background: #000 !important; color: #fff !important; border-color: #000 !important; }
   html.hc #hc-toggle-btn * { color: #fff !important; }
+
+  /* Routes (V3.78): planned dashed lines and the design toolbar */
+  .route-design-toolbar { box-sizing: border-box; width: 100%; }
+  .route-design-toolbar button { touch-action: manipulation; }
+  .route-design-marker { -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  html.hc .route-design-toolbar { border-top: 3px solid #000 !important; }
+  html.hc .route-design-toolbar button { border: 2px solid #000 !important; }
+  html.hc .route-design-face { border-color: #000 !important; }
 </style>
 <script>
   // Apply high contrast before the page draws, so there is no flash of the normal colours
@@ -1473,8 +1481,8 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.77.0';         // change whenever you publish
-const APP_BUILD = '2026-12-24';      // optional, you can keep as a date string
+const APP_VERSION = '3.78.0';         // change whenever you publish
+const APP_BUILD = '2026-12-25';      // optional, you can keep as a date string
 
         
 // --- GLOBAL STATE & INITIALIZATION ---
@@ -1516,10 +1524,9 @@ let compassQuickTargetIdDraft = '';
 
 // Map layer toggles (UI checkboxes on Compass/Map page)
 // These affect what is DRAWN, but NOT the bounds/auto-zoom calculation.
-// V3.64: four groups only - Scheduled Monuments (remembered separately),
-// Tracks, Finds and Stakes, each with its own Labels tick. Choices are
-// remembered between visits.
-const MAP_LAYER_DEFAULTS = { tracks: true, trackLabels: true, finds: true, findLabels: true, stakes: true, stakeLabels: true };
+// Scheduled Monuments (remembered separately), then Tracks, Routes, Finds
+// and Stakes, each with its own Labels tick. Choices are remembered.
+const MAP_LAYER_DEFAULTS = { tracks: true, trackLabels: true, routes: true, routeLabels: true, finds: true, findLabels: true, stakes: true, stakeLabels: true };
 function loadMapLayers() {
     const out = Object.assign({}, MAP_LAYER_DEFAULTS);
     try {
@@ -1534,6 +1541,7 @@ let mapLayers = loadMapLayers();
 let showMapStakes  = mapLayers.stakes; // Stakes are targets with VDI -100
 let showMapFinds   = mapLayers.finds;
 let showMapTracks  = mapLayers.tracks;
+let showMapRoutes  = mapLayers.routes;
 let mapToolsExpanded = false; // "More map tools" panel on the Map page
 let stakesPanelExpanded = false; // Stakes list at the bottom of the Map page
 let stakeRenameId = null;        // stake being renamed in that list
@@ -1544,12 +1552,15 @@ let selectedStakeId = null;      // last stake centred from that list
 let showMapFindLabels   = mapLayers.findLabels;
 let showMapTrackLabels  = mapLayers.trackLabels;
 let showMapStakeLabels  = mapLayers.stakeLabels;
+let showMapRouteLabels  = mapLayers.routeLabels;
 
 function setMapLayer(key, on) {
     if (!Object.prototype.hasOwnProperty.call(MAP_LAYER_DEFAULTS, key)) return;
     mapLayers[key] = !!on;
     showMapTracks = mapLayers.tracks;
     showMapTrackLabels = mapLayers.trackLabels;
+    showMapRoutes = mapLayers.routes;
+    showMapRouteLabels = mapLayers.routeLabels;
     showMapFinds = mapLayers.finds;
     showMapFindLabels = mapLayers.findLabels;
     showMapStakes = mapLayers.stakes;
@@ -3318,9 +3329,9 @@ const TOURS = {
         { page: 'Home', target: () => document.getElementById('active-surveys-list'),
           text: "Your other digs are listed below, with your folders first. Tap a dig to open it: at the bottom you can rename it, put it in a folder, back it up or archive it, which keeps the list tidy as you collect permissions." },
         { page: 'Compass', target: () => tourVisible('#target-map-container'),
-          text: "This is the Map tab. It shows the open dig: your finds, stakes, tracks, and your position as a blue dot. Pinch to zoom in and out, and drag to move around. When you start Detekta within 1 km of your open dig, it opens straight on the Map. Anywhere else, it opens on the tab you last used." },
+          text: "This is the Map tab. It shows the open dig: your finds, stakes, dashed planned routes, solid tracks, and your position as a blue dot. Pinch to zoom in and out, and drag to move around. When you start Detekta within 1 km of your open dig, it opens straight on the Map. Anywhere else, it opens on the tab you last used." },
         { page: 'Compass', setup: () => { findButtonsMin = false; }, target: () => { const b = TOUR_FINDBTN(); return b ? b.closest('.rounded-xl') : null; },
-          text: "Below the map, Log a find has three buttons: Junk, Photo and Stake. Junk logs junk straight away. Photo opens the camera and saves a kept find. Stake drops a marker named Stake. Detekta saves the spot where you are standing." },
+          text: "Below the map, Log a find has three buttons: Junk, Photo and Stake. Junk logs junk straight away. Photo opens the camera and saves a kept find. Stake drops a marker named Stake 1, Stake 2, and so on. Detekta saves the spot where you are standing." },
         { page: 'Finds', target: () => document.getElementById('finds-list'),
           text: "This is the Finds tab. It lists everything you've found, newest first, from all your digs." },
         { page: 'Finds', setup: () => { expandedFindIds.delete('__tf1'); }, target: () => { const c = TOUR_FC('__tf1'), i = c && c.querySelector('.fa-chevron-down, .fa-chevron-up'); return i || c; },
@@ -3393,9 +3404,16 @@ const TOURS = {
         { page: 'Compass', setup: () => { try { if (isMapFullscreen) exitMapFullscreen(); } catch (e) {} }, target: () => tourVisible('#target-map-container'),
           text: "Tap a find's pin on the map, and a small card shows its photo, name, type and status. Tap Photo to add another photo, or Edit to open the find, where you can change anything. Tap the pin again to close the card." },
         { page: 'Compass', target: () => tourVisible('#target-map-container'),
-          text: "Back on the normal screen, Log a find and the Grid are below the map. More map tools holds Map layers, Current GPS and Tracks for this dig. The Stakes list is at the very bottom. That is the map buttons." }
+          text: "Back on the normal screen, Log a find, Routes and the Grid are below the map. More map tools holds Map layers, Current GPS and Tracks for this dig. The Stakes list is at the very bottom. That is the map buttons." }
     ] },
-    tracks: { title: 'Tracks & sessions', mins: 3, icon: 'fa-route', steps: [
+    tracks: { title: 'Routes & tracks', mins: 4, icon: 'fa-route', steps: [
+        { text: "A Route is planned: it has no date or time. A Track is where you actually went, with real dates and times. Routes are dashed lines. Tracks are solid lines." },
+        { page: 'Compass', setup: () => { routesPanelExpanded = true; planRoutePanelExpanded = true; }, target: () => document.getElementById('routes-panel'),
+          text: "Routes has its own panel below Log a find. Plan a route lets you give the route a name and colour, or leave the name blank and Detekta will call it Route 1, Route 2, and so on." },
+        { page: 'Compass', setup: () => { routesPanelExpanded = true; planRoutePanelExpanded = true; }, target: () => document.querySelector('[onclick="startRouteDesign()"]'),
+          text: "Tap Design route on map, then tap the map to add points. Straight dashed lines join them. Drag a numbered point to move it. Drag a plus splitter to break a line and bend it. The toolbar shows the distance and has Undo, Last, Point, Clear, Cancel and Save." },
+        { page: 'Compass', setup: () => { routesPanelExpanded = true; planRoutePanelExpanded = false; }, target: () => document.querySelector('[onclick^="followRoute"]') || document.getElementById('routes-panel'),
+          text: "Tap Follow route when you are ready to search it. Detekta starts ordinary tracking and creates a Track linked to the route. The dashed route stays for another day. Reverse follows it from the other end." },
         { text: "A track is a line on the map showing where you walked. Over time, your tracks show which parts of a field you've searched, and which you haven't." },
         { page: 'Compass', target: () => document.getElementById('track-toggle-btn'),
           text: "Tap Start tracking when you start detecting, and Stop when you finish. Each track is one session." },
@@ -3415,7 +3433,7 @@ const TOURS = {
         { page: 'Compass', target: () => { const b = document.getElementById('track-toggle-btn'); return b ? b.parentElement : null; },
           text: "While you are tracking, tap Pocket beside Stop. In full screen, the button says Pocket lock. You can also tap the padlock on the map and choose Pocket lock. Tap it before you put the phone away." },
         { page: 'Compass', setup: () => { try { pocketLock(true); } catch (e) {} }, target: () => document.getElementById('pocket-lock-info'),
-          text: "It shows the live map with your track being drawn. The time and date are the same size, and it clearly says whether you are tracking. It ignores every touch except its Photo, Finish tracking and padlock buttons." },
+          text: "It shows the live map with your track being drawn. If you are following a route, the dashed planned route and following status show too, while your actual track stays solid. The time and date are the same size, and it clearly says whether you are tracking. It ignores every touch except its Photo, Finish tracking and padlock buttons." },
         { page: 'Compass', target: () => document.getElementById('pocket-unlock'),
           text: "Photo is always shown and photographs a kept find without unlocking. While tracking, hold Finish tracking for three seconds to finish and save the track and unlock. To unlock without finishing, hold the padlock for three seconds." },
         { page: 'Settings', setup: () => { try { pocketLock(false); } catch (e) {} }, target: () => { const c = document.querySelector('input[onchange="setPocketAutoLockEnabled(this.checked)"]'); return c ? c.closest('label') : null; },
@@ -3464,7 +3482,7 @@ const TOURS = {
         { page: 'Export', target: () => TOUR_H('h4', /Export Photo Gallery/),
           text: "Export Photo Gallery downloads all the dig's photos in one go, to keep or to share." },
         { page: 'Export', target: () => TOUR_H('h4', /Export Open Dig as GPX/),
-          text: "GPX saves finds and tracks in a format that other mapping apps and GPS devices understand.", say: "G P X saves finds and tracks in a format that other mapping apps and G P S devices understand." },
+          text: "GPX saves stakes, finds and timed tracks for other mapping apps. Planned routes stay in the dig ZIP backup, not in GPX.", say: "G P X saves finds and tracks in a format that other mapping apps and G P S devices understand." },
         { page: 'Export', target: () => TOUR_H('h4', /Import Dig \(ZIP or JSON\)/),
           text: "Import brings a dig back from a ZIP file, for example on a new phone, or a dig a friend has sent you.", say: "Import brings a dig back from a zip file, for example on a new phone, or a dig a friend has sent you." },
         { page: 'Home', setup: () => { expandedSurveyIds.add('__tour'); }, target: () => document.querySelector('[onclick="shareSurveyAsZip()"]') || TOUR_DIG(),
@@ -3504,6 +3522,8 @@ function tourMakePracticeDig() {
             let bits = ''; for (let r = 0; r < sz; r++) for (let q = 0; q < sz; q++) bits += (r < 6 || (r === 6 && q < 8)) ? '1' : '0';
             return { enabled: true, sizeM: sz, centerLat: cl, centerLon: co, swLat: cl - 7.5 / 110574, swLon: co - 7.5 / k, originLat: cl, originLon: co, rotationDeg: 0, coverageBits: bits }; })(),
         gridTileCompletedAreas: [],
+        routes: [{ id: '__rt1', name: 'Route 1', color: 'rgba(34,197,94,0.9)', isVisible: true,
+                   points: [pts[0], pts[7], pts[15], pts[23], pts[31], pts[40]].map(q => ({ lat: q.lat, lon: q.lon })) }],
         tracks: [{ id: '__tk1', name: 'Session · today', createdAt: now - 40 * 60000, isRecording: false, isVisible: true, color: 'rgba(59,130,246,0.9)', auto: true, points: pts }] };
 }
 function tourMakePracticeFinds() {
@@ -3517,13 +3537,14 @@ function tourStart(id, auto, queue) {
     if (!TOURS[id]) return;
     if (tourState) tourEnd(false);
     try { if (isAnyTrackRecording()) { showMessage('Stop tracking before starting a tour.', 'error'); return; } } catch (e) {}
+    try { if (typeof routeDesign !== 'undefined' && routeDesign) { showMessage('Save or cancel the route design before starting a tour.', 'error'); return; } } catch (e) {}
     try { localStorage.setItem('detekta_tour_offered', '1'); } catch (e) {}
     const prevOpen = surveys.find(m => m.status === 'Open');
     if (prevOpen) prevOpen.status = 'Active';
     surveys.push(tourMakePracticeDig());
     finds = (Array.isArray(finds) ? finds : []).concat(tourMakePracticeFinds());
     tourState = { id, i: 0, auto: !!auto, queue: queue || [], prevOpenId: prevOpen ? prevOpen.id : null, timer: 0, prevPage: currentPage, prevExpanded: new Set(expandedSurveyIds),
-        ui: { tracksPanelExpanded, mapToolsExpanded, findButtonsMin, findsFilterExpanded, newSurveyPanelOpen, expandedFindIds: new Set(expandedFindIds), tileGridExpanded, fsTopMin, fsFindMin } };
+        ui: { tracksPanelExpanded, mapToolsExpanded, findButtonsMin, findsFilterExpanded, newSurveyPanelOpen, expandedFindIds: new Set(expandedFindIds), tileGridExpanded, fsTopMin, fsFindMin, routesPanelExpanded, planRoutePanelExpanded } };
     tileGridExpanded = true; fsTopMin = false; fsFindMin = false;
     expandedSurveyIds.delete('__tour'); expandedSurveyIds.add('__seen___tour');
     findButtonsMin = false;
@@ -3545,7 +3566,7 @@ function tourEnd(finished) {
     try { if (isMapFullscreen) exitMapFullscreen(); } catch (e) {}
     fsBgPanelOpen = false;
     if (st.ui) { tileGridExpanded = st.ui.tileGridExpanded; fsTopMin = st.ui.fsTopMin; fsFindMin = st.ui.fsFindMin; }
-    if (st.ui) { tracksPanelExpanded = st.ui.tracksPanelExpanded; mapToolsExpanded = st.ui.mapToolsExpanded; findButtonsMin = st.ui.findButtonsMin; findsFilterExpanded = st.ui.findsFilterExpanded; newSurveyPanelOpen = st.ui.newSurveyPanelOpen; expandedFindIds = st.ui.expandedFindIds; }
+    if (st.ui) { tracksPanelExpanded = st.ui.tracksPanelExpanded; mapToolsExpanded = st.ui.mapToolsExpanded; findButtonsMin = st.ui.findButtonsMin; findsFilterExpanded = st.ui.findsFilterExpanded; newSurveyPanelOpen = st.ui.newSurveyPanelOpen; expandedFindIds = st.ui.expandedFindIds; routesPanelExpanded = !!st.ui.routesPanelExpanded; planRoutePanelExpanded = !!st.ui.planRoutePanelExpanded; routeRenameId = null; routeDeleteId = null; }
     exploreStakeBoxOpen = false;
     const el = document.getElementById('tour-layer'); if (el) el.remove();
     window.removeEventListener('resize', tourPlace); window.removeEventListener('scroll', tourPlace, true);
@@ -3817,7 +3838,7 @@ function renderHelpPage() {
       <p class="text-sm text-gray-500 mb-2">Detekta V${String(APP_VERSION).replace(/\.0$/, '')} – A Metal Detecting App</p>
       <p class="text-sm text-gray-700 mb-4">
         Detekta is a field-logging app for metal detectorists.
-        Your digs, finds, tracks and photos are stored only on your device, and the app works without signal.
+        Your digs, finds, routes, tracks and photos are stored only on your device, and the app works without signal.
         Map backgrounds, place search and Scheduled Monument boundaries are fetched from the internet when you use them.
       </p>
 
@@ -3827,7 +3848,7 @@ function renderHelpPage() {
         <p class="text-sm text-gray-700 mb-2">The five tabs along the bottom (across the top on larger screens) are:</p>
         <div class="space-y-1 text-sm text-gray-700">
           <div><i class="fas fa-flag text-primary mr-2"></i><strong>Digs</strong> — start, open and manage your digs</div>
-          <div><i class="fas fa-map-marked-alt text-primary mr-2"></i><strong>Map</strong> — field view, tracking, and Junk · Photo · Stake</div>
+          <div><i class="fas fa-map-marked-alt text-primary mr-2"></i><strong>Map</strong> — field view, planned Routes, tracking, and Junk · Photo · Stake</div>
           <div><i class="fas fa-trophy text-primary mr-2"></i><strong>Finds</strong> — every find from every dig</div>
           <div><i class="fas fa-binoculars text-primary mr-2"></i><strong>Explore</strong> — search a dig or place, look over maps and LiDAR, drop research stakes</div>
           <div><i class="fas fa-ellipsis-h text-primary mr-2"></i><strong>More</strong> — Settings, Export &amp; Import, and Help</div>
@@ -3877,8 +3898,8 @@ function renderHelpPage() {
       <!-- MAP PAGE -->
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-compass"></i> Map Page — Dig Map</h3>
-        <p class="text-sm text-gray-700 mb-3">The main field screen. Shows a north-up plot of all finds, stakes and recorded tracks for the open dig. The dig name and its find, stake and track counts are shown above the map. If no dig is open, the page shows a prompt directing you to the Digs page to open or create one.</p>
-        <p class="text-sm text-gray-700 mb-3">Above the map are <strong>Start tracking</strong>, or <strong>Stop</strong> and <strong>Pocket</strong> while tracking. Below the map are <strong>Log a find</strong> and the <strong>Grid</strong> panel. <strong>More map tools</strong> opens Map layers, Current GPS and Tracks for this dig. Tap the <i class="fas fa-expand"></i> button in the corner for <strong>full screen</strong>: the map fills the screen, tracking controls stay at the top, Pocket lock sits beside Stop while tracking, and Log a find stays at the bottom. Drag to move the map and pinch to zoom. In full screen, the top controls and Log a find can shrink to thin bars; tap a bar to open it again. Tap <i class="fas fa-compress"></i>, or use Back, to return.</p>
+        <p class="text-sm text-gray-700 mb-3">The main field screen. Shows a north-up plot of all finds, stakes, dashed planned routes and solid recorded tracks for the open dig. The dig name and its find, stake, route and track counts are shown above the map. If no dig is open, the page shows a prompt directing you to the Digs page to open or create one.</p>
+        <p class="text-sm text-gray-700 mb-3">Above the map are <strong>Start tracking</strong>, or <strong>Stop</strong> and <strong>Pocket</strong> while tracking. Below the map are <strong>Log a find</strong>, <strong>Routes</strong> and the <strong>Grid</strong> panel. <strong>More map tools</strong> opens Map layers, Current GPS and Tracks for this dig. Tap the <i class="fas fa-expand"></i> button in the corner for <strong>full screen</strong>: the map fills the screen, tracking controls stay at the top, Pocket lock sits beside Stop while tracking, and Log a find stays at the bottom. Drag to move the map and pinch to zoom. In full screen, the top controls and Log a find can shrink to thin bars; tap a bar to open it again. Tap <i class="fas fa-compress"></i>, or use Back, to return.</p>
 
         <p class="text-sm font-bold text-gray-700 mb-1">Find pin colours, by find type</p>
         <div class="flex flex-wrap gap-1 text-xs mb-1">
@@ -3908,12 +3929,20 @@ function renderHelpPage() {
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Map layers</p>
-        <p class="text-sm text-gray-700 mb-3">Open <strong>More map tools</strong>, then <strong>Map layers</strong>. You can switch Scheduled Monuments on or off. Tracks, Finds and Stakes each have their own switch and Labels tick. Your choices are remembered.</p>
+        <p class="text-sm text-gray-700 mb-3">Open <strong>More map tools</strong>, then <strong>Map layers</strong>. You can switch Scheduled Monuments on or off. Tracks, Routes, Finds and Stakes each have their own switch and Labels tick. Your choices are remembered.</p>
+
+        <hr class="border-t border-gray-100 my-3">
+        <p class="text-sm font-bold text-gray-700 mb-1">Routes</p>
+        <p class="text-sm text-gray-700 mb-2">A <strong>Route</strong> is planned ground: it has no date or time and is drawn as a dashed line, with <strong>S</strong> at the start and <strong>F</strong> at the finish. A <strong>Track</strong> is where you actually went, with real dates and times, and is drawn solid.</p>
+        <p class="text-sm text-gray-700 mb-2">Open <strong>Routes</strong> below Log a find, then <strong>Plan a route</strong>. Give it a name and colour if you like. If you leave the name blank, Detekta calls it <strong>Route 1</strong>, <strong>Route 2</strong>, and so on in that dig. Tap <strong>Design route on map</strong>, then tap the map to add points. Straight dashed lines join them and the distance is shown as you work.</p>
+        <p class="text-sm text-gray-700 mb-2">Tap a numbered point to select it; it turns orange. Drag it to move it. Drag a <strong>+</strong> splitter in the middle of a line to break that line into two and bend it. One finger moves the map and two fingers pinch to zoom. The toolbar under the map has <strong>Undo</strong>, <strong>Last</strong>, <strong>Point</strong>, <strong>Clear</strong>, <strong>Cancel</strong> and <strong>Save route</strong>. In full screen the same toolbar sits above Log a find.</p>
+        <p class="text-sm text-gray-700 mb-2">Each saved route can be shown or hidden, tapped to centre it, followed, edited, renamed or deleted. Delete asks inside the route card, not in a pop-up. While you edit a route’s points, its old saved line is hidden so you only see the line you are changing. Cancel puts the old line back exactly. Save replaces it once.</p>
+        <p class="text-sm text-gray-700 mb-3">Tap <strong>Follow route</strong> to start ordinary tracking in the open dig. Detekta creates a normal Track linked to the route, while the dashed route stays ready to use again. <strong>Reverse</strong> follows from the finish end. While following, Detekta shows the route name, distance remaining and how far you are from the line when GPS is available. Stop or finish tracking to end following; the Route remains. Finds and stakes you log belong to the dig and Track as usual, not to the planned Route. Routes also show read-only in Explore; design and follow them from the Map.</p>
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Tracking</p>
         <p class="text-sm text-gray-700 mb-2">The green <strong>Start tracking</strong> button sits above the map. While a track is being recorded, it becomes a slowly flashing red <strong>Stop</strong> button, with <strong>Pocket</strong> beside it.</p>
-        <p class="text-sm text-gray-700 mb-2"><i class="fas fa-lock"></i> <strong>Pocket lock</strong> — while tracking, tap <strong>Pocket</strong> beside Stop. In full screen, tap <strong>Pocket lock</strong> beside Stop. You can also tap the padlock on the map and choose Pocket lock. The pocket lock shows the live map with your track being drawn. It shows the time and date at the same size, and clearly says whether you are tracking. The screen ignores touches except for its own buttons, so a phone in a pocket cannot press anything. <strong>Photo</strong> is always shown and photographs a kept find without unlocking. While tracking, hold <strong>Finish tracking</strong> for 3 seconds to finish and save the track and unlock. To unlock without finishing, <strong>hold the padlock for 3 seconds</strong>. While tracking, Detekta can lock itself again after 30 seconds without a touch. It counts down first, with <strong>Not now</strong> and <strong>Not this session</strong>. You can turn this off, and choose the countdown buzz, in Settings.</p>
+        <p class="text-sm text-gray-700 mb-2"><i class="fas fa-lock"></i> <strong>Pocket lock</strong> — while tracking, tap <strong>Pocket</strong> beside Stop. In full screen, tap <strong>Pocket lock</strong> beside Stop. You can also tap the padlock on the map and choose Pocket lock. The pocket lock shows the live map with your track being drawn. If you are following a route, its dashed line and following status show too, while your actual Track stays solid. It shows the time and date at the same size, and clearly says whether you are tracking. The screen ignores touches except for its own buttons, so a phone in a pocket cannot press anything. <strong>Photo</strong> is always shown and photographs a kept find without unlocking. While tracking, hold <strong>Finish tracking</strong> for 3 seconds to finish and save the track and unlock. To unlock without finishing, <strong>hold the padlock for 3 seconds</strong>. While tracking, Detekta can lock itself again after 30 seconds without a touch. It counts down first, with <strong>Not now</strong> and <strong>Not this session</strong>. You can turn this off, and choose the countdown buzz, in Settings.</p>
         <div class="text-sm text-gray-700 space-y-1 mb-3">
           <div>Tap <strong>Start tracking</strong> to begin recording your walk as a coloured line on the map.</div>
           <div>You often do not need to. With a dig open, Detekta can start a track by itself when it sees clear detecting movement with good GPS. Indoor GPS drift should not start it. The Stop button then says <strong>auto tracking</strong>. It stops by itself after 20 minutes without moving, or when you drive off. If you move extremely slowly in a tiny area, tap <strong>Start tracking</strong> yourself. Switch automatic tracking off under <strong>Tracks for this dig</strong>.</div>
@@ -4058,15 +4087,15 @@ function renderHelpPage() {
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Export Open Dig as GPX</p>
-        <p class="text-sm text-gray-700 mb-2">Exports the open dig as a standard <strong>.gpx</strong> file compatible with Google Maps, OsmAnd, and most mapping apps. Tick any combination of the three checkboxes to include: Stakes, Finds and/or Tracks.</p>
+        <p class="text-sm text-gray-700 mb-2">Exports the open dig as a standard <strong>.gpx</strong> file compatible with Google Maps, OsmAnd, and most mapping apps. Tick any combination of the three checkboxes to include: Stakes, Finds and/or Tracks. Planned Routes are not included in GPX; use the dig ZIP backup to keep them.</p>
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Import Dig (ZIP or JSON)</p>
-        <p class="text-sm text-gray-700 mb-3">Imports a previously exported <strong>.zip</strong> or <strong>.json</strong> dig file and adds it to your existing local data. Use this to restore a backup or transfer data between devices.</p>
+        <p class="text-sm text-gray-700 mb-3">Imports a previously exported <strong>.zip</strong> or <strong>.json</strong> dig file and adds it to your existing local data, including planned Routes. Older backups with no Routes still work. Use this to restore a backup or transfer data between devices.</p>
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Import GPX</p>
-        <p class="text-sm text-gray-700 mb-2">Imports a <strong>.gpx</strong> file, or GPX text you paste in (for example from another app or a message), containing waypoints, tracks or routes, and adds them to the currently open dig. Waypoints come in as stakes (spots to check); finds that Detekta exported itself come back as finds. Tick the checkbox to close the current open dig first and create a new one from the GPX instead.</p>
+        <p class="text-sm text-gray-700 mb-2">Imports a <strong>.gpx</strong> file, or GPX text you paste in (for example from another app or a message), and adds timed tracks and waypoints to the currently open dig. Waypoints come in as stakes (spots to check); finds that Detekta exported itself come back as finds. Planned GPX routes and untimed lines are not imported yet, and Detekta will say so rather than invent times. Tick the checkbox to close the current open dig first and create a new one from the GPX instead.</p>
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Import a Find via QR Code</p>
@@ -5696,7 +5725,7 @@ function pocketTrackStats() {
     }
     c.n = pts.length;
     const start = Number(a.track.createdAt) || (pts[0] && Number(pts[0].time)) || Date.now();
-    return { name: a.track.name || 'Track', dig: a.survey.name || '', secs: Math.max(0, Math.round((Date.now() - start) / 1000)), metres: c.metres };
+    return { name: a.track.name || 'Track', dig: a.survey.name || '', secs: Math.max(0, Math.round((Date.now() - start) / 1000)), metres: c.metres, followText: (typeof routeFollowStatusText === 'function' ? routeFollowStatusText() : '') };
 }
 /** The line to draw on the pocket-lock map: the track being recorded, ending at the live
  *  position, or just the current position when nothing is recording. */
@@ -5707,7 +5736,12 @@ function pocketLiveTrack() {
         || (typeof smoothedUserCoords !== 'undefined' ? smoothedUserCoords : null)
         || (typeof currentUserCoords !== 'undefined' ? currentUserCoords : null); } catch (e) {}
     const rawPts = (a && Array.isArray(a.track.points)) ? a.track.points : [];
+    const followInfo = (typeof followedRouteInfo === 'function') ? followedRouteInfo() : null;
+    const routeSig = followInfo && followInfo.route
+        ? followInfo.routeId + ':' + (followInfo.reversed ? 'r' : 'f') + ':' + routePoints(followInfo.route).map(q => q.lat.toFixed(6) + ',' + q.lon.toFixed(6)).join(';')
+        : '';
     const cacheKey = (a ? a.track.id : '') + ':' + rawPts.length + ':' + (rawPts.length ? (rawPts[rawPts.length - 1].time || '') : '')
+        + ':' + routeSig
         + ':' + (gps0 && isFinite(gps0.lat) ? gps0.lat.toFixed(5) + ',' + gps0.lon.toFixed(5) : '');
     if (pocketLiveCache && pocketLiveCache.key === cacheKey) return pocketLiveCache.value;
     let pts = [], colour = '#2563eb';
@@ -5729,6 +5763,21 @@ function pocketLiveTrack() {
         pts = [{ time: Date.now(), lat: lastKnownMapCoords.lat, lon: lastKnownMapCoords.lon, gap: false }];
     }
     const features = [];
+    let routeColour = '#f97316';
+    if (followInfo && followInfo.route) {
+        routeColour = followInfo.route.color || routeColour;
+        const routePts = routePoints(followInfo.route);
+        const ordered = followInfo.reversed ? routePts.slice().reverse() : routePts;
+        if (ordered.length > 1) {
+            features.push({ type: 'Feature', properties: { kind: 'route' },
+                geometry: { type: 'LineString', coordinates: ordered.map(q => [q.lon, q.lat]) } });
+            features.push({ type: 'Feature', properties: { kind: 'route-start' },
+                geometry: { type: 'Point', coordinates: [ordered[0].lon, ordered[0].lat] } });
+            const lastRoute = ordered[ordered.length - 1];
+            features.push({ type: 'Feature', properties: { kind: 'route-finish' },
+                geometry: { type: 'Point', coordinates: [lastRoute.lon, lastRoute.lat] } });
+        }
+    }
     let part = [];
     const pushPart = () => {
         if (part.length > 1) features.push({ type: 'Feature', properties: { gap: false }, geometry: { type: 'LineString', coordinates: part } });
@@ -5749,7 +5798,7 @@ function pocketLiveTrack() {
         const last = pts[pts.length - 1];
         features.push({ type: 'Feature', properties: { kind: 'current' }, geometry: { type: 'Point', coordinates: [last.lon, last.lat] } });
     }
-    const value = { colour, pts, data: { type: 'FeatureCollection', features } };
+    const value = { colour, routeColour, routeSig, pts, data: { type: 'FeatureCollection', features } };
     pocketLiveCache = { key: cacheKey, value };
     return value;
 }
@@ -5769,7 +5818,7 @@ function pocketUpdateMap(forceCamera) {
     if (!pocketMap || !pocketMapReady) return;
     const track = pocketLiveTrack();
     const last = track.pts[track.pts.length - 1];
-    const dataKey = track.pts.length + ':' + (last ? last.lat.toFixed(5) + ',' + last.lon.toFixed(5) : '');
+    const dataKey = track.pts.length + ':' + (track.routeSig || '') + ':' + (last ? last.lat.toFixed(5) + ',' + last.lon.toFixed(5) : '');
     if (forceCamera || dataKey !== pocketMapDataKey) {
         pocketMapDataKey = dataKey;
         try {
@@ -5777,6 +5826,7 @@ function pocketUpdateMap(forceCamera) {
             if (src) src.setData(track.data);
             if (pocketMap.getLayer('pocket-live-line')) pocketMap.setPaintProperty('pocket-live-line', 'line-color', track.colour);
             if (pocketMap.getLayer('pocket-live-gaps')) pocketMap.setPaintProperty('pocket-live-gaps', 'line-color', track.colour);
+            if (pocketMap.getLayer('pocket-route-line')) pocketMap.setPaintProperty('pocket-route-line', 'line-color', track.routeColour || '#f97316');
         } catch (e) {}
     }
     if (!last) return;
@@ -5826,21 +5876,30 @@ async function pocketInitMap() {
         if (!pocketLocked || !pocketMap) return;
         try {
             pocketMap.addSource('pocket-live', { type: 'geojson', data: pocketLiveTrack().data });
-            pocketMap.addLayer({ id: 'pocket-live-casing', type: 'line', source: 'pocket-live', filter: ['==', ['geometry-type'], 'LineString'],
+            pocketMap.addLayer({ id: 'pocket-route-casing', type: 'line', source: 'pocket-live',
+                filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'kind'], 'route']],
+                layout: { 'line-join': 'round', 'line-cap': 'round' },
+                paint: { 'line-color': '#ffffff', 'line-width': 9, 'line-opacity': 0.92, 'line-dasharray': [2, 1.2] } });
+            pocketMap.addLayer({ id: 'pocket-route-line', type: 'line', source: 'pocket-live',
+                filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'kind'], 'route']],
+                layout: { 'line-join': 'round', 'line-cap': 'round' },
+                paint: { 'line-color': '#f97316', 'line-width': 5, 'line-opacity': 0.98, 'line-dasharray': [2, 1.2] } });
+            pocketMap.addLayer({ id: 'pocket-live-casing', type: 'line', source: 'pocket-live',
+                filter: ['all', ['==', ['geometry-type'], 'LineString'], ['!=', ['get', 'kind'], 'route']],
                 layout: { 'line-join': 'round', 'line-cap': 'round' },
                 paint: { 'line-color': '#ffffff', 'line-width': 10, 'line-opacity': 0.92 } });
             pocketMap.addLayer({ id: 'pocket-live-line', type: 'line', source: 'pocket-live',
-                filter: ['all', ['==', ['geometry-type'], 'LineString'], ['!=', ['get', 'gap'], true]],
+                filter: ['all', ['==', ['geometry-type'], 'LineString'], ['!=', ['get', 'kind'], 'route'], ['!=', ['get', 'gap'], true]],
                 layout: { 'line-join': 'round', 'line-cap': 'round' },
                 paint: { 'line-color': '#2563eb', 'line-width': 6, 'line-opacity': 0.98 } });
             pocketMap.addLayer({ id: 'pocket-live-gaps', type: 'line', source: 'pocket-live',
-                filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'gap'], true]],
+                filter: ['all', ['==', ['geometry-type'], 'LineString'], ['!=', ['get', 'kind'], 'route'], ['==', ['get', 'gap'], true]],
                 layout: { 'line-join': 'round', 'line-cap': 'round' },
                 paint: { 'line-color': '#2563eb', 'line-width': 5, 'line-dasharray': [1.5, 1.5], 'line-opacity': 0.9 } });
             pocketMap.addLayer({ id: 'pocket-live-points', type: 'circle', source: 'pocket-live', filter: ['==', ['geometry-type'], 'Point'],
                 paint: {
-                    'circle-radius': ['match', ['get', 'kind'], 'current', 10, 7],
-                    'circle-color': ['match', ['get', 'kind'], 'current', '#2563eb', '#16a34a'],
+                    'circle-radius': ['match', ['get', 'kind'], 'current', 10, 'route-start', 7, 'route-finish', 7, 7],
+                    'circle-color': ['match', ['get', 'kind'], 'current', '#2563eb', 'route-finish', '#dc2626', '#16a34a'],
                     'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3
                 } });
         } catch (e) {}
@@ -5876,6 +5935,7 @@ function pocketUpdateText() {
     const dist = s.metres >= 1000 ? (s.metres / 1000).toFixed(2) + ' km' : Math.round(s.metres) + ' m';
     el.innerHTML = `<div style="display:flex;align-items:baseline;justify-content:center;gap:8px;flex-wrap:wrap;line-height:1.1;"><span style="font-size:24px;font-weight:800;line-height:1;">${clock}</span><span style="font-size:24px;font-weight:700;line-height:1;color:#f3f4f6;">${escapeHtml(dateLine)}</span></div>
         <div style="font-family:Arial,sans-serif;font-size:20px;font-weight:800;margin-top:5px;line-height:1.2;color:#ffffff;text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 6px rgba(0,0,0,.65);"><i class="fas fa-circle" style="font-size:11px;vertical-align:middle;color:#4ade80;"></i> Tracking · ${escapeHtml(s.name)}${s.dig ? ' · ' + escapeHtml(s.dig) : ''}</div>
+        ${s.followText ? `<div style="font-family:Arial,sans-serif;font-size:16px;font-weight:800;margin-top:4px;line-height:1.2;color:#fed7aa;text-shadow:0 1px 3px rgba(0,0,0,.9),0 0 6px rgba(0,0,0,.65);"><i class="fas fa-route"></i> ${escapeHtml(s.followText)}</div>` : ''}
         <div style="display:flex;align-items:baseline;justify-content:center;gap:12px;margin-top:3px;line-height:1.1;"><span style="font-size:20px;font-weight:800;">${dur}</span><span style="font-size:17px;font-weight:700;">${dist}</span></div>`;
 }
 function pocketPhotoSay(t) {
@@ -5972,6 +6032,7 @@ function pocketCancelHold(msg) {
 }
 /** Turn the pocket lock on or off. */
 function pocketLock(on) {
+    if (on && typeof routeDesign !== 'undefined' && routeDesign) { showMessage('Save or cancel the route design before using Pocket lock.', 'warning'); return; }
     if (on && !pocketLocked) {
         pocketLocked = true;
         pocketTouches.clear();
@@ -8539,6 +8600,7 @@ importedSurvey.surveyPhotoData = '';
 
         // Ensure tracks exist and are well-formed (backwards compatible)
         if (!Array.isArray(importedSurvey.tracks)) importedSurvey.tracks = [];
+        normalizeSurveyRoutes(importedSurvey);
         for (const tr of importedSurvey.tracks) {
             if (!tr) continue;
             if (!tr.id) tr.id = generateId();
@@ -9054,6 +9116,7 @@ async function loadDataFromDataDbAtStartup() {
             const s = JSON.parse(rec.surveys), f = JSON.parse(rec.finds || '[]');
             if (Array.isArray(s)) {
                 surveys = s;
+                surveys.forEach(d => { try { normalizeSurveyRoutes(d); } catch (_) { if (d && !Array.isArray(d.routes)) d.routes = []; } });
                 finds = Array.isArray(f) ? f : [];
                 try { if (typeof clearStaleRecordingTracksOnLoad === 'function') clearStaleRecordingTracksOnLoad(); } catch (_) {}
                 try { migrateTargetsToFinds(); } catch (_) {}
@@ -9160,6 +9223,7 @@ function loadDataFromLocalStorage() {
 
         if (Array.isArray(surveys)) {
             surveys.forEach(ensureSurveyMetaDefaults);
+            surveys.forEach(d => { try { normalizeSurveyRoutes(d); } catch (_) { if (d && !Array.isArray(d.routes)) d.routes = []; } });
         }
 
 // Load Finds (can be empty even if surveys exist)
@@ -9693,7 +9757,7 @@ function createDemoSurveyIfNeeded() {
         hazards: [],
         overallProductivity: 'Excellent', wouldDetectAgain: 'Yes',
         surveyObservations: 'Excellent results across the whole area. Strong Roman presence in the north-east corner.',
-        targets: [], tracks: [],
+        targets: [], tracks: [], routes: [],
         gridTile: { enabled: false, sizeM: 15, centerLat: null, centerLon: null, rotationDeg: 0 },
         gridTileCompletedAreas: [],
         photoData: '', photos: [],
@@ -10306,6 +10370,7 @@ return `
             return xml;
         }).filter(Boolean).join('');
 
+        const routeCount = ensureSurveyRoutes(openSurvey).length;
         const footer = `\n</gpx>\n`;
 
         const gpx = header + '\n' + wptsTargets + '\n' + wptsStakes + '\n' + wptsFinds + '\n' + trks + footer;
@@ -10316,7 +10381,8 @@ return `
             const box = document.getElementById('gpx-text-out'); if (box) box.value = gpx;
             const wrap = document.getElementById('gpx-text-wrap'); if (wrap) wrap.classList.remove('hidden');
             log('GPX shown below as text, ready to copy.');
-            showMessage('GPX ready to copy.', 'success');
+            if (routeCount) log(`Planned routes not included in GPX: ${routeCount}. Use the dig ZIP backup to keep routes.`);
+            showMessage(routeCount ? 'GPX ready to copy. Planned routes are not included in GPX.' : 'GPX ready to copy.', 'success');
             return;
         }
 
@@ -10346,8 +10412,9 @@ return `
         log(exportStakes  ? `Waypoints (stakes): ${wptCountStakes}`  : `Waypoints (stakes): SKIPPED`);
         log(exportFinds   ? `Waypoints (finds): ${wptCountFinds}`    : `Waypoints (finds): SKIPPED`);
         log(exportTracks  ? `Tracks: ${trkCount}`                    : `Tracks: SKIPPED`);
+        if (routeCount) log(`Planned routes not included in GPX: ${routeCount}. Use the dig ZIP backup to keep routes.`);
 
-        showMessage('GPX export complete.', 'success');
+        showMessage(routeCount ? 'GPX export complete. Planned routes are not included in GPX.' : 'GPX export complete.', 'success');
     } catch (e) {
         console.error('GPX export failed:', e);
         log(`ERROR: ${e.message || 'Unknown error'}`);
@@ -10486,7 +10553,8 @@ function renderExportPage() {
             <div class="bg-white p-4 rounded-xl shadow-lg border-l-4 border-emerald-500">
                 <h4 class="text-lg font-semibold text-emerald-700 mb-2">Export Open Dig as GPX</h4>
                 <p class="text-sm text-gray-600 mb-3">
-                    This creates a <strong>.GPX file</strong> containing the currently open dig: its finds, stakes and tracks.
+                    This creates a <strong>.GPX file</strong> containing the currently open dig: its finds, stakes and timed tracks.
+                    Planned Routes are not included in GPX; use the dig ZIP backup to keep them.
                     This can be imported into many mapping apps.
                 </p>
 
@@ -10567,7 +10635,7 @@ function renderExportPage() {
             <div class="bg-white p-4 rounded-xl shadow-lg border-l-4 border-sky-500">
                 <h4 class="text-lg font-semibold text-sky-700 mb-2">Import GPX</h4>
                 <p class="text-sm text-gray-600 mb-3">
-                    Import a <strong>.gpx</strong> file containing waypoints and/or tracks. Waypoints come in as <strong>stakes</strong>: spots to check.
+                    Import a <strong>.gpx</strong> file containing waypoints and/or timed tracks. Waypoints come in as <strong>stakes</strong>: spots to check. Planned GPX routes are not imported yet.
                 </p>
 
                 <label class="flex items-center gap-2 text-sm text-gray-700 mb-3">
@@ -11081,7 +11149,7 @@ function processLiveGpsPosition(position) {
 }
 
 
-/** GPX by copy and paste. Routes (<rte>, often written by AI tools and route planners) are read as tracks. */
+/** GPX by copy and paste. Planned routes (<rte>) are recognised separately and are not turned into timed Tracks. */
 function gpxRoutesAsTracks(t) {
     return String(t || '').replace(/<rte\b[^>]*>([\s\S]*?)<\/rte>/gi, (m, inner) => {
         const i = inner.search(/<rtept\b/i), head = i < 0 ? inner : inner.slice(0, i), pts = i < 0 ? '' : inner.slice(i);
@@ -11191,12 +11259,18 @@ async function handleGpxImport(event) {
 
             const wptCount = parsed?.waypoints?.length || 0;
             const trkCount = parsed?.tracks?.length || 0;
+            const plannedCount = parsed?.plannedRoutes?.length || 0;
 
-            appendLog(`Detected: ${wptCount} waypoint(s), ${trkCount} track(s)`);
+            appendLog(`Detected: ${wptCount} waypoint(s), ${trkCount} timed track(s), ${plannedCount} planned route(s)`);
 
             if (!wptCount && !trkCount) {
-                showMessageLong('No waypoints or tracks found in this GPX.', 'warning', 5000);
-                appendLog('Nothing to import (no <wpt> and no <trkpt> found).');
+                if (plannedCount) {
+                    showMessageLong('That GPX contains a planned route. Planned GPX routes are not imported yet, so nothing was added and no times were invented.', 'warning', 7000);
+                    appendLog('Planned GPX route(s) not imported in this version. Design the route in Detekta, or import a timed GPX track.');
+                } else {
+                    showMessageLong('No waypoints or timed tracks found in this GPX.', 'warning', 5000);
+                    appendLog('Nothing to import (no <wpt> and no timed <trkpt> found).');
+                }
                 return;
             }
 
@@ -11237,7 +11311,7 @@ async function handleGpxImport(event) {
                     dateLastChanged: now,
                     targets: [],
                     finds: [],
-                    tracks: [],
+                    tracks: [], routes: [],
                     surveyPhotoRef: '',
                     surveyPhotoData: ''
                 };
@@ -11317,12 +11391,12 @@ async function handleGpxImport(event) {
                     id: generateId(),
                     name: trk.name || `Imported Track ${destSurvey.tracks.length + 1}`,
                     description: trk.desc || '',
-                    createdAt: trk.points[0].timeMs || now,
+                    createdAt: trk.points[0].timeMs,
                     isRecording: false,
                     isVisible: true,
                     color: pickTrackColor(destSurvey.tracks.length),
                     points: trk.points.map(p => ({
-                        time: p.timeMs || now,
+                        time: p.timeMs,
                         lat: p.lat,
                         lon: p.lon,
                         accuracy: (p.accuracy != null ? p.accuracy : null)
@@ -11340,9 +11414,10 @@ async function handleGpxImport(event) {
             appendLog(`Imported stakes:  ${importedStakes}`);
             if (importedTargets) appendLog(`Imported finds:   ${importedTargets}`);
             appendLog(`Imported tracks:  ${importedTracks}`);
+            if (plannedCount) appendLog(`Planned GPX route(s) not imported: ${plannedCount}. No times were invented.`);
 
             // Final message: success if full import, info + reason if stopped early
-            const baseMsg = `GPX imported: ${importedStakes} stake${importedStakes === 1 ? '' : 's'}${importedTargets ? ', ' + importedTargets + ' find' + (importedTargets === 1 ? '' : 's') : ''}, ${importedTracks} track${importedTracks === 1 ? '' : 's'}.`;
+            const baseMsg = `GPX imported: ${importedStakes} stake${importedStakes === 1 ? '' : 's'}${importedTargets ? ', ' + importedTargets + ' find' + (importedTargets === 1 ? '' : 's') : ''}, ${importedTracks} track${importedTracks === 1 ? '' : 's'}${plannedCount ? `. ${plannedCount} planned GPX route${plannedCount === 1 ? ' was' : 's were'} not imported` : ''}.`;
             if (stoppedEarly) {
                 appendLog(`NOTE: Import stopped early — ${stopReason}`);
                 showMessageLong(`${baseMsg} (Stopped early: ${stopReason})`, 'info', 7000);
@@ -11390,7 +11465,6 @@ async function handleGpxImport(event) {
  * It does NOT require getElementsByTagNameNS; it matches by element.localName.
  */
 function parseGpxToObjects_Loose(gpxText) {
-    gpxText = gpxRoutesAsTracks(gpxText);
     const parser = new DOMParser();
     const xml = parser.parseFromString(gpxText, 'application/xml');
 
@@ -11451,9 +11525,20 @@ function parseGpxToObjects_Loose(gpxText) {
         };
     }).filter(Boolean);
 
+    // Planned routes are counted so the import can say plainly that they were
+    // not imported, instead of inventing times and calling them Tracks.
+    const rteEls = allElements.filter(n => (n.localName || n.nodeName) === 'rte');
+    const plannedRoutes = rteEls.map(rte => ({
+        name: firstChildText(rte, 'name') || '',
+        points: Array.from(rte.getElementsByTagName('*'))
+            .filter(n => (n.localName || n.nodeName) === 'rtept')
+            .map(pt => ({ lat: Number(pt.getAttribute('lat')), lon: Number(pt.getAttribute('lon')) }))
+            .filter(pt => Number.isFinite(pt.lat) && Number.isFinite(pt.lon))
+    })).filter(r => r.points.length);
+
     // tracks + points
     const trkEls = allElements.filter(n => (n.localName || n.nodeName) === 'trk');
-    const tracks = trkEls.map(trk => {
+    const allTracks = trkEls.map(trk => {
         const name = firstChildText(trk, 'name') || '';
         const desc = firstChildText(trk, 'desc') || '';
 
@@ -11482,8 +11567,14 @@ function parseGpxToObjects_Loose(gpxText) {
 
         return { name, desc, points };
     });
+    const tracks = [];
+    allTracks.forEach(trk => {
+        if (!trk.points.length) return;
+        if (trk.points.every(pt => pt.timeMs)) tracks.push(trk);
+        else plannedRoutes.push({ name: trk.name, points: trk.points });
+    });
 
-    return { metadataName, waypoints, tracks };
+    return { metadataName, waypoints, tracks, plannedRoutes };
 }
 
 
@@ -11544,6 +11635,9 @@ function updateMapWithUserLocationAndRender() {
     if (expandedTrackEditId !== null) return;
     if (expandedTrackDeleteId !== null) return;
     if (typeof stakeDeleteId !== 'undefined' && stakeDeleteId !== null) return;
+    if (typeof routeRenameId !== 'undefined' && routeRenameId !== null) return;
+    if (typeof routeDeleteId !== 'undefined' && routeDeleteId !== null) return;
+    if (typeof routeDesignPointer !== 'undefined' && routeDesignPointer) return;
 
     // Don't re-render while either tracking setup form or stake panel is open
     if (document.getElementById('inline-track-name')) return;
@@ -11878,7 +11972,7 @@ const permissionNotes = (document.getElementById('survey-permission-notes')?.val
 
         targets: [],
         finds: [],
-        tracks: [],
+        tracks: [], routes: [],
 
         // NEW: multi-photo truth
         photos: photoRefs,
@@ -13670,7 +13764,7 @@ case 'edit': {
         showConfirmationModal(
             `Delete: ${name}`,
             `Are you sure you want to delete this dig?<br>
-             <span class="text-sm text-gray-600">It goes to Recently deleted for 30 days with its stakes, tracks and photos. Its finds stay in your Finds list.</span>`,
+             <span class="text-sm text-gray-600">It goes to Recently deleted for 30 days with its stakes, routes, tracks and photos. Its finds stay in your Finds list.</span>`,
             executeAction
         );
     } else if (action === 'archive') {
@@ -13687,6 +13781,7 @@ case 'edit': {
     function handleMapTargetClick(event, targetId) {
     // Don't let this click bubble up to the map container
     event.stopPropagation();
+    if (typeof routeDesign !== 'undefined' && routeDesign) return;   // taps add route points while designing
     if (!targetId) return;
     // Tapping a pin opens its card (tap again to close)
     mapPinCardId = (mapPinCardId === targetId) ? null : targetId;
@@ -14730,6 +14825,994 @@ async function confirmInlineStakeDelete(stakeId) {
 }
 
 
+
+// =====================================================================
+// ROUTES (V3.78)
+// A Route is planned: straight dashed lines between points tapped on the
+// map, with no date or time. A Track is where you actually went, with real
+// dates and times. Following a Route starts ordinary tracking and creates
+// a normal Track linked to the Route; the Route stays ready to use again.
+// The design controls follow Trekta's planned-route pattern as closely as
+// Detekta's own map allows: selection on pointerdown, a 12 px drag
+// threshold, nearest-centre choice where touch targets overlap, and no
+// marker rebuild while a finger is down.
+// =====================================================================
+let routesPanelExpanded = false;
+let planRoutePanelExpanded = false;
+let planRouteColour = 'rgba(34,197,94,0.9)';
+let routeRenameId = null;
+let routeDeleteId = null;
+let selectedRouteId = null;
+let routeDesign = null;          // { digId, routeId, name, color, points, selected, selectedKind, status, undo, wasLocked, toolbarCollapsed }
+let routeDesignPointer = null;   // finger currently selecting/dragging a point or splitter
+let routeDesignTap = null;       // possible tap-to-add-point, cancelled by a pan or pinch
+const routeGeometryCache = new Map();
+
+const ROUTE_COLOURS = [
+    { c: 'rgba(59,130,246,0.9)', label: 'Blue' },
+    { c: 'rgba(239,68,68,0.9)', label: 'Red' },
+    { c: 'rgba(34,197,94,0.9)', label: 'Green' },
+    { c: 'rgba(245,158,11,0.9)', label: 'Amber' },
+    { c: 'rgba(168,85,247,0.9)', label: 'Purple' },
+    { c: 'rgba(20,184,166,0.9)', label: 'Teal' },
+    { c: 'rgba(236,72,153,0.9)', label: 'Pink' },
+    { c: 'rgba(100,116,139,0.9)', label: 'Slate' }
+];
+
+function routePointLatLon(p) {
+    if (!p) return null;
+    const lat = Array.isArray(p) ? Number(p[0]) : Number(p.lat);
+    const lon = Array.isArray(p) ? Number(p[1]) : Number(p.lon);
+    return realLatLon(lat, lon) ? { lat, lon } : null;
+}
+function routePoints(route) {
+    return (route && Array.isArray(route.points) ? route.points : []).map(routePointLatLon).filter(Boolean);
+}
+function ensureSurveyRoutes(survey) {
+    if (!survey) return [];
+    if (!Array.isArray(survey.routes)) survey.routes = [];
+    return survey.routes;
+}
+/** Make imported or older route data safe without inventing dates or times. */
+function normalizeSurveyRoutes(survey) {
+    if (!survey) return [];
+    const routes = ensureSurveyRoutes(survey);
+    let blankNameNumber = Number(nextRouteName(survey).split(' ')[1]) || 1;
+    const seenRouteIds = new Set();
+    survey.routes = routes.filter(r => r && typeof r === 'object').map(r => {
+        if (!r.id || seenRouteIds.has(String(r.id))) r.id = generateId();
+        seenRouteIds.add(String(r.id));
+        r.name = String(r.name || '').trim() || ('Route ' + (blankNameNumber++));
+        if (!ROUTE_COLOURS.some(x => x.c === r.color) && !/^#[0-9a-f]{6}$/i.test(String(r.color || ''))) {
+            r.color = 'rgba(34,197,94,0.9)';
+        }
+        if (r.isVisible === undefined) r.isVisible = true;
+        r.points = routePoints(r);
+        delete r.createdAt;
+        delete r.dateCreated;
+        delete r.time;
+        return r;
+    }).filter(r => r.points.length >= 2);
+    return survey.routes;
+}
+function nextRouteName(dig) {
+    let n = 1;
+    ensureSurveyRoutes(dig).forEach(r => {
+        const m = /^Route (\d+)$/.exec(String((r && r.name) || ''));
+        if (m) n = Math.max(n, Number(m[1]) + 1);
+    });
+    return 'Route ' + n;
+}
+function routeDistanceMeters(points) {
+    const pts = (points || []).map(routePointLatLon).filter(Boolean);
+    let m = 0;
+    for (let i = 1; i < pts.length; i++) m += distanceMeters(pts[i - 1].lat, pts[i - 1].lon, pts[i].lat, pts[i].lon);
+    return m;
+}
+function routeDistanceText(points) {
+    const m = routeDistanceMeters(points);
+    return m >= 1000 ? (m / 1000).toFixed(2) + ' km' : Math.round(m) + ' m';
+}
+function getRouteById(dig, routeId) {
+    return ensureSurveyRoutes(dig).find(r => String(r.id) === String(routeId)) || null;
+}
+function routeBeingEditedId() {
+    return routeDesign && routeDesign.routeId ? String(routeDesign.routeId) : '';
+}
+function routeGeometry(route, reversed) {
+    const pts = routePoints(route);
+    const ordered = reversed ? pts.slice().reverse() : pts;
+    const sig = String(route && route.id || '') + '|' + (reversed ? 'r' : 'f') + '|' + ordered.length + '|'
+        + ordered.map(p => p.lat.toFixed(6) + ',' + p.lon.toFixed(6)).join(';');
+    const cached = routeGeometryCache.get(sig);
+    if (cached) return cached;
+    const origin = ordered[0] || { lat: 0, lon: 0 };
+    const mLon = 111320 * Math.cos(origin.lat * Math.PI / 180);
+    const xy = ordered.map(p => ({ lat: p.lat, lon: p.lon, x: (p.lon - origin.lon) * mLon, y: (p.lat - origin.lat) * 110574 }));
+    const cumulative = [0];
+    for (let i = 1; i < xy.length; i++) cumulative.push(cumulative[i - 1] + Math.hypot(xy[i].x - xy[i - 1].x, xy[i].y - xy[i - 1].y));
+    const out = { points: ordered, xy, cumulative, total: cumulative[cumulative.length - 1] || 0, origin, mLon, sig };
+    if (routeGeometryCache.size > 40) routeGeometryCache.clear();
+    routeGeometryCache.set(sig, out);
+    return out;
+}
+function routeLocate(route, reversed, gps) {
+    if (!route || !gps || !isFinite(gps.lat) || !isFinite(gps.lon)) return null;
+    const g = routeGeometry(route, reversed);
+    if (g.xy.length < 2) return null;
+    const px = (gps.lon - g.origin.lon) * g.mLon;
+    const py = (gps.lat - g.origin.lat) * 110574;
+    let best = null;
+    for (let i = 1; i < g.xy.length; i++) {
+        const a = g.xy[i - 1], b = g.xy[i];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const len2 = dx * dx + dy * dy;
+        const t = len2 ? Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / len2)) : 0;
+        const x = a.x + dx * t, y = a.y + dy * t;
+        const off = Math.hypot(px - x, py - y);
+        const along = g.cumulative[i - 1] + Math.sqrt(len2) * t;
+        if (!best || off < best.off) best = { off, along, remaining: Math.max(0, g.total - along), total: g.total };
+    }
+    return best;
+}
+function followedRouteInfo() {
+    const active = (typeof getActiveTrack === 'function') ? getActiveTrack() : null;
+    if (!active || !active.track || !active.track.routeId) return null;
+    const route = getRouteById(active.survey, active.track.routeId);
+    return {
+        survey: active.survey,
+        track: active.track,
+        route,
+        routeId: String(active.track.routeId),
+        name: (route && route.name) || active.track.routeName || 'Route',
+        reversed: !!active.track.routeReversed
+    };
+}
+function routeFollowStatusText() {
+    const info = followedRouteInfo();
+    if (!info) return '';
+    let gps = null;
+    try {
+        gps = (typeof getBestLiveGpsCoordsOrNull === 'function' ? getBestLiveGpsCoordsOrNull() : null)
+            || (typeof smoothedUserCoords !== 'undefined' ? smoothedUserCoords : null)
+            || (typeof currentUserCoords !== 'undefined' ? currentUserCoords : null);
+    } catch (e) {}
+    const loc = info.route ? routeLocate(info.route, info.reversed, gps) : null;
+    const base = 'Following ' + info.name + (info.reversed ? ' in reverse' : '');
+    if (!loc) return base + ' · waiting for GPS';
+    const left = loc.remaining >= 1000 ? (loc.remaining / 1000).toFixed(2) + ' km' : Math.round(loc.remaining) + ' m';
+    const off = Math.round(loc.off);
+    return base + ' · ' + left + ' to go' + (off >= 5 ? ' · ' + off + ' m off route' : ' · on route');
+}
+function routeFollowStatusHtml() {
+    const text = routeFollowStatusText();
+    if (!text) return '';
+    return `<div class="mb-2 px-3 py-2 rounded-xl bg-orange-50 border border-orange-300 text-orange-900 font-bold text-sm flex items-center gap-2">
+        <i class="fas fa-route"></i><span class="flex-1 min-w-0">${escapeHtml(text)}</span>
+        <button type="button" onclick="reverseFollowedRoute()" class="px-2 py-1 rounded-lg bg-white border border-orange-300 text-orange-900 text-xs font-bold whitespace-nowrap">Reverse</button>
+    </div>`;
+}
+function reverseFollowedRoute() {
+    const info = followedRouteInfo();
+    if (!info) return;
+    info.track.routeReversed = !info.track.routeReversed;
+    info.survey.dateLastChanged = Date.now();
+    saveSurveysToLocalStorage();
+    rerenderCompassIfActive();
+    showMessage('Now following ' + info.name + (info.track.routeReversed ? ' in reverse.' : ' forwards.'), 'info');
+}
+
+function routeColourSwatchesHtml(current, onclickName, prefix) {
+    return `<div class="flex gap-2 flex-wrap" id="${prefix}-swatches">${ROUTE_COLOURS.map(s => {
+        const sel = s.c === current;
+        return `<button type="button" title="${s.label}" aria-label="${s.label}" data-colour="${s.c}"
+            onclick="${onclickName}(this.dataset.colour)"
+            class="route-colour-swatch w-8 h-8 rounded-full border-2 ${sel ? 'border-blue-800' : 'border-transparent'}"
+            style="background:${s.c}${sel ? ';transform:scale(1.2)' : ''}"></button>`;
+    }).join('')}</div>`;
+}
+function choosePlanRouteColour(colour) {
+    planRouteColour = colour;
+    rerenderCompassIfActive();
+    setTimeout(() => {
+        const input = document.getElementById('plan-route-name');
+        if (input) input.focus();
+    }, 30);
+}
+function toggleRoutesPanel() {
+    routeRenameId = null;
+    routeDeleteId = null;
+    routesPanelExpanded = !routesPanelExpanded;
+    rerenderCompassIfActive();
+}
+function togglePlanRoutePanel() {
+    planRoutePanelExpanded = !planRoutePanelExpanded;
+    routesPanelExpanded = true;
+    rerenderCompassIfActive();
+    if (planRoutePanelExpanded) setTimeout(() => {
+        const input = document.getElementById('plan-route-name');
+        if (input) input.focus();
+    }, 50);
+}
+function renderRoutesPanelHtml(openSurvey) {
+    const routes = ensureSurveyRoutes(openSurvey);
+    const following = followedRouteInfo();
+    const tracking = isAnyTrackRecording();
+    const cards = routes.map(route => {
+        const id = escapeHtml(String(route.id));
+        const name = String(route.name || 'Route');
+        const pts = routePoints(route);
+        const renaming = String(routeRenameId) === String(route.id);
+        const deleting = String(routeDeleteId) === String(route.id);
+        const selected = String(selectedRouteId) === String(route.id);
+        const isFollowing = !!(following && following.routeId === String(route.id));
+        const editing = routeBeingEditedId() === String(route.id);
+        return `
+        <div class="${renaming || deleting ? '' : (selected || isFollowing ? 'bg-orange-50 border-orange-400' : 'bg-white border-gray-100')} rounded-xl shadow-md border overflow-hidden"
+             ${renaming ? 'style="background:#fef3c7;border:3px solid #d97706;box-shadow:0 0 0 3px #fde68a;"' : deleting ? 'style="background:#fef2f2;border:3px solid #dc2626;box-shadow:0 0 0 3px #fecaca;"' : ''}>
+            <div class="px-4 pt-4 pb-2">
+                <div class="flex items-start gap-3">
+                    <label class="flex items-center pt-1" title="Show or hide this route">
+                        <input type="checkbox" class="h-5 w-5" ${route.isVisible !== false ? 'checked' : ''}
+                               data-route-id="${id}" onchange="toggleRouteVisibility(this.dataset.routeId, this.checked)">
+                    </label>
+                    <button type="button" data-route-id="${id}" onclick="centreRouteOnMap(this.dataset.routeId)"
+                            class="flex-1 min-w-0 text-left" title="Centre this route on the map">
+                        <span class="block text-2xl font-extrabold text-primary leading-tight break-words">
+                            <span class="inline-block w-4 h-4 rounded-full align-middle mr-1" style="background:${escapeHtml(route.color || '#16a34a')}"></span>${escapeHtml(name)}
+                        </span>
+                        <span class="block text-base font-semibold text-gray-700 mt-1">${pts.length} points · ${routeDistanceText(pts)}${editing ? ' · editing' : ''}${isFollowing ? ' · following' : ''}</span>
+                        <span class="block text-xs text-gray-500">Planned route · dashed line · no date or time</span>
+                    </button>
+                </div>
+            </div>
+            ${renaming ? `
+            <div class="px-4 pb-4 pt-2">
+                <label for="route-rename-input" class="block font-bold mb-2" style="color:#92400e;">Renaming this route</label>
+                <input id="route-rename-input" type="text" maxlength="60" value="${escapeHtml(name)}"
+                       class="block w-full border rounded-lg text-base"
+                       style="box-sizing:border-box;width:100%;padding:12px;border:2px solid #d97706;background:#ffffff;color:#111827;"
+                       onkeydown="if(event.key==='Enter'){event.preventDefault();saveRenameRoute();}else if(event.key==='Escape'){cancelRenameRoute();}">
+                <p class="text-sm font-bold text-gray-700 mt-3 mb-2">Route colour</p>
+                ${routeColourSwatchesHtml(route.color, 'chooseRenameRouteColour', 'route-rename')}
+                <input type="hidden" id="route-rename-colour" value="${escapeHtml(route.color || '')}">
+                <div class="flex gap-2 mt-3">
+                    <button type="button" data-route-id="${id}" onclick="saveRenameRoute(this.dataset.routeId)"
+                            class="flex-1 px-4 py-3 rounded-lg bg-green-600 text-white font-bold">Save</button>
+                    <button type="button" onclick="cancelRenameRoute()"
+                            class="flex-1 px-3 py-3 rounded-lg bg-white border border-gray-300 text-gray-800 font-bold">Cancel</button>
+                </div>
+            </div>` : deleting ? `
+            <div class="mx-4 mb-4 mt-2 p-3 bg-red-50 border border-red-200 rounded-lg">
+                <p class="text-sm text-gray-700 mb-3">Permanently delete <strong>${escapeHtml(name)}</strong>? This cannot be undone. Tracks already recorded by following it will stay.</p>
+                <div class="flex gap-3">
+                    <button type="button" onclick="cancelInlineRouteDelete()"
+                            class="flex-1 py-2 rounded-lg bg-gray-200 text-gray-700 font-semibold text-sm hover:bg-gray-300">Cancel</button>
+                    <button type="button" data-route-id="${id}" onclick="confirmInlineRouteDelete(this.dataset.routeId)"
+                            class="flex-1 py-2 rounded-lg bg-red-600 text-white font-semibold text-sm hover:bg-red-700 shadow">Delete</button>
+                </div>
+            </div>` : `
+            <div class="px-4 pb-4 pt-1 space-y-2">
+                <div class="flex gap-2">
+                    <button type="button" data-route-id="${id}" onclick="followRoute(this.dataset.routeId, false)"
+                            class="flex-1 px-3 py-3 rounded-lg ${tracking ? 'bg-gray-200 text-gray-500' : 'bg-green-600 text-white'} font-bold text-sm"
+                            ${tracking ? 'disabled title="Stop the current track before following a route"' : ''}>
+                        <i class="fas fa-play mr-1"></i>Follow route</button>
+                    <button type="button" data-route-id="${id}" onclick="followRoute(this.dataset.routeId, true)"
+                            class="flex-1 px-3 py-3 rounded-lg ${tracking ? 'bg-gray-200 text-gray-500' : 'bg-white border border-green-700 text-green-800'} font-bold text-sm"
+                            ${tracking ? 'disabled title="Stop the current track before following a route"' : ''}>
+                        <i class="fas fa-exchange-alt mr-1"></i>Reverse</button>
+                </div>
+                <div class="flex gap-2">
+                    <button type="button" data-route-id="${id}" onclick="startRouteDesign(this.dataset.routeId)"
+                            class="flex-1 px-3 py-3 rounded-lg bg-gray-100 border border-gray-300 text-gray-800 font-bold text-sm">
+                        <i class="fas fa-pen mr-1"></i>Edit points</button>
+                    <button type="button" data-route-id="${id}" onclick="startRenameRoute(this.dataset.routeId)"
+                            class="flex-1 px-3 py-3 rounded-lg bg-gray-100 border border-gray-300 text-gray-800 font-bold text-sm">
+                        <i class="fas fa-tag mr-1"></i>Rename</button>
+                    <button type="button" data-route-id="${id}" onclick="openInlineRouteDelete(this.dataset.routeId)"
+                            class="flex-1 px-3 py-3 rounded-lg bg-red-50 border border-red-200 text-red-700 font-bold text-sm">
+                        <i class="fas fa-trash mr-1"></i>Delete</button>
+                </div>
+            </div>`}
+        </div>`;
+    }).join('');
+
+    return `
+    <div id="routes-panel" class="bg-white rounded-xl shadow-sm border border-gray-200 mt-3 overflow-hidden">
+        <div class="px-4 py-3 flex items-center justify-between cursor-pointer select-none" onclick="toggleRoutesPanel()">
+            <span class="text-lg font-semibold text-gray-700"><i class="fas fa-route mr-2 text-green-700"></i>Routes (${routes.length})${routeDesign ? ' <span class="text-xs font-bold text-orange-700">Designing</span>' : ''}</span>
+            <i class="fas ${routesPanelExpanded ? 'fa-chevron-up' : 'fa-chevron-down'} text-gray-400"></i>
+        </div>
+        ${routesPanelExpanded ? `
+        <div class="px-3 pb-3">
+            <p class="text-sm text-gray-600 mb-3">A <strong>Route</strong> is planned and has no date or time. A <strong>Track</strong> is where you actually went. Following a route starts tracking and creates a Track.</p>
+            <div class="border border-green-200 bg-green-50 rounded-xl overflow-hidden mb-3">
+                <button type="button" onclick="togglePlanRoutePanel()" class="w-full px-4 py-3 flex items-center justify-between text-left font-bold text-green-900">
+                    <span><i class="fas fa-plus mr-2"></i>Plan a route</span>
+                    <i class="fas ${planRoutePanelExpanded ? 'fa-chevron-up' : 'fa-chevron-down'}"></i>
+                </button>
+                ${planRoutePanelExpanded ? `
+                <div class="px-4 pb-4">
+                    <label for="plan-route-name" class="block text-sm font-bold text-gray-700 mb-1">Route name <span class="font-normal text-gray-500">(optional)</span></label>
+                    <input id="plan-route-name" type="text" maxlength="60" placeholder="${escapeHtml(nextRouteName(openSurvey))}"
+                           class="block w-full border border-gray-300 rounded-lg text-base bg-white" style="box-sizing:border-box;padding:12px;">
+                    <p class="text-xs text-gray-500 mt-1">Leave it blank and Detekta will call it ${escapeHtml(nextRouteName(openSurvey))}.</p>
+                    <p class="text-sm font-bold text-gray-700 mt-3 mb-2">Route colour</p>
+                    ${routeColourSwatchesHtml(planRouteColour, 'choosePlanRouteColour', 'plan-route')}
+                    <button type="button" onclick="startRouteDesign()" ${tracking || routeDesign ? 'disabled' : ''}
+                            class="w-full mt-4 py-3 rounded-xl ${tracking || routeDesign ? 'bg-gray-300 text-gray-600' : 'bg-green-600 text-white'} font-bold shadow">
+                        <i class="fas fa-pen mr-1"></i>Design route on map</button>
+                    ${tracking ? '<p class="text-xs text-amber-800 font-semibold mt-2">Stop tracking before designing a route.</p>' : ''}
+                </div>` : ''}
+            </div>
+            ${routes.length
+                ? `<p class="text-sm text-gray-500 mb-2">Tap a route name to centre it on the map. Tick it to show or hide its dashed line.</p><div class="space-y-2">${cards}</div>`
+                : '<p class="text-sm text-gray-500 py-2">No routes in this dig yet. Use Plan a route to tap out the ground you mean to search.</p>'}
+        </div>` : ''}
+    </div>`;
+}
+function toggleRouteVisibility(routeId, on) {
+    const open = surveys.find(s => s.status === 'Open');
+    const route = getRouteById(open, routeId);
+    if (!open || !route) return;
+    route.isVisible = !!on;
+    open.dateLastChanged = Date.now();
+    saveSurveysToLocalStorage();
+    rerenderCompassIfActive();
+}
+function centreRouteOnMap(routeId) {
+    const open = surveys.find(s => s.status === 'Open');
+    const route = getRouteById(open, routeId);
+    const pts = routePoints(route);
+    if (!open || !route || !pts.length) return;
+    routeRenameId = null;
+    routeDeleteId = null;
+    selectedRouteId = route.id;
+    route.isVisible = true;
+    if (!mapLayers.routes || !mapLayers.routeLabels) {
+        mapLayers.routes = true;
+        mapLayers.routeLabels = true;
+        showMapRoutes = true;
+        showMapRouteLabels = true;
+        try { localStorage.setItem('detekta_map_layers', JSON.stringify(mapLayers)); } catch (e) {}
+    }
+    const lat = pts.reduce((a, p) => a + p.lat, 0) / pts.length;
+    const lon = pts.reduce((a, p) => a + p.lon, 0) / pts.length;
+    const mLon = 111320 * Math.cos(lat * Math.PI / 180);
+    const xs = pts.map(p => (p.lon - lon) * mLon);
+    const ys = pts.map(p => (p.lat - lat) * 110574);
+    const span = Math.max(80, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    const width = Math.max(280, mapWidthEstimate());
+    pendingMapView = null;
+    mapViewAnchor = { lat, lon, metresPerPixel: span * 1.35 / width, digId: String(open.id), fit: false, span: 0 };
+    saveSurveysToLocalStorage();
+    rerenderCompassIfActive();
+    setTimeout(() => {
+        const mapEl = document.getElementById('target-map-container');
+        if (mapEl) mapEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+    showMessage('Centred on ' + (route.name || 'Route') + '.', 'success');
+}
+function drawCompassOnceKeepingScroll() {
+    const appContent = document.getElementById('app-content');
+    if (appContent && currentPage === 'Compass') {
+        const savedScroll = window.scrollY;
+        appContent.innerHTML = renderCompassPage(true);
+        requestAnimationFrame(() => window.scrollTo(0, savedScroll));
+        if (typeof attachPageEventListeners === 'function') attachPageEventListeners();
+    }
+}
+function startRenameRoute(routeId) {
+    routeDeleteId = null;
+    routeRenameId = routeId;
+    routesPanelExpanded = true;
+    drawCompassOnceKeepingScroll();
+    setTimeout(() => {
+        const input = document.getElementById('route-rename-input');
+        if (input) { input.focus(); input.select(); }
+    }, 50);
+}
+function chooseRenameRouteColour(colour) {
+    const hidden = document.getElementById('route-rename-colour');
+    if (hidden) hidden.value = colour;
+    document.querySelectorAll('#route-rename-swatches .route-colour-swatch').forEach(b => {
+        const sel = b.dataset.colour === colour;
+        b.style.borderColor = sel ? '#1e40af' : 'transparent';
+        b.style.transform = sel ? 'scale(1.2)' : 'scale(1)';
+    });
+}
+function cancelRenameRoute() {
+    routeRenameId = null;
+    rerenderCompassIfActive();
+}
+function saveRenameRoute(routeId) {
+    if (routeId === undefined) routeId = routeRenameId;
+    const open = surveys.find(s => s.status === 'Open');
+    const route = getRouteById(open, routeId);
+    const input = document.getElementById('route-rename-input');
+    const colour = document.getElementById('route-rename-colour');
+    const name = input ? input.value.trim() : '';
+    if (!open || !route) { routeRenameId = null; rerenderCompassIfActive(); return; }
+    if (!name) { showMessage('Give the route a name, or tap Cancel.', 'warning'); if (input) input.focus(); return; }
+    route.name = name;
+    if (colour && colour.value) route.color = colour.value;
+    const following = followedRouteInfo();
+    if (following && following.routeId === String(route.id)) following.track.routeName = name;
+    open.dateLastChanged = Date.now();
+    saveSurveysToLocalStorage();
+    routeRenameId = null;
+    selectedRouteId = route.id;
+    rerenderCompassIfActive();
+    showMessage('Route renamed to "' + name + '".', 'success');
+}
+function openInlineRouteDelete(routeId) {
+    if (routeBeingEditedId() === String(routeId)) {
+        showMessage('Save or cancel editing this route before deleting it.', 'warning');
+        return;
+    }
+    const following = followedRouteInfo();
+    if (following && following.routeId === String(routeId)) {
+        showMessage('Stop tracking before deleting the route you are following.', 'warning');
+        return;
+    }
+    routeRenameId = null;
+    routeDeleteId = routeId;
+    routesPanelExpanded = true;
+    drawCompassOnceKeepingScroll();
+}
+function cancelInlineRouteDelete() {
+    routeDeleteId = null;
+    rerenderCompassIfActive();
+}
+function confirmInlineRouteDelete(routeId) {
+    const open = surveys.find(s => s.status === 'Open');
+    const route = getRouteById(open, routeId);
+    routeDeleteId = null;
+    if (!open || !route) { rerenderCompassIfActive(); return; }
+    const name = route.name || 'Route';
+    open.routes = ensureSurveyRoutes(open).filter(r => String(r.id) !== String(route.id));
+    if (String(selectedRouteId) === String(route.id)) selectedRouteId = null;
+    open.dateLastChanged = Date.now();
+    saveSurveysToLocalStorage();
+    rerenderCompassIfActive();
+    showMessage('Route "' + name + '" deleted.', 'success');
+}
+function followRoute(routeId, reversed) {
+    const open = surveys.find(s => s.status === 'Open');
+    const route = getRouteById(open, routeId);
+    if (!open || !route) return;
+    if (routeDesign) { showMessage('Save or cancel the route design first.', 'warning'); return; }
+    if (isAnyTrackRecording()) {
+        showMessage('A track is already being recorded. Stop it before following a route, so nothing is lost.', 'warning');
+        return;
+    }
+    route.isVisible = true;
+    selectedRouteId = route.id;
+    if (!mapLayers.routes || !mapLayers.routeLabels) {
+        mapLayers.routes = true;
+        mapLayers.routeLabels = true;
+        showMapRoutes = true;
+        showMapRouteLabels = true;
+        try { localStorage.setItem('detekta_map_layers', JSON.stringify(mapLayers)); } catch (e) {}
+    }
+    const track = handleStartTrackClick({
+        name: (route.name || 'Route') + (reversed ? ' in reverse' : '') + ' · followed',
+        routeId: route.id,
+        routeName: route.name || 'Route',
+        routeReversed: !!reversed
+    });
+    if (track) showMessage('Following ' + (route.name || 'Route') + (reversed ? ' in reverse' : '') + '. Your actual Track is now recording.', 'success');
+}
+
+// ---- Designing a route ----
+function routeDesignSnapshot() {
+    if (!routeDesign) return;
+    routeDesign.undo.push({
+        points: routeDesign.points.map(p => ({ lat: p.lat, lon: p.lon })),
+        selected: routeDesign.selected,
+        selectedKind: routeDesign.selectedKind,
+        status: routeDesign.status
+    });
+    if (routeDesign.undo.length > 60) routeDesign.undo.shift();
+}
+function routeDesignStatusText() {
+    if (!routeDesign) return '';
+    if (routeDesign.status) return routeDesign.status;
+    if (!routeDesign.points.length) return 'Tap the map to add the first point.';
+    if (routeDesign.points.length === 1) return 'Tap the map to add the next point.';
+    return 'Tap to add a point. Drag a point to move it, or drag a + to bend the line.';
+}
+function routeDesignToolbarHtml() {
+    if (!routeDesign) return '';
+    const n = routeDesign.points.length;
+    const dist = routeDistanceText(routeDesign.points);
+    const title = routeDesign.routeId ? 'Editing ' + (routeDesign.name || 'Route') : 'Designing ' + (routeDesign.name || 'a new route');
+    const btn = 'min-height:44px;border-radius:10px;font-weight:800;font-size:14px;padding:8px 4px;';
+    const grey = btn + 'background:#f3f4f6;color:#374151;border:1px solid #d1d5db;';
+    const disabled = 'opacity:.45;';
+    if (routeDesign.toolbarCollapsed) {
+        return `<div id="route-design-toolbar" class="route-design-toolbar" style="background:#fff;border-top:2px solid #16a34a;padding:8px;">
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;">
+                <button type="button" onclick="toggleRouteDesignToolbar()" style="${grey}grid-column:span 2;">${n} points · ${dist}</button>
+                <button type="button" onclick="saveRouteDesign()" ${n < 2 ? 'disabled' : ''} style="${btn}grid-column:span 2;background:#16a34a;color:#fff;${n < 2 ? disabled : ''}">Save route</button>
+            </div>
+        </div>`;
+    }
+    return `<div id="route-design-toolbar" class="route-design-toolbar" style="background:#fff;border-top:2px solid #16a34a;padding:8px;">
+        <div id="route-design-status" style="font-size:14px;font-weight:700;color:#14532d;line-height:1.3;margin:0 2px 7px;">
+            ${escapeHtml(title)}<span style="display:block;font-weight:600;color:#374151;">${escapeHtml(routeDesignStatusText())}</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;">
+            <button type="button" onclick="toggleRouteDesignToolbar()" title="Shrink these controls" style="${grey}">${n} pts<br>${dist}</button>
+            <button type="button" onclick="undoRouteDesign()" ${routeDesign.undo.length ? '' : 'disabled'} style="${grey}${routeDesign.undo.length ? '' : disabled}">Undo</button>
+            <button type="button" onclick="removeLastRoutePoint()" ${n ? '' : 'disabled'} style="${grey}${n ? '' : disabled}">Last</button>
+            <button type="button" onclick="removeSelectedRoutePoint()" ${routeDesign.selectedKind === 'point' ? '' : 'disabled'} style="${grey}${routeDesign.selectedKind === 'point' ? '' : disabled}">Point</button>
+            <button type="button" onclick="clearRouteDesign()" ${n ? '' : 'disabled'} style="${grey}${n ? '' : disabled}">Clear</button>
+            <button type="button" onclick="cancelRouteDesign()" style="${grey}">Cancel</button>
+            <button type="button" onclick="saveRouteDesign()" ${n < 2 ? 'disabled' : ''} style="${btn}grid-column:span 2;background:#16a34a;color:#fff;${n < 2 ? disabled : ''}">Save route</button>
+        </div>
+    </div>`;
+}
+function syncRouteDesignToolbar() {
+    const el = document.getElementById('route-design-toolbar');
+    if (el && routeDesign) el.outerHTML = routeDesignToolbarHtml();
+}
+function toggleRouteDesignToolbar() {
+    if (!routeDesign) return;
+    routeDesign.toolbarCollapsed = !routeDesign.toolbarCollapsed;
+    syncRouteDesignToolbar();
+    if (!isMapFullscreen) setTimeout(scrollRouteDesignIntoView, 30);
+}
+function scrollRouteDesignIntoView() {
+    if (!routeDesign || isMapFullscreen) return;
+    const map = document.getElementById('target-map-container');
+    const toolbar = document.getElementById('route-design-toolbar');
+    if (!map) return;
+    const nav = document.querySelector('nav');
+    const navTop = nav ? nav.getBoundingClientRect().top : window.innerHeight;
+    const available = Math.max(240, navTop - 8);
+    const mapRect = map.getBoundingClientRect();
+    const toolbarH = toolbar ? toolbar.getBoundingClientRect().height : 0;
+    const blockH = mapRect.height + toolbarH;
+    const currentTop = mapRect.top + window.scrollY;
+    const targetTop = blockH <= available
+        ? currentTop - Math.max(0, (available - blockH) / 2)
+        : currentTop - 8;
+    window.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+}
+function startRouteDesign(routeId) {
+    const open = surveys.find(s => s.status === 'Open');
+    if (!open) { showMessage('Open a dig first.', 'error'); return; }
+    if (routeDesign) { showMessage('Save or cancel the current route design first.', 'warning'); return; }
+    if (isAnyTrackRecording()) { showMessage('Stop tracking before designing or editing a route.', 'warning'); return; }
+    if (typeof gridAdjusting !== 'undefined' && gridAdjusting) { showMessage('Finish adjusting the Grid first.', 'warning'); return; }
+    if (!document.getElementById('target-map-container')) {
+        showMessage('Wait for the map to show your position or the dig, then design the route.', 'warning');
+        return;
+    }
+    const route = routeId ? getRouteById(open, routeId) : null;
+    if (routeId && !route) return;
+    let name = '';
+    let color = planRouteColour;
+    let points = [];
+    if (route) {
+        name = route.name || 'Route';
+        color = route.color || color;
+        points = routePoints(route).map(p => ({ lat: p.lat, lon: p.lon }));
+        selectedRouteId = route.id;
+    } else {
+        const input = document.getElementById('plan-route-name');
+        name = input ? input.value.trim() : '';
+    }
+    routeRenameId = null;
+    routeDeleteId = null;
+    routesPanelExpanded = true;
+    routeDesign = {
+        digId: String(open.id),
+        routeId: route ? String(route.id) : null,
+        name,
+        color,
+        points,
+        selected: null,
+        selectedKind: null,
+        status: route ? 'Editing the dashed line. Cancel puts the saved route back exactly.' : '',
+        undo: [],
+        wasLocked: !!mapLocked,
+        toolbarCollapsed: false
+    };
+    mapLocked = false;   // designing needs one-finger pan and pinch zoom; restored on save/cancel
+    lockPick = false;
+    if (route && points.length) {
+        const lat = points.reduce((a, p) => a + p.lat, 0) / points.length;
+        const lon = points.reduce((a, p) => a + p.lon, 0) / points.length;
+        const mLon = 111320 * Math.cos(lat * Math.PI / 180);
+        const xs = points.map(p => (p.lon - lon) * mLon);
+        const ys = points.map(p => (p.lat - lat) * 110574);
+        const span = Math.max(80, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+        pendingMapView = null;
+        mapViewAnchor = { lat, lon, metresPerPixel: span * 1.35 / Math.max(280, mapWidthEstimate()), digId: String(open.id), fit: false, span: 0 };
+    }
+    rerenderCompassIfActive();
+    setTimeout(scrollRouteDesignIntoView, 80);
+    setTimeout(scrollRouteDesignIntoView, 750);
+    showMessage('Tap the map to add points. Drag the map to move it, pinch to zoom.', 'info');
+}
+function endRouteDesign() {
+    if (!routeDesign) return;
+    const wasLocked = routeDesign.wasLocked;
+    routeDesign = null;
+    routeDesignPointer = null;
+    routeDesignTap = null;
+    mapGestureActive = false;
+    mapLocked = !!wasLocked;
+    try { localStorage.setItem('detekta_map_locked', mapLocked ? '1' : '0'); } catch (e) {}
+}
+function cancelRouteDesign() {
+    if (!routeDesign) return;
+    const editing = !!routeDesign.routeId;
+    endRouteDesign();
+    rerenderCompassIfActive();
+    showMessage(editing ? 'Route editing cancelled. The saved route is back as it was.' : 'Route design cancelled.', 'info');
+}
+function saveRouteDesign() {
+    if (!routeDesign) return;
+    if (routeDesign.points.length < 2) { showMessage('Add at least two points before saving the route.', 'warning'); return; }
+    const open = surveys.find(s => String(s.id) === String(routeDesign.digId));
+    if (!open) { showMessage('That dig is no longer open, so the route was not saved.', 'error'); return; }
+    const points = routeDesign.points.map(p => ({ lat: p.lat, lon: p.lon }));
+    let route;
+    if (routeDesign.routeId) {
+        route = getRouteById(open, routeDesign.routeId);
+        if (!route) { showMessage('That route no longer exists, so the edit was not saved.', 'error'); return; }
+        route.points = points;
+        route.color = routeDesign.color;
+        route.isVisible = true;
+    } else {
+        route = {
+            id: generateId(),
+            name: String(routeDesign.name || '').trim() || nextRouteName(open),
+            color: routeDesign.color,
+            isVisible: true,
+            points
+        };
+        ensureSurveyRoutes(open).push(route);
+    }
+    selectedRouteId = route.id;
+    routesPanelExpanded = true;
+    planRoutePanelExpanded = false;
+    if (!mapLayers.routes || !mapLayers.routeLabels) {
+        mapLayers.routes = true;
+        mapLayers.routeLabels = true;
+        showMapRoutes = true;
+        showMapRouteLabels = true;
+        try { localStorage.setItem('detekta_map_layers', JSON.stringify(mapLayers)); } catch (e) {}
+    }
+    open.dateLastChanged = Date.now();
+    const name = route.name;
+    endRouteDesign();
+    saveSurveysToLocalStorage();
+    rerenderCompassIfActive();
+    showMessage('Route "' + name + '" saved. Follow it when you are ready; that will create a Track.', 'success');
+}
+function undoRouteDesign() {
+    if (!routeDesign || !routeDesign.undo.length) return;
+    const prev = routeDesign.undo.pop();
+    routeDesign.points = prev.points;
+    routeDesign.selected = prev.selected;
+    routeDesign.selectedKind = prev.selectedKind;
+    routeDesign.status = 'Undone.';
+    rerenderCompassIfActive();
+}
+function removeLastRoutePoint() {
+    if (!routeDesign || !routeDesign.points.length) return;
+    routeDesignSnapshot();
+    routeDesign.points.pop();
+    routeDesign.selected = routeDesign.points.length ? routeDesign.points.length - 1 : null;
+    routeDesign.selectedKind = routeDesign.points.length ? 'point' : null;
+    routeDesign.status = 'Last point removed.';
+    rerenderCompassIfActive();
+}
+function removeSelectedRoutePoint() {
+    if (!routeDesign || routeDesign.selectedKind !== 'point' || routeDesign.selected == null) return;
+    routeDesignSnapshot();
+    const n = routeDesign.selected + 1;
+    routeDesign.points.splice(routeDesign.selected, 1);
+    routeDesign.selected = routeDesign.points.length ? Math.min(n - 1, routeDesign.points.length - 1) : null;
+    routeDesign.selectedKind = routeDesign.points.length ? 'point' : null;
+    routeDesign.status = 'Point ' + n + ' removed.';
+    rerenderCompassIfActive();
+}
+function clearRouteDesign() {
+    if (!routeDesign || !routeDesign.points.length) return;
+    routeDesignSnapshot();
+    routeDesign.points = [];
+    routeDesign.selected = null;
+    routeDesign.selectedKind = null;
+    routeDesign.status = 'Cleared. Tap the map to start again, or Undo.';
+    rerenderCompassIfActive();
+}
+function routeDesignSelect(kind, index, buzz) {
+    if (!routeDesign) return;
+    routeDesign.selectedKind = kind;
+    routeDesign.selected = index;
+    routeDesign.status = kind === 'point'
+        ? 'Point ' + (index + 1) + ' selected — drag to move it.'
+        : 'Splitter between points ' + (index + 1) + ' and ' + (index + 2) + ' selected — drag it to bend the line.';
+    document.querySelectorAll('.route-design-marker').forEach(el => {
+        const sel = el.dataset.kind === kind && Number(el.dataset.index) === index;
+        const face = el.querySelector('.route-design-face');
+        if (face) {
+            face.style.background = sel ? '#f97316' : (kind === 'splitter' && el.dataset.kind === 'splitter' ? '#ffffff' : (el.dataset.kind === 'splitter' ? '#ffffff' : '#16a34a'));
+            face.style.color = sel ? '#ffffff' : (el.dataset.kind === 'splitter' ? '#15803d' : '#ffffff');
+            face.style.boxShadow = sel ? '0 0 0 4px rgba(245,158,11,.55),0 2px 6px rgba(0,0,0,.35)' : '0 2px 6px rgba(0,0,0,.35)';
+            face.style.transform = sel ? 'scale(1.12)' : 'scale(1)';
+        }
+    });
+    syncRouteDesignToolbar();
+    if (buzz) { try { if (navigator.vibrate) navigator.vibrate(35); } catch (e) {} }
+}
+function routeScreenToLatLon(clientX, clientY) {
+    const container = document.getElementById('target-map-container');
+    if (!container || !bgMapView || !bgMapView.getCentreAndScale) return null;
+    const rect = container.getBoundingClientRect();
+    const centre = bgMapView.getCentreAndScale(rect.width);
+    if (!centre || !(centre.metresPerPixel > 0)) return null;
+    let dx = clientX - (rect.left + rect.width / 2);
+    let dy = clientY - (rect.top + rect.height / 2);
+    const rr = -mapScreenRotationDeg() * Math.PI / 180;
+    const mx = dx * Math.cos(rr) - dy * Math.sin(rr);
+    const my = dx * Math.sin(rr) + dy * Math.cos(rr);
+    const east = mx * centre.metresPerPixel;
+    const north = -my * centre.metresPerPixel;
+    return {
+        lat: centre.lat + north / 110574,
+        lon: centre.lon + east / (111320 * Math.cos(centre.lat * Math.PI / 180))
+    };
+}
+function updateRouteDesignOverlayDom() {
+    if (!routeDesign || !bgMapView || !bgMapView.toPct) return;
+    const line = document.getElementById('route-design-line');
+    const casing = document.getElementById('route-design-casing');
+    const pts = routeDesign.points.map(p => {
+        const q = bgMapView.toPct(p.lat, p.lon);
+        return q.xPct.toFixed(6) + ',' + q.yPct.toFixed(6);
+    }).join(' ');
+    if (line) line.setAttribute('points', pts);
+    if (casing) casing.setAttribute('points', pts);
+    document.querySelectorAll('.route-design-marker').forEach(el => {
+        const kind = el.dataset.kind;
+        const index = Number(el.dataset.index);
+        let p = null;
+        if (kind === 'point') p = routeDesign.points[index];
+        else if (routeDesign.points[index] && routeDesign.points[index + 1]) {
+            p = {
+                lat: (routeDesign.points[index].lat + routeDesign.points[index + 1].lat) / 2,
+                lon: (routeDesign.points[index].lon + routeDesign.points[index + 1].lon) / 2
+            };
+        }
+        if (!p) return;
+        const q = bgMapView.toPct(p.lat, p.lon);
+        el.style.left = q.xPct.toFixed(6) + '%';
+        el.style.top = q.yPct.toFixed(6) + '%';
+    });
+    syncRouteDesignToolbar();
+}
+function routeMarkerHtml(kind, index, xPct, yPct, invZoom, label) {
+    const selected = routeDesign && routeDesign.selectedKind === kind && routeDesign.selected === index;
+    const faceBg = selected ? '#f97316' : (kind === 'splitter' ? '#ffffff' : '#16a34a');
+    const faceCol = selected ? '#ffffff' : (kind === 'splitter' ? '#15803d' : '#ffffff');
+    return `<div class="route-design-marker" data-kind="${kind}" data-index="${index}" role="button"
+        aria-label="${kind === 'point' ? 'Route point ' + (index + 1) : 'Splitter between points ' + (index + 1) + ' and ' + (index + 2)}"
+        style="position:absolute;left:${xPct.toFixed(6)}%;top:${yPct.toFixed(6)}%;width:44px;height:44px;z-index:30;
+               transform:translate(-50%,-50%) rotate(var(--unrot,0deg)) scale(var(--iz,${invZoom}));
+               transform-origin:center;touch-action:none;cursor:grab;">
+        <div class="route-design-face" style="position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;
+             border-radius:50%;background:${faceBg};color:${faceCol};border:3px solid #ffffff;box-sizing:border-box;
+             display:flex;align-items:center;justify-content:center;font:800 14px Arial,sans-serif;pointer-events:none;
+             box-shadow:${selected ? '0 0 0 4px rgba(245,158,11,.55),0 2px 6px rgba(0,0,0,.35)' : '0 2px 6px rgba(0,0,0,.35)'};
+             transform:${selected ? 'scale(1.12)' : 'scale(1)'};">${label}</div>
+    </div>`;
+}
+function savedRoutesSvgHtml(openSurvey, toPercent, mPerDegLon, invZoom) {
+    const routes = ensureSurveyRoutes(openSurvey);
+    const following = followedRouteInfo();
+    const editingId = routeBeingEditedId();
+    const draw = routes.filter(route => {
+        if (String(route.id) === editingId) return false;
+        if (following && following.routeId === String(route.id)) return true;
+        return showMapRoutes && route.isVisible !== false;
+    });
+    if (!draw.length) return '';
+    const polylines = [];
+    const labels = [];
+    draw.forEach(route => {
+        const pts = routePoints(route);
+        if (pts.length < 2) return;
+        const pct = pts.map(p => toPercent(p.lon * mPerDegLon, p.lat * 110574));
+        const points = pct.map(q => q.xPct.toFixed(6) + ',' + q.yPct.toFixed(6)).join(' ');
+        const colour = route.color || '#16a34a';
+        polylines.push(`<polyline fill="none" stroke="#ffffff" stroke-opacity="0.9" stroke-width="6" style="stroke-width:calc(6px * var(--iz, 1))" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" points="${points}" />`);
+        polylines.push(`<polyline fill="none" stroke="${escapeHtml(colour)}" stroke-width="4" stroke-dasharray="8 6" style="stroke-width:calc(4px * var(--iz, 1))" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" points="${points}" />`);
+        const start = pct[0], finish = pct[pct.length - 1];
+        const endDot = (q, text, bg) => `<div class="absolute pointer-events-none" style="left:${q.xPct.toFixed(6)}%;top:${q.yPct.toFixed(6)}%;z-index:7;transform:translate(-50%,-50%) rotate(var(--unrot,0deg)) scale(var(--iz,${invZoom}));width:18px;height:18px;border-radius:50%;background:${bg};color:#fff;border:2px solid #fff;box-sizing:border-box;display:flex;align-items:center;justify-content:center;font:800 10px Arial,sans-serif;box-shadow:0 1px 4px rgba(0,0,0,.35);">${text}</div>`;
+        labels.push(endDot(start, 'S', '#16a34a'));
+        labels.push(endDot(finish, 'F', '#dc2626'));
+        if (showMapRouteLabels && route.name) {
+            const mid = pct[Math.floor(pct.length / 2)];
+            labels.push(`<div class="absolute pointer-events-none" style="left:${mid.xPct.toFixed(6)}%;top:${mid.yPct.toFixed(6)}%;z-index:7;transform:translate(-50%,-50%) rotate(var(--unrot,0deg)) scale(var(--iz,${invZoom})) translateY(-14px);white-space:nowrap;font:700 11px Arial,sans-serif;color:${escapeHtml(colour)};text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 3px #fff;">${escapeHtml(route.name)}</div>`);
+        }
+    });
+    return `<svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none" style="z-index:5;overflow:visible;">${polylines.join('')}</svg>${labels.join('')}`;
+}
+function routeDesignSvgHtml(toPercent, mPerDegLon, invZoom) {
+    if (!routeDesign) return '';
+    const pts = routeDesign.points;
+    const pct = pts.map(p => toPercent(p.lon * mPerDegLon, p.lat * 110574));
+    const points = pct.map(q => q.xPct.toFixed(6) + ',' + q.yPct.toFixed(6)).join(' ');
+    const markers = [];
+    pct.forEach((q, i) => markers.push(routeMarkerHtml('point', i, q.xPct, q.yPct, invZoom, String(i + 1))));
+    for (let i = 0; i + 1 < pts.length; i++) {
+        const mid = {
+            lat: (pts[i].lat + pts[i + 1].lat) / 2,
+            lon: (pts[i].lon + pts[i + 1].lon) / 2
+        };
+        const q = toPercent(mid.lon * mPerDegLon, mid.lat * 110574);
+        markers.push(routeMarkerHtml('splitter', i, q.xPct, q.yPct, invZoom, '+'));
+    }
+    return `<svg class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none" style="z-index:25;overflow:visible;">
+        ${pts.length > 1 ? `<polyline id="route-design-casing" fill="none" stroke="#ffffff" stroke-opacity="0.92" stroke-width="7" style="stroke-width:calc(7px * var(--iz, 1))" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" points="${points}" />
+        <polyline id="route-design-line" fill="none" stroke="${escapeHtml(routeDesign.color || '#16a34a')}" stroke-width="5" stroke-dasharray="9 6" style="stroke-width:calc(5px * var(--iz, 1))" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" points="${points}" />` : ''}
+    </svg>${markers.join('')}`;
+}
+
+// Pointer handling for design. Registered in the capture phase so a point or
+// splitter can be selected before the ordinary map pan starts. A tap elsewhere
+// is left to the ordinary pan handler and only adds a point if it stays a tap.
+document.addEventListener('pointerdown', (e) => {
+    if (!routeDesign || currentPage !== 'Compass') return;
+    const container = e.target && e.target.closest ? e.target.closest('#target-map-container') : null;
+    if (!container || (e.target.closest && e.target.closest('button'))) return;
+    if (routeDesignPointer && routeDesignPointer.id !== e.pointerId) {
+        // Second finger while holding a marker: put the marker back and pinch.
+        const first = routeDesignPointer;
+        if (first.inserted) routeDesign.points.splice(first.index, 1);
+        else if (first.kind === 'point' && first.orig) routeDesign.points[first.index] = first.orig;
+        routeDesignPointer = null;
+        routeDesignTap = null;
+        try {
+            fsPointers.set(first.id, { x: first.lastX, y: first.lastY });
+            fsPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            const pts = Array.from(fsPointers.values());
+            const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) || 1;
+            fsGesture = { x0: pts[0].x, y0: pts[0].y, offX0: mapOffsetX, offY0: mapOffsetY,
+                          w: container.clientWidth || 1, h: container.clientHeight || 1, moved: true,
+                          pinch: { d0: d, z0: mapZoom || 1, offX0: mapOffsetX, offY0: mapOffsetY,
+                                   zMax: getMapZoomMax(), zMin: getMapZoomMin() } };
+            mapGestureActive = true;
+        } catch (err) {}
+        updateRouteDesignOverlayDom();
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+    }
+    let nearest = null;
+    document.querySelectorAll('.route-design-marker').forEach(el => {
+        const r = el.getBoundingClientRect();
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const d = Math.hypot(e.clientX - cx, e.clientY - cy);
+        if (d <= 24 && (!nearest || d < nearest.d)) {
+            nearest = { el, d, kind: el.dataset.kind, index: Number(el.dataset.index) };
+        }
+    });
+    if (nearest) {
+        routeDesignTap = null;
+        routeDesignPointer = {
+            id: e.pointerId,
+            kind: nearest.kind,
+            index: nearest.index,
+            x0: e.clientX,
+            y0: e.clientY,
+            lastX: e.clientX,
+            lastY: e.clientY,
+            moved: false,
+            inserted: false,
+            snapshotTaken: false,
+            orig: nearest.kind === 'point' && routeDesign.points[nearest.index]
+                ? { lat: routeDesign.points[nearest.index].lat, lon: routeDesign.points[nearest.index].lon }
+                : null
+        };
+        mapGestureActive = true;   // no GPS/Map redraw can rebuild this marker under the finger
+        routeDesignSelect(nearest.kind, nearest.index, true);
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+    }
+    routeDesignTap = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t: Date.now(), moved: false };
+}, true);
+document.addEventListener('pointermove', (e) => {
+    if (!routeDesign) return;
+    if (routeDesignTap && routeDesignTap.id === e.pointerId) {
+        if (Math.hypot(e.clientX - routeDesignTap.x0, e.clientY - routeDesignTap.y0) > 8) routeDesignTap.moved = true;
+    }
+    const drag = routeDesignPointer;
+    if (!drag || drag.id !== e.pointerId) return;
+    drag.lastX = e.clientX;
+    drag.lastY = e.clientY;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 12) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+    }
+    if (!drag.snapshotTaken) {
+        routeDesignSnapshot();
+        drag.snapshotTaken = true;
+    }
+    if (!drag.moved) {
+        drag.moved = true;
+        if (drag.kind === 'splitter') {
+            const a = routeDesign.points[drag.index];
+            const b = routeDesign.points[drag.index + 1];
+            if (!a || !b) return;
+            routeDesign.points.splice(drag.index + 1, 0, { lat: (a.lat + b.lat) / 2, lon: (a.lon + b.lon) / 2 });
+            drag.index = drag.index + 1;
+            drag.kind = 'point';
+            drag.inserted = true;
+            routeDesignSelect('point', drag.index, false);
+            routeDesign.status = 'Point ' + (drag.index + 1) + ' added — drag it to bend the line.';
+            // The new point needs its own marker and two new splitters.
+            drawCompassOnceKeepingScroll();
+            mapGestureActive = true;
+        }
+    }
+    const ll = routeScreenToLatLon(e.clientX, e.clientY);
+    if (ll && realLatLon(ll.lat, ll.lon) && routeDesign.points[drag.index]) {
+        routeDesign.points[drag.index] = ll;
+        routeDesign.status = 'Point ' + (drag.index + 1) + ' selected — drag to move it.';
+        updateRouteDesignOverlayDom();
+    }
+    e.preventDefault();
+    e.stopPropagation();
+}, true);
+function routeDesignPointerEnd(e) {
+    if (!routeDesign) return;
+    const drag = routeDesignPointer;
+    if (drag && drag.id === e.pointerId) {
+        routeDesignPointer = null;
+        mapGestureActive = false;
+        if (drag.moved) {
+            routeDesign.status = drag.inserted
+                ? 'Point ' + (drag.index + 1) + ' added.'
+                : 'Point ' + (drag.index + 1) + ' moved.';
+            syncRouteDesignToolbar();
+            try { fsSuppressClick = true; setTimeout(() => { fsSuppressClick = false; }, 350); } catch (err) {}
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+    }
+    const tap = routeDesignTap;
+    if (tap && tap.id === e.pointerId) {
+        routeDesignTap = null;
+        if (e.type === 'pointerup' && !tap.moved && Date.now() - tap.t < 800
+            && !(typeof fsGesture !== 'undefined' && fsGesture && fsGesture.pinch)) {
+            const ll = routeScreenToLatLon(e.clientX, e.clientY);
+            if (ll && realLatLon(ll.lat, ll.lon)) {
+                routeDesignSnapshot();
+                routeDesign.points.push(ll);
+                routeDesign.selectedKind = 'point';
+                routeDesign.selected = routeDesign.points.length - 1;
+                routeDesign.status = 'Point ' + routeDesign.points.length + ' added.';
+                try { fsSuppressClick = true; setTimeout(() => { fsSuppressClick = false; }, 350); } catch (err) {}
+                rerenderCompassIfActive();
+            }
+        }
+    }
+}
+document.addEventListener('pointerup', routeDesignPointerEnd, true);
+document.addEventListener('pointercancel', routeDesignPointerEnd, true);
+
+
 // =====================================================================
 // FULL-SCREEN MAP
 // The map fills the screen; the controls float over it (partly see-through,
@@ -14808,9 +15891,11 @@ function exitMapFullscreen() {
     fsUsingBrowserFullscreen = false;
     render();
     setTimeout(() => {
+        if (typeof routeDesign !== 'undefined' && routeDesign) { scrollRouteDesignIntoView(); return; }
         const m = document.getElementById('target-map-container');
         if (m) m.scrollIntoView({ block: 'center' });
     }, 50);
+    if (typeof routeDesign !== 'undefined' && routeDesign) setTimeout(scrollRouteDesignIntoView, 750);
 }
 // The phone's Back gesture leaves browser full screen: leave the full-screen map with it
 document.addEventListener('fullscreenchange', () => {
@@ -14888,12 +15973,13 @@ function renderFullscreenMapHtml(openSurvey, pointsForPlot) {
             </div>`}
             ${(() => { const u = smoothedUserCoords || currentUserCoords; const w = u ? renderMonumentWarningHtml(u.lat, u.lon, true) : ''; return w ? `<div class="mt-2">${w}</div>` : ''; })()}
             </div>
-            <!-- Right: standard map buttons, below the top panel so LiDAR tile is fully shown (V3.77) -->
+            <!-- Right: standard map buttons, below the top panel so LiDAR tile is fully shown (V3.77; Routes added V3.78) -->
             ${mapCtlColumnHtml(true)}
         </div>
 
-        <!-- Bottom: logging -->
+        <!-- Bottom: route design/following, then logging -->
         <div style="position:absolute;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:5;">
+            ${routeDesign ? `<div class="rounded-xl overflow-hidden shadow-lg mb-2">${routeDesignToolbarHtml()}</div>` : routeFollowStatusHtml()}
             ${gridAdjusting
                 ? `${gridFineButtonsHtml()}${gridAdjustBarHtml()}`
                 : fsFindMin
@@ -15262,7 +16348,7 @@ function gpsFixOrWarn() {
     showMessage("No GPS fix yet. Wait for your blue dot, then log it.", 'error');
     return false;
 }
-function toggleMapLock() { setMapLocked(!mapLocked); }
+function toggleMapLock() { if (typeof routeDesign !== 'undefined' && routeDesign) { showMessage('Save or cancel the route design before locking the map.', 'warning'); return; } setMapLocked(!mapLocked); }
 // V3.51: the map starts locked (until you choose otherwise). If you try to drag sideways or pinch a locked map, say how to unlock it.
 (function () {
     let st = null, last = 0;
@@ -15472,6 +16558,7 @@ function digHasContent(survey) {
     const nFinds = (Array.isArray(finds) ? finds : []).filter(f => f && String(f.surveyId) === String(survey.id)).length;
     const nTrackPts = (Array.isArray(survey.tracks) ? survey.tracks : []).reduce((n, t) => n + ((t && Array.isArray(t.points)) ? t.points.length : 0), 0);
     return nFinds > 0
+        || (Array.isArray(survey.routes) && survey.routes.length > 0)
         || (Array.isArray(survey.targets) && survey.targets.length > 0)
         || (Array.isArray(survey.scoutDots) && survey.scoutDots.length > 0)
         || (Array.isArray(survey.photos) && survey.photos.length > 0)
@@ -15615,7 +16702,7 @@ function justGo(place, skipBackupCheck) {
         areaType: '', landUseCurrent: '', soilType: '', groundCondition: '', mineralisationLevel: '',
         weather: '', recentRain: '', temperature: '', purpose: [], expectedPeriod: '',
         accessNotes: '', hazards: [], overallProductivity: '', wouldDetectAgain: '', surveyObservations: '',
-        targets: [], finds: [], tracks: [], photos: [], surveyPhotoRef: '', surveyPhotoData: ''
+        targets: [], finds: [], tracks: [], routes: [], photos: [], surveyPhotoRef: '', surveyPhotoData: ''
     };
     surveys.unshift(dig);
     saveSurveysToLocalStorage();
@@ -15825,15 +16912,28 @@ function digDuplicate(id, empty) {
     copy.id = generateId(); copy.status = 'Active'; copy.isDemo = false; delete copy.aka;
     copy.name = (src.name || 'Dig') + (empty ? ' (new season)' : ' (copy)');
     copy.dateCreated = Date.now(); copy.creationDate = Date.now(); copy.dateLastChanged = Date.now(); delete copy.lastOpenedAt; delete copy.lastExportedAt;
+    const routeIdMap = new Map();
+    ensureSurveyRoutes(copy).forEach(r => {
+        if (!r) return;
+        const oldId = String(r.id || '');
+        r.id = generateId();
+        if (oldId) routeIdMap.set(oldId, r.id);
+    });
+    normalizeSurveyRoutes(copy);
     if (empty) { copy.targets = []; copy.tracks = []; }
     else {
         (copy.targets || []).forEach(t => { if (t) t.id = generateId(); });
-        (copy.tracks || []).forEach(r => { if (r) { r.id = generateId(); r.isRecording = false; } });
+        (copy.tracks || []).forEach(r => {
+            if (!r) return;
+            r.id = generateId();
+            r.isRecording = false;
+            if (r.routeId && routeIdMap.has(String(r.routeId))) r.routeId = routeIdMap.get(String(r.routeId));
+        });
     }
     // finds are real objects: never copied - they stay with the original dig
     surveys.push(copy); saveSurveysToLocalStorage(); digMenuOpenId = null;
-    showMessage(empty ? `Made '${copy.name}': same permission details, grid and notes, no stakes, tracks or finds.`
-                      : `Made '${copy.name}' with its stakes, tracks and grid. Finds stay with the original dig.`, 'success'); render();
+    showMessage(empty ? `Made '${copy.name}': same permission details, grid, notes and planned routes, no stakes, tracks or finds.`
+                      : `Made '${copy.name}' with its stakes, routes, tracks and grid. Finds stay with the original dig.`, 'success'); render();
 }
 function digMoveToFolder(id) {
     const d = surveys.find(x => x.id === id); if (!d) return;
@@ -15990,7 +17090,7 @@ function digMenuHtml(d) {
             <input id="dig-folder-new-${d.id}" type="text" placeholder="…or type a new folder name" class="w-full border border-gray-300 rounded-md p-2 text-sm" style="margin-top:6px;">
             <div style="display:flex;gap:8px;margin-top:8px;">${btn(`digMenuMode='';render()`, 'fa-arrow-left', 'Back', '#6b7280')}${btn(`digMoveToFolder('${d.id}')`, 'fa-folder', 'Move', '#b45309')}</div>`;
     } else if (mode === 'delete') {
-        body = `<p style="font-size:14px;color:#374151;">Delete <strong>${escapeHtml(d.name || 'this dig')}</strong> with its signals, stakes, tracks and photos? It goes to <strong>Recently deleted</strong> at the bottom of Digs for ${DIG_BIN_DAYS} days, so you can still restore it.</p>
+        body = `<p style="font-size:14px;color:#374151;">Delete <strong>${escapeHtml(d.name || 'this dig')}</strong> with its signals, stakes, routes, tracks and photos? It goes to <strong>Recently deleted</strong> at the bottom of Digs for ${DIG_BIN_DAYS} days, so you can still restore it.</p>
             ${nF ? `<label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-size:14px;color:#374151;"><input id="dig-del-finds-${d.id}" type="checkbox" style="width:18px;height:18px;margin-top:2px;">
                 <span>Also delete its <strong>${nF} find${nF === 1 ? '' : 's'}</strong>. Leave this unticked to keep them in your Finds list.</span></label>` : ''}
             <div style="display:flex;gap:8px;margin-top:8px;">${btn(`digMenuMode='';render()`, 'fa-arrow-left', 'Cancel', '#6b7280')}${btn(`(function(){const c=document.getElementById('dig-del-finds-${d.id}');digMoveToBin('${d.id}', !!(c&&c.checked));render();})()`, 'fa-trash', 'Delete', '#dc2626')}</div>`;
@@ -16874,7 +17974,7 @@ function renderSurveyCard(survey, isOpen = false) {
                     </button>
                     ${exportSurveyConfirmOpen ? `
                     <div class="mt-2 p-3 bg-sky-50 border border-sky-200 rounded-lg">
-                        <p class="text-sm text-gray-700 mb-3">Back up <strong>${survey.name || 'Dig'}</strong>? It saves a ZIP file with all its finds, stakes, tracks and photos in your Downloads. Copy it to cloud storage or email it to yourself.</p>
+                        <p class="text-sm text-gray-700 mb-3">Back up <strong>${survey.name || 'Dig'}</strong>? It saves a ZIP file with all its finds, stakes, routes, tracks and photos in your Downloads. Copy it to cloud storage or email it to yourself.</p>
                         <div class="flex gap-3">
                             <button type="button" onclick="exportSurveyConfirmOpen=false;render()"
                                     class="flex-1 py-2 rounded-lg bg-gray-200 text-gray-700 font-semibold text-sm hover:bg-gray-300">Cancel</button>
@@ -17708,6 +18808,9 @@ try {
 function rerenderCompassIfActive() {
     if (typeof stakeRenameId !== 'undefined' && stakeRenameId !== null) return;
     if (typeof stakeDeleteId !== 'undefined' && stakeDeleteId !== null) return;
+    if (typeof routeRenameId !== 'undefined' && routeRenameId !== null) return;
+    if (typeof routeDeleteId !== 'undefined' && routeDeleteId !== null) return;
+    if (typeof routeDesignPointer !== 'undefined' && routeDesignPointer) return;
     if (typeof bgOverlayDragging !== 'undefined' && bgOverlayDragging) return;
     if (typeof mapGestureActive !== 'undefined' && mapGestureActive) return;
     if (typeof currentPage !== 'undefined' && currentPage === 'Compass') {
@@ -19849,6 +20952,7 @@ function buildExploreStyle(base, sat) {
     st.sources['ex-sm'] = { type: 'geojson', data: smExploreGeoJson() };
     st.sources['ex-grids'] = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
     st.sources['ex-tracks'] = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
+    st.sources['ex-routes'] = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
     // LiDAR goes under the labels, so place and road names stay readable on top
     const firstSymbol = st.layers.findIndex(l => l.type === 'symbol');
     const lidarLayers = lidarParts.map(id => ({ id, type: 'raster', source: id, paint: Object.assign({}, lidarPaint[id], { 'raster-opacity': getExploreLidar() / 100 }) }));
@@ -19875,6 +20979,10 @@ function buildExploreStyle(base, sat) {
         // Your routes (white edge, as on the Map tab) and grids: read-only here, adjusted on the Map tab (V1.76)
         { id: 'ex-tracks-edge', type: 'line', source: 'ex-tracks', layout: { 'line-join': 'round', 'line-cap': 'round' },
           paint: { 'line-color': '#ffffff', 'line-opacity': ['case', ['get', 'other'], 0.35, 0.85], 'line-width': ['case', ['get', 'other'], 4, 5] } },
+        { id: 'ex-routes-edge', type: 'line', source: 'ex-routes', layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': '#ffffff', 'line-opacity': ['case', ['get', 'other'], 0.35, 0.85], 'line-width': ['case', ['get', 'other'], 4, 6], 'line-dasharray': [2, 1.2] } },
+        { id: 'ex-routes', type: 'line', source: 'ex-routes', layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': ['get', 'colour'], 'line-width': ['case', ['get', 'other'], 2, 4], 'line-opacity': ['case', ['get', 'other'], 0.45, 1], 'line-dasharray': [2, 1.2] } },
         { id: 'ex-tracks', type: 'line', source: 'ex-tracks', layout: { 'line-join': 'round', 'line-cap': 'round' },
           paint: { 'line-color': ['get', 'colour'], 'line-width': ['case', ['get', 'other'], 2, 3], 'line-opacity': ['case', ['get', 'other'], 0.45, 1] } },
         { id: 'ex-grids-fill', type: 'fill', source: 'ex-grids',
@@ -19929,7 +21037,7 @@ function exploreData() {
                           other: String(f.surveyId) !== openId } });
     });
     // Grids: each dig's current grid (red) and its completed grids (green), as squares turned to their angle
-    const grids = [], tracks = [];
+    const grids = [], tracks = [], routes = [];
     const square = (cLat, cLon, sizeM, rotDeg) => {
         const half = (Number(sizeM) || 15) / 2, r = (Number(rotDeg) || 0) * Math.PI / 180;
         const mLon = 111320 * Math.cos(cLat * Math.PI / 180);
@@ -19960,10 +21068,17 @@ function exploreData() {
                 const coords = (tr.points || []).filter(p => p && isFinite(p.lat) && isFinite(p.lon)).map(p => [p.lon, p.lat]);
                 if (coords.length >= 2) tracks.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: { colour: tr.color || '#2563eb', other } });
             });
+            if (showMapRoutes) ensureSurveyRoutes(s).forEach(route => {
+                if (route.isVisible === false) return;
+                if (!other && String(route.id) === routeBeingEditedId()) return;
+                const coords = routePoints(route).map(p => [p.lon, p.lat]);
+                if (coords.length >= 2) routes.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: { colour: route.color || '#16a34a', other } });
+            });
         } catch (e) {}
     });
     return { stakes: { type: 'FeatureCollection', features: stakes }, finds: { type: 'FeatureCollection', features: fs },
-             grids: { type: 'FeatureCollection', features: grids }, tracks: { type: 'FeatureCollection', features: tracks } };
+             grids: { type: 'FeatureCollection', features: grids }, tracks: { type: 'FeatureCollection', features: tracks },
+             routes: { type: 'FeatureCollection', features: routes } };
 }
 function refreshExploreData() {
     if (!exploreMap || !exploreStyleLoaded) return;
@@ -19973,6 +21088,7 @@ function refreshExploreData() {
         exploreMap.getSource('ex-finds')?.setData(d.finds);
         exploreMap.getSource('ex-grids')?.setData(d.grids);
         exploreMap.getSource('ex-tracks')?.setData(d.tracks);
+        exploreMap.getSource('ex-routes')?.setData(d.routes);
     } catch (e) {}
 }
 function ensureExploreMap(slot) {
@@ -20254,7 +21370,7 @@ function newResearchDig(place) {
         areaType: '', landUseCurrent: '', soilType: '', groundCondition: '', mineralisationLevel: '',
         weather: '', recentRain: '', temperature: '', purpose: [], expectedPeriod: '',
         accessNotes: '', hazards: [], overallProductivity: '', wouldDetectAgain: '', surveyObservations: '',
-        targets: [], finds: [], tracks: [], photos: [], surveyPhotoRef: '', surveyPhotoData: ''
+        targets: [], finds: [], tracks: [], routes: [], photos: [], surveyPhotoRef: '', surveyPhotoData: ''
     };
     surveys.push(dig);
     return dig;
@@ -20286,7 +21402,7 @@ function exploreSaveStake() {
                 areaType: '', landUseCurrent: '', soilType: '', groundCondition: '', mineralisationLevel: '',
                 weather: '', recentRain: '', temperature: '', purpose: [], expectedPeriod: '',
                 accessNotes: '', hazards: [], overallProductivity: '', wouldDetectAgain: '', surveyObservations: '',
-                targets: [], finds: [], tracks: [], photos: [], surveyPhotoRef: '', surveyPhotoData: ''
+                targets: [], finds: [], tracks: [], routes: [], photos: [], surveyPhotoRef: '', surveyPhotoData: ''
             };
             surveys.push(dig);
         }
@@ -20915,6 +22031,28 @@ function renderTargetPlot(targets, userCoordsOrNull = null) {
         });
     }
 
+    // Visible planned routes count towards the view too. The saved line of a
+    // route being edited is hidden, but its design points still count.
+    if (openSurveyForMap) {
+        const followingForBounds = followedRouteInfo();
+        const editingRouteId = routeBeingEditedId();
+        ensureSurveyRoutes(openSurveyForMap).forEach(route => {
+            const isFollowing = !!(followingForBounds && followingForBounds.routeId === String(route.id));
+            if (String(route.id) === editingRouteId) return;
+            if (!isFollowing && route.isVisible === false) return;
+            routePoints(route).forEach(pt => allCoords.push({
+                id: 'route-bound-' + route.id, lat: pt.lat, lon: pt.lon, type: 'RouteBound',
+                description: '', vdi: '', status: '', accuracy: 0, centerOnMap: false, isFind: false, isUser: false
+            }));
+        });
+        if (routeDesign && String(routeDesign.digId) === String(openSurveyForMap.id)) {
+            routeDesign.points.forEach(pt => allCoords.push({
+                id: 'route-design-bound', lat: pt.lat, lon: pt.lon, type: 'RouteBound',
+                description: '', vdi: '', status: '', accuracy: 0, centerOnMap: false, isFind: false, isUser: false
+            }));
+        }
+    }
+
     // The grid tile and completed tiles count towards the map's view, so "fit everything" shows them
     // (before V1.60 a tile away from the finds, or on a dig with nothing logged yet, was off the map)
     try {
@@ -21078,7 +22216,7 @@ const toPercent = (x, y) => {
         if (mapViewAnchor && dig && mapViewAnchor.digId !== String(dig.id)) mapViewAnchor = null;   // another dig: fit it
         // still the automatic view, and the things to show have grown or shrunk a lot: fit them again
         const span = Math.max(mapWidthMeters, mapHeightMeters);
-        if (mapViewAnchor && mapViewAnchor.fit && mapViewAnchor.span > 0 && (span > mapViewAnchor.span * 1.3 || span < mapViewAnchor.span / 1.3)) {
+        if (!routeDesign && mapViewAnchor && mapViewAnchor.fit && mapViewAnchor.span > 0 && (span > mapViewAnchor.span * 1.3 || span < mapViewAnchor.span / 1.3)) {
             mapViewAnchor = null; mapZoom = 1; mapOffsetX = 0; mapOffsetY = 0;
         }
         if (mapViewAnchor && !pendingMapView) {
@@ -21143,7 +22281,7 @@ const toPercent = (x, y) => {
 
     // Walked off the edge? Re-centre on you once (same scale), so you never lose yourself
     try {
-        const followYou = !mapViewAnchor || mapViewAnchor.fit || (mapLocked && isAnyTrackRecording());
+        const followYou = !routeDesign && (!mapViewAnchor || mapViewAnchor.fit || (mapLocked && isAnyTrackRecording()));
         if (followYou && hasUserGPS && effectiveUserCoords && !mapGestureActive) {
             const u = toPercent(effectiveUserCoords.lon * mPerDegLon, effectiveUserCoords.lat * M_PER_DEG_LAT);
             const z = mapZoom || 1;
@@ -21166,6 +22304,7 @@ const toPercent = (x, y) => {
     if (t.isUser) return false;
     if (t.type === 'Track') return false;
     if (t.type === 'TileBound') return false;
+    if (t.type === 'RouteBound') return false;
     // draw-only toggles (bounds still includes all coords)
     if (isStakeTarget(t)) return !!showMapStakes;
     return !!showMapFinds;
@@ -21302,7 +22441,9 @@ const toPercent = (x, y) => {
         `;
     }
 
-    // 6. Track SVG (if any)
+    // 6. Planned routes (dashed) under actual tracks (solid), then tracks
+    const routeSvgHtml = openSurveyForMap ? savedRoutesSvgHtml(openSurveyForMap, toPercent, mPerDegLon, invZoom) : '';
+    const routeDesignHtml = routeDesignSvgHtml(toPercent, mPerDegLon, invZoom);
     let trackSvgHtml = '';
 
     // Grid Tile overlay (Active tile + completed history)
@@ -21509,9 +22650,11 @@ const toPercent = (x, y) => {
             <div class="map-inner-layer absolute" data-base="${layerBase}" style="${transformStyle}">
                 ${monumentsHtml}
                 ${gridTileHtml}
+                ${routeSvgHtml}
                 ${trackSvgHtml}
                 ${pinsHtml}
                 ${userHtml}
+                ${routeDesignHtml}
             </div>
 </div>
 
@@ -21697,7 +22840,7 @@ function autoTrackFeed(lat, lon, acc, speed) {
         handleStopTrackClick({ idle: true });
         return;
     }
-    if (active || !autoTrackOn() || now < autoTrackSuppressUntil) return;
+    if (active || (typeof routeDesign !== 'undefined' && routeDesign) || !autoTrackOn() || now < autoTrackSuppressUntil) return;
     const openSurvey = surveys.find(s => s.status === 'Open');
     if (!openSurvey || !autoTrackLooksLikeDetecting(ev) || !autoTrackNearDig(openSurvey, lat, lon)) return;
     autoTrackStart(openSurvey);
@@ -21753,6 +22896,7 @@ function digVisitDiaryHtml(survey) {
 }
 
 function handleStartTrackClick(opts) {
+    if (typeof routeDesign !== 'undefined' && routeDesign) { showMessage('Save or cancel the route design before starting tracking.', 'warning'); return null; }
     if (gridAdjusting) { gridAdjusting = false; gridAdjustSaved = null; tileDrag = null; mapRotationHeld = null; }
     if (!mapLocked) { mapLocked = true; try { localStorage.setItem('detekta_map_locked', '1'); } catch (e) {} }
     const startOpts = (opts && typeof opts === 'object' && !opts.target) ? opts : {};
@@ -21760,12 +22904,12 @@ function handleStartTrackClick(opts) {
 
     if (!openSurvey) {
         showMessage('You must have an open dig to record a track.', 'error');
-        return;
+        return null;
     }
 
     if (isAnyTrackRecording()) {
         showMessage('A track is already being recorded. Stop it before starting a new one.', 'warning');
-        return;
+        return null;
     }
 
     // Read name/description/colour from the inline form fields
@@ -21798,6 +22942,11 @@ function handleStartTrackClick(opts) {
         points: []
     };
     if (startOpts.auto) newTrack.auto = true;   // V2.62
+    if (startOpts.routeId) {
+        newTrack.routeId = startOpts.routeId;
+        newTrack.routeName = startOpts.routeName || '';
+        newTrack.routeReversed = !!startOpts.routeReversed;
+    }
 
     openSurvey.tracks.push(newTrack);
 
@@ -21811,6 +22960,7 @@ function handleStartTrackClick(opts) {
 
     // Re-render — the section will now show the "tracking ON" state
     rerenderCompassIfActive();
+    return newTrack;
 }
 
 /**
@@ -22022,6 +23172,7 @@ function renderTracksPanel(openSurvey) {
                                     ${(() => { const s = trackSessionStats(track, openSurvey); const day = s.t0 && new Date(s.t0).toDateString() !== new Date().toDateString() ? new Date(s.t0).toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' · ' : '';
                                         return s.t0 && pointsCount > 1 ? `${day}${created} · ${fmtTrackMins(s.mins)} · ${(s.metres / 1000).toFixed(1)} km · ${s.finds} find${s.finds === 1 ? '' : 's'}` : `${pointsCount} points${created ? ` · ${created}` : ''}`; })()}${track.auto ? ' · <i class="fas fa-magic"></i> auto' : ''}
                                 </span>
+                                ${track.routeId ? `<span class="text-[11px] text-orange-700 font-semibold truncate">Following route: ${escapeHtml(track.routeName || 'Route')}${track.routeReversed ? ' in reverse' : ''}</span>` : ''}
                                 ${desc ? `
                                     <span class="text-[11px] text-gray-400 truncate">
                                         ${desc}
@@ -22098,6 +23249,14 @@ function renderTracksPanel(openSurvey) {
 
 function renderCompassPage(isAutoRefresh = false) {
     const openSurvey = surveys.find(s => s.status === 'Open');
+    if (typeof routeDesign !== 'undefined' && routeDesign
+        && (!openSurvey || String(routeDesign.digId) !== String(openSurvey.id))) {
+        endRouteDesign();
+        routeRenameId = null;
+        routeDeleteId = null;
+        selectedRouteId = null;
+        setTimeout(() => showMessage('Route design cancelled because the open dig changed. The saved route is unchanged.', 'warning'), 0);
+    }
 
         compassSurveyIdForMap = openSurvey ? openSurvey.id : null;
     if (openSurvey) { try { ensureSurveyGridTileDefaults(openSurvey); } catch(e){} }
@@ -22214,6 +23373,7 @@ if (!openSurvey) {
                 const _totalStakes   = _allTargets.filter(t =>  _isStake(t)).length;
                 const _totalFinds    = _digFinds.filter(f => getFindStage(f) !== 'Signal').length;
                 const _totalTracks   = Array.isArray(openSurvey.tracks) ? openSurvey.tracks.filter(t => t && t.deleted !== true).length : 0;
+                const _totalRoutes   = Array.isArray(openSurvey.routes) ? openSurvey.routes.length : 0;
                 const _mappedTargets = findsForMap.filter(f => !f.isFind).length;
                 const _mappedFinds   = findsForMap.filter(f => f.isFind).length;
                 const _borderCls  = mapSummaryExpanded ? 'border-b border-gray-100' : '';
@@ -22223,6 +23383,7 @@ if (!openSurvey) {
                     + '<span class="text-xs text-gray-600 flex items-center gap-1"><i class="fas fa-gem text-yellow-600 w-3"></i><span class="font-semibold">' + _totalFinds + '</span> finds' + (_mappedFinds < _totalFinds ? ' <span class="text-gray-400">('+_mappedFinds+' mapped)</span>' : '') + '</span>'
                     + '<span class="text-xs text-gray-600 flex items-center gap-1"><i class="fas fa-map-marker-alt text-gray-500 w-3"></i><span class="font-semibold">' + _totalStakes + '</span> stakes</span>'
                     + '<span class="text-xs text-gray-600 flex items-center gap-1"><i class="fas fa-route text-green-600 w-3"></i><span class="font-semibold">' + _totalTracks + '</span> tracks</span>'
+                    + '<span class="text-xs text-gray-600 flex items-center gap-1"><i class="fas fa-route text-orange-600 w-3"></i><span class="font-semibold">' + _totalRoutes + '</span> routes</span>'
                     + '</div>'
                     : '';
                 return `
@@ -22259,6 +23420,7 @@ if (!openSurvey) {
                             class="pocket-btn w-14 shrink-0 h-12 rounded-xl bg-gray-900 hover:bg-black text-white shadow flex flex-col items-center justify-center leading-tight"><span class="text-base">${POCKET_ICO}</span><span class="text-[10px] font-semibold">Pocket</span></button>` : '';
                 return `<div class="flex gap-2 mb-2">${trackBtn}${lockBtn}</div>`;
             })()}
+            ${routeFollowStatusHtml()}
             ${(() => { const u = smoothedUserCoords || currentUserCoords; return u ? renderMonumentWarningHtml(u.lat, u.lon) : ''; })()}
 
             <!-- The grid's move and rotate buttons: just above the map, so you can see the grid while you use them -->
@@ -22270,6 +23432,7 @@ if (!openSurvey) {
                 ${mapCtlColumnHtml(false)}
                 ${isMapFullscreen ? '' : mapRotateBtnHtml('top:8px;left:8px;z-index:3;')}
                 ${isMapFullscreen ? '' : gridAdjustBtnHtml('top:60px;left:8px;z-index:3;')}
+                ${routeDesign ? routeDesignToolbarHtml() : ''}
             </div>
             ${fsBgPanelOpen ? renderBgMapControlsHtml(getDigMapBg(openSurvey), 'setDigMapBg', getDigOverlay(openSurvey), 'dig', isMapFullscreen) : ''}
 
@@ -22285,6 +23448,7 @@ if (!openSurvey) {
 
             <div>
                     ${buildFindButtonsPanelHtml(getQuickTargetRangesEffective())}
+                    ${renderRoutesPanelHtml(openSurvey)}
 
             <!-- (The grid's move and rotate buttons are just above the map since V1.66) -->
             ${(() => {
@@ -22377,7 +23541,7 @@ if (!openSurvey) {
                      onclick="mapToolsExpanded=!mapToolsExpanded;rerenderCompassIfActive();">
                     <span class="text-lg font-semibold text-gray-700"><i class="fas fa-tools mr-2 text-primary"></i>More map tools</span>
                     <span class="flex items-center gap-2">
-                        <span class="text-xs text-gray-400">Layers, GPS, tracks</span>
+                        <span class="text-xs text-gray-400">Layers, GPS, routes, tracks</span>
                         <i class="fas ${mapToolsExpanded ? 'fa-chevron-up' : 'fa-chevron-down'} text-gray-400"></i>
                     </span>
                 </div>
@@ -22401,6 +23565,14 @@ if (!openSurvey) {
         </label>
         <label class="flex items-center gap-2 select-none ${showMapTracks ? '' : 'opacity-40'}">
             <input id="map-show-track-labels-cb" type="checkbox" class="h-4 w-4" onchange="setMapLayer('trackLabels', this.checked)" ${showMapTrackLabels ? 'checked' : ''} ${showMapTracks ? '' : 'disabled'}>
+            <span>Labels</span>
+        </label>
+        <label class="flex items-center gap-2 select-none">
+            <input id="map-show-routes-cb" type="checkbox" class="h-4 w-4" onchange="setMapLayer('routes', this.checked)" ${showMapRoutes ? 'checked' : ''}>
+            <span>Routes</span>
+        </label>
+        <label class="flex items-center gap-2 select-none ${showMapRoutes ? '' : 'opacity-40'}">
+            <input id="map-show-route-labels-cb" type="checkbox" class="h-4 w-4" onchange="setMapLayer('routeLabels', this.checked)" ${showMapRouteLabels ? 'checked' : ''} ${showMapRoutes ? '' : 'disabled'}>
             <span>Labels</span>
         </label>
         <label class="flex items-center gap-2 select-none">
@@ -22773,7 +23945,7 @@ ${renderMapBackgroundSettingsHtml()}
                     <i class="fas fa-trash-alt mr-1"></i> Reset ALL Local Data on This Device
                 </button>
                 <p class="text-xs text-gray-500 mt-2">
-                    This will delete all saved digs, finds, stakes, tracks and photos stored locally on this device.
+                    This will delete all saved digs, finds, stakes, routes, tracks and photos stored locally on this device.
                     Use this only after exporting anything important.
                 </p>
                 <p></p>
@@ -23330,6 +24502,7 @@ async function exportAllSurveysPhotoGalleries_ToFolder(rootPick) {
                         // Overwrite global state
                         // Overwrite global state
                         surveys = importedData.surveys;
+                        if (Array.isArray(surveys)) surveys.forEach(d => { try { normalizeSurveyRoutes(d); } catch (_) { if (d && !Array.isArray(d.routes)) d.routes = []; } });
                         userProfile = importedData.profile;
                         userId = importedData.userId || generateId(); // Use existing ID or generate a new one
 
@@ -24128,6 +25301,8 @@ async function actuallyExportOpenSurvey(opts = {}) {
             ensureKey(s, 'overallProductivity', '');
             ensureKey(s, 'wouldDetectAgain', '');
             ensureKey(s, 'surveyObservations', '');
+            if (!Array.isArray(s.routes)) s.routes = [];
+            normalizeSurveyRoutes(s);
 
             return s;
         };
@@ -24296,6 +25471,7 @@ if (payload.survey) {
         zip.file('README for AI.txt', DETEKTA_ZIP_README);   // explains the file to an AI (or anyone)
 
         log(`Targets: ${payload.survey.targets.length}`);
+        log(`Routes: ${(payload.survey.routes || []).length}`);
         log(`Linked finds: ${payload.finds.length}`);
         log(`Photos included: ${totalPhotos}`);
 
@@ -24465,6 +25641,7 @@ if (Array.isArray(importedSurvey.exportSurveyPhotoDataUrls) && importedSurvey.ex
         }
 // Ensure tracks exist and are well-formed (backwards compatible)
 if (!Array.isArray(importedSurvey.tracks)) importedSurvey.tracks = [];
+normalizeSurveyRoutes(importedSurvey);
 for (const tr of importedSurvey.tracks) {
     if (!tr) continue;
     if (!tr.id) tr.id = generateId();
