@@ -1493,7 +1493,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.82.0';         // change whenever you publish
+const APP_VERSION = '3.83.0';         // change whenever you publish
 const APP_BUILD = '2026-12-25';      // optional, you can keep as a date string
 
         
@@ -1631,7 +1631,7 @@ function gridControlsHtml() {
 function removeGridCompletely() {
     const s = getCompassOpenSurvey();
     if (!s) return;
-    showConfirmationModal('Remove the grid?', 'This removes the Grid from this dig completely, with its completed squares and coverage. Your finds, stakes and tracks stay. You can place a new grid any time with 10m, 15m or 20m.', () => {
+    showConfirmationModal('Remove the grid?', 'This removes the Grid from this dig completely, with its completed squares and coverage. Your finds, stakes, routes and tracks stay. You can place a new grid any time with 10m, 15m or 20m.', () => {
         s.gridTile = { enabled: false, sizeM: Number(s.gridTile && s.gridTile.sizeM) || 15, centerLat: null, centerLon: null };
         s.gridTileCompletedAreas = [];
         s.dateLastChanged = Date.now();
@@ -3356,7 +3356,7 @@ const TOURS = {
         { page: 'Compass', target: () => TOUR_FINDBTN(),
           text: "Tap Junk to log junk at your position straight away, with no photo and no VDI number. Tap Photo to photograph a kept find and save it, also with no VDI number. You can add a VDI later on the find card. Tap Stake to mark a spot." },
         { page: 'Compass', target: () => { const b = TOUR_FINDBTN(); const p = b && b.closest('.rounded-xl'); return p ? ([...p.querySelectorAll('button')].find(x => /Stake/.test(x.textContent)) || p) : null; },
-          text: "Tap Stake to mark a spot without logging a find: a hotspot to revisit, a gate, or where you parked. It saves straight away, named Stake, with no name form. Rename it later if you want. Stakes do not appear on the Finds tab." },
+          text: "Tap Stake to mark a spot without logging a find: a hotspot to revisit, a gate, or where you parked. It saves straight away, named Stake 1, Stake 2, and so on, with no name form. Rename it later if you want. Stakes do not appear on the Finds tab." },
         { page: 'Finds', setup: () => { expandedFindIds.add('__tf1'); }, target: () => TOUR_FC('__tf1'),
           text: "On the Finds tab, tap a find to open it. The name, the dig and the date are at the top." },
         { page: 'Finds', target: () => { const c = TOUR_FC('__tf1'); return c ? c.querySelector('[data-find-name]') : null; },
@@ -3396,7 +3396,7 @@ const TOURS = {
         { page: 'Compass', target: () => tourVisible('[onclick="toggleFsBgPanel()"]'),
           text: "The layers button opens the map backgrounds: Plain, Satellite, Outdoor, Old map and LiDAR. With Satellite, Outdoor or LiDAR, the Old map slider fades the old map over the top." },
         { page: 'Compass', target: () => tourVisible('[onclick="resetMapView(event)"]'),
-          text: "Tap this to show everything: the map zooms out to fit all the dig's finds and tracks on the screen. Useful when you've zoomed in and lost your bearings." },
+          text: "Tap this to show everything: the map zooms out to fit all the dig's finds, stakes, routes and tracks on the screen. Useful when you've zoomed in and lost your bearings." },
         { page: 'Compass', target: () => document.getElementById('toggle-gps-btn'),
           text: "The arrow shows or hides your position, the blue dot." },
         { page: 'Compass', target: () => tourVisible('#lock-ctl-btn'),
@@ -3405,7 +3405,7 @@ const TOURS = {
           text: "When a Grid is on the map, this button lets you move and turn it with your finger. The Grid tour explains more." },
         { page: 'Compass', target: () => tourVisible('[onclick="toggleMapGridUp()"]'),
           text: "This turns the map so the grid's arrow points up the screen, so walking up the screen means walking along your grid lines. Tap it again to put north back at the top." },
-        { page: 'Compass', target: () => { const b = document.querySelector('[onclick="setDigMapBg(\'lidar\')"]'); return b ? b.parentElement : null; },
+        { page: 'Compass', setup: () => { fsBgPanelOpen = true; fsTopMin = false; }, target: () => tourVisible('.map-bg-controls'),
           text: "The background choices are Plain, Satellite, Outdoor, Old map and LiDAR. LiDAR shows lumps and bumps in the ground. Old maps and LiDAR can show where old buildings and paths were.", say: "The background choices are Plain, Satellite, Outdoor, Old map and lidar. Lidar shows lumps and bumps in the ground. Old maps and lidar can show where old buildings and paths were." },
         { page: 'Compass', setup: () => { try { if (!isMapFullscreen) enterMapFullscreen(); } catch (e) {} }, target: () => tourVisible('#fs-map [onclick="handleStartTrackClick()"]'),
           text: "This is the full-screen map. Tracking controls are at the top, with Pocket lock beside Stop while tracking. Log a find stays at the bottom, and the map buttons are down the right-hand side." },
@@ -3479,7 +3479,7 @@ const TOURS = {
         { page: 'Explore', target: () => document.querySelector('[onclick="setShowMonuments(!isShowMonuments())"]'),
           text: "Tap this to show Scheduled Monuments in red. Never detect on one: it's against the law." },
         { page: 'Explore', target: () => document.getElementById('explore-page'),
-          text: "Drag the map to put the red cross on a spot you're interested in." },
+          text: "Drag the map to put the red cross on a spot you're interested in. Planned Routes show here as dashed lines, read-only; design and follow them from the Map." },
         { page: 'Explore', target: () => document.getElementById('explore-stake-btn'),
           text: "Tap the purple stake button to put a stake at the cross. It is named Stake 1, Stake 2 and so on. Near your open dig it goes into that dig; farther away it goes into a research dig. A short bar lets you name it or undo it. Press and hold the button to choose the name and dig yourself." },
         { page: 'Explore', target: () => tourVisible('[onclick="toggleExploreFullscreen()"]'),
@@ -3490,11 +3490,11 @@ const TOURS = {
         { page: 'Export', target: () => TOUR_H('h4', /Dig Report \(PDF\)/),
           text: "Tap Export Dig Report to make a PDF of the open dig: its finds with their photos and positions, and its tracks. It's ideal for the landowner, your club, or your Finds Liaison Officer." },
         { page: 'Export', target: () => TOUR_H('h4', /Export Open Dig \(ZIP\)/),
-          text: "Export as ZIP saves everything about the dig, photos included, in one file. Keep it on a computer or in cloud storage as a backup, or open it in Detekta on another phone.", say: "Export as zip saves everything about the dig, photos included, in one file. Keep it on a computer or in cloud storage as a backup, or open it in Detekta on another phone." },
+          text: "Export as ZIP saves everything about the dig, including its planned Routes and photos, in one file. Keep it on a computer or in cloud storage as a backup, or open it in Detekta on another phone.", say: "Export as zip saves everything about the dig, including its planned routes and photos, in one file. Keep it on a computer or in cloud storage as a backup, or open it in Detekta on another phone." },
         { page: 'Export', target: () => TOUR_H('h4', /Export Photo Gallery/),
           text: "Export Photo Gallery downloads all the dig's photos in one go, to keep or to share." },
         { page: 'Export', target: () => TOUR_H('h4', /Export Open Dig as GPX/),
-          text: "GPX saves stakes, finds and timed tracks for other mapping apps. Planned routes stay in the dig ZIP backup, not in GPX.", say: "G P X saves finds and tracks in a format that other mapping apps and G P S devices understand." },
+          text: "GPX saves stakes, finds and timed tracks for other mapping apps. Planned routes stay in the dig ZIP backup, not in GPX.", say: "G P X saves stakes, finds and timed tracks for other mapping apps. Planned routes stay in the dig zip backup, not in G P X." },
         { page: 'Export', target: () => TOUR_H('h4', /Import Dig \(ZIP or JSON\)/),
           text: "Import brings a dig back from a ZIP file, for example on a new phone, or a dig a friend has sent you.", say: "Import brings a dig back from a zip file, for example on a new phone, or a dig a friend has sent you." },
         { page: 'Home', setup: () => { expandedSurveyIds.add('__tour'); }, target: () => document.querySelector('[onclick="shareSurveyAsZip()"]') || TOUR_DIG(),
@@ -3556,7 +3556,7 @@ function tourStart(id, auto, queue) {
     surveys.push(tourMakePracticeDig());
     finds = (Array.isArray(finds) ? finds : []).concat(tourMakePracticeFinds());
     tourState = { id, i: 0, auto: !!auto, queue: queue || [], prevOpenId: prevOpen ? prevOpen.id : null, timer: 0, prevPage: currentPage, prevExpanded: new Set(expandedSurveyIds),
-        ui: { tracksPanelExpanded, mapToolsExpanded, findButtonsMin, findsFilterExpanded, newSurveyPanelOpen, expandedFindIds: new Set(expandedFindIds), tileGridExpanded, fsTopMin, fsFindMin, routesPanelExpanded, planRoutePanelExpanded } };
+        ui: { tracksPanelExpanded, mapToolsExpanded, findButtonsMin, findsFilterExpanded, newSurveyPanelOpen, expandedFindIds: new Set(expandedFindIds), tileGridExpanded, fsTopMin, fsFindMin, routesPanelExpanded, planRoutePanelExpanded, fsBgPanelOpen } };
     tileGridExpanded = true; fsTopMin = false; fsFindMin = false;
     expandedSurveyIds.delete('__tour'); expandedSurveyIds.add('__seen___tour');
     findButtonsMin = false;
@@ -3576,7 +3576,7 @@ function tourEnd(finished) {
     try { if (pocketLocked) pocketLock(false); } catch (e) {}
     try { if (gridAdjusting) finishGridAdjust(true); } catch (e) {}
     try { if (isMapFullscreen) exitMapFullscreen(); } catch (e) {}
-    fsBgPanelOpen = false;
+    fsBgPanelOpen = !!(st.ui && st.ui.fsBgPanelOpen);
     if (st.ui) { tileGridExpanded = st.ui.tileGridExpanded; fsTopMin = st.ui.fsTopMin; fsFindMin = st.ui.fsFindMin; }
     if (st.ui) { tracksPanelExpanded = st.ui.tracksPanelExpanded; mapToolsExpanded = st.ui.mapToolsExpanded; findButtonsMin = st.ui.findButtonsMin; findsFilterExpanded = st.ui.findsFilterExpanded; newSurveyPanelOpen = st.ui.newSurveyPanelOpen; expandedFindIds = st.ui.expandedFindIds; routesPanelExpanded = !!st.ui.routesPanelExpanded; planRoutePanelExpanded = !!st.ui.planRoutePanelExpanded; routeRenameId = null; routeDeleteId = null; }
     exploreStakeBoxOpen = false;
@@ -3863,7 +3863,7 @@ function renderHelpPage() {
           <div><i class="fas fa-map-marked-alt text-primary mr-2"></i><strong>Map</strong> — field view, planned Routes, tracking, and Junk · Photo · Stake</div>
           <div><i class="fas fa-trophy text-primary mr-2"></i><strong>Finds</strong> — every find from every dig</div>
           <div><i class="fas fa-binoculars text-primary mr-2"></i><strong>Explore</strong> — search a dig or place, look over maps and LiDAR, drop research stakes</div>
-          <div><i class="fas fa-ellipsis-h text-primary mr-2"></i><strong>More</strong> — Settings, Export &amp; Import, and Help</div>
+          <div><i class="fas fa-ellipsis-h text-primary mr-2"></i><strong>More</strong> — Guided tours, Settings, Export &amp; Import, and Help</div>
         </div>
         <p class="text-sm text-gray-700 mt-2">When you start Detekta within 1 km of your open dig, it opens straight onto the Map, ready to detect. Anywhere else, it opens on the tab you last used. If you tap something before the GPS has found you, it stays where you are.</p>
         <p class="text-sm text-gray-700 mt-2"><strong>Place map:</strong> choose a place in the Digs or Finds filter (or expand any dig card that has a place) and tap <strong>Map of all finds at …</strong>. It shows every find from every visit on one map. <em>Colour by visit</em> shows whether the productive spots move between visits — useful on beaches after storms.</p>
@@ -3911,7 +3911,7 @@ function renderHelpPage() {
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-compass"></i> Map Page — Dig Map</h3>
         <p class="text-sm text-gray-700 mb-3">The main field screen. Shows a north-up plot of all finds, stakes, dashed planned routes and solid recorded tracks for the open dig. The dig name and its find, stake, route and track counts are shown above the map. If no dig is open, the page shows a prompt directing you to the Digs page to open or create one.</p>
-        <p class="text-sm text-gray-700 mb-3">Above the map are <strong>Start tracking</strong>, or <strong>Stop</strong> and <strong>Pocket</strong> while tracking. Below the map are <strong>Log a find</strong>, <strong>Routes</strong> and the <strong>Grid</strong> panel. <strong>More map tools</strong> opens Map layers, Current GPS and Tracks for this dig. Tap the <i class="fas fa-expand"></i> button in the corner for <strong>full screen</strong>: the map fills the screen, tracking controls stay at the top, Pocket lock sits beside Stop while tracking, and Log a find stays at the bottom. Drag to move the map and pinch to zoom. In full screen, the top controls and Log a find can shrink to thin bars; tap a bar to open it again. Tap <i class="fas fa-compress"></i>, or use Back, to return.</p>
+        <p class="text-sm text-gray-700 mb-3">Above the map are <strong>Start tracking</strong>, or <strong>Stop</strong> and <strong>Pocket</strong> while tracking. Below the map are <strong>Log a find</strong> and the <strong>Grid</strong> panel. <strong>More map tools</strong> opens Map layers, Current GPS, <strong>Tracks for this dig</strong> and then <strong>Routes for this dig</strong>. The <strong>Stakes</strong> list is at the bottom of the screen. Tap the <i class="fas fa-expand"></i> button in the corner for <strong>full screen</strong>: the map fills the screen, tracking controls stay at the top, Pocket lock sits beside Stop while tracking, and Log a find stays at the bottom. Drag to move the map and pinch to zoom. In full screen, the top controls and Log a find can shrink to thin bars; tap a bar to open it again. Tap <i class="fas fa-compress"></i>, or use Back, to return.</p>
 
         <p class="text-sm font-bold text-gray-700 mb-1">Find pin colours, by find type</p>
         <div class="flex flex-wrap gap-1 text-xs mb-1">
@@ -3935,7 +3935,7 @@ function renderHelpPage() {
           <div><i class="fas fa-location-arrow"></i> <strong>My position</strong> — show or hide your live GPS dot.</div>
           <div><i class="fas fa-lock"></i> <strong>Padlock</strong> — tap it and choose <strong>Lock map</strong> or <strong>Unlock map</strong>, or <strong>Pocket lock</strong>. A locked map cannot be moved or zoomed by touch, but tapping a pin still opens its card. The map locks itself when you start tracking.</div>
           <div><strong>Scheduled Monuments</strong> — show or hide Scheduled Monument boundaries.</div>
-          <div><i class="fas fa-vector-square"></i> <strong>Fit everything</strong> — return to the view fitting all pins.</div>
+          <div><i class="fas fa-vector-square"></i> <strong>Fit everything</strong> — return to the view fitting the dig’s finds, stakes, routes and tracks.</div>
           <div>In full screen, Grid adjust and grid-arrow buttons also appear in the side column when a grid is placed.</div>
         </div>
 
@@ -4014,7 +4014,7 @@ function renderHelpPage() {
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-binoculars"></i> Explore</h3>
         <p class="text-sm text-gray-700 mb-2">Explore is for looking at maps and planning where to detect. Tapping the <strong>Explore</strong> tab starts where the Map is showing. Search for a <strong>dig, place, grid reference, or latitude and longitude</strong>. The search box says “Dig, place, grid ref or lat, lon”.</p>
         <p class="text-sm text-gray-700 mb-2">Choose <strong>Outdoor</strong>, <strong>Satellite</strong> or <strong>Old map</strong> as the background. The <strong>LiDAR</strong> slider along the bottom fades LiDAR over the background, so you can compare the shape of the ground with hedges, paths and old boundaries.</p>
-        <p class="text-sm text-gray-700 mb-2">Explore shows finds, stakes and tracks from your digs. Items from the open dig are shown at full strength. Items from other digs are smaller and faded. Open-dig grids are shown so you can look at them; move or turn a grid on the Map tab.</p>
+        <p class="text-sm text-gray-700 mb-2">Explore shows finds, stakes, tracks and dashed planned Routes from your digs. Routes are read-only here; design and follow them from the Map. Items from the open dig are shown at full strength. Items from other digs are smaller and faded. Open-dig grids are shown so you can look at them; move or turn a grid on the Map tab.</p>
         <p class="text-sm text-gray-700 mb-2">The red cross in the middle marks the exact spot. Tap the purple <strong>stake</strong> button to save a stake there straight away. It is named Stake 1, Stake 2 and so on. A short bar lets you name it or undo it. Near your open dig, it goes into that dig. Farther away, it goes into a research dig for that place. <strong>Press and hold</strong> the stake button if you want to choose the name and dig yourself.</p>
         <p class="text-sm text-gray-700 mb-2">Tap a stake or find to see its details. A find card has <strong>Open in Finds</strong>. Scheduled Monuments can be shown in red; tapping one opens its name and official list entry.</p>
         <p class="text-sm text-gray-700">Full screen hides the top and bottom bars. Tap the padlock to choose <strong>Lock map</strong>, <strong>Unlock map</strong> or <strong>Pocket lock</strong>.</p>
@@ -4084,7 +4084,7 @@ function renderHelpPage() {
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Export Open Dig as ZIP</p>
-        <p class="text-sm text-gray-700 mb-3">Packages the open dig — finds, stakes, tracks, grid and all photos — into a single <strong>.zip</strong> file saved to your Downloads folder. This is the recommended backup method. Use after every session.</p>
+        <p class="text-sm text-gray-700 mb-3">Packages the open dig — finds, stakes, routes, tracks, grid and all photos — into a single <strong>.zip</strong> file saved to your Downloads folder. This is the recommended backup method. Use after every session.</p>
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Export Photo Gallery (Download)</p>
@@ -4132,16 +4132,16 @@ function renderHelpPage() {
           <div><strong>Map backgrounds</strong> — add your own free MapTiler key for Satellite and Old map, and clear saved map pictures.</div>
           <div><strong>Demo Dig</strong> — recreate the demo dig if you deleted it.</div>
           <div><strong>GPS</strong> — start or stop GPS by hand if it stops responding during tracking.</div>
-          <div><strong>Danger Zone</strong> — maintenance and deleting data. Maintenance permanently removes digs, finds and tracks that are already deleted. It never deletes photo copies in Downloads/Detekta. <strong>Reset ALL Local Data</strong> permanently deletes every dig, find, stake, track and photo stored in Detekta on this device, so export everything important first.</div>
+          <div><strong>Danger Zone</strong> — maintenance and deleting data. Maintenance permanently removes digs, finds, routes and tracks that are already deleted. It never deletes photo copies in Downloads/Detekta. <strong>Reset ALL Local Data</strong> permanently deletes every dig, find, stake, route, track and photo stored in Detekta on this device, so export everything important first.</div>
         </div>
       </div>
 
       <!-- DEMO SURVEY -->
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-play-circle"></i> Demo Dig</h3>
-        <p class="text-sm text-gray-700 mb-2">When you first open Detekta, a <strong>🟢 Demo Dig — Try Me!</strong> appears on the Digs page. It contains pre-loaded signals, finds, stakes, and tracks — but they have no coordinates yet.</p>
-        <p class="text-sm text-gray-700 mb-2">To bring the demo to life, take your phone outside to a park, a beach, or any open ground. Then tap <strong>Open</strong> on the demo dig. All the finds, stakes, and tracks will be placed around your actual GPS position so everything appears on the map right where you are.</p>
-        <p class="text-sm text-gray-700 mb-2">Once open, explore freely — try the Map page, browse the finds, experiment with the Grid, log a find of your own. Nothing you do in the demo dig affects any real data.</p>
+        <p class="text-sm text-gray-700 mb-2">When you first open Detekta, a <strong>🟢 Demo Dig — Try Me!</strong> appears on the Digs page. It contains pre-loaded signals, finds, stakes, tracks and one dashed planned Route — but they have no coordinates yet.</p>
+        <p class="text-sm text-gray-700 mb-2">To bring the demo to life, take your phone outside to a park, a beach, or any open ground. Then tap <strong>Open</strong> on the demo dig. All the finds, stakes, tracks and the planned Route will be placed around your actual GPS position so everything appears on the map right where you are.</p>
+        <p class="text-sm text-gray-700 mb-2">Once open, explore freely — try the Map page, browse the finds, experiment with the Grid, log a find of your own, and open <strong>More map tools → Routes for this dig</strong> to edit the demo Route or follow it. Nothing you do in the demo dig affects any real data.</p>
         <p class="text-sm text-gray-700">When you are ready to start detecting for real, delete the demo dig from the Digs page and create your own.</p>
       </div>
 
@@ -4241,9 +4241,9 @@ function renderHelpPage() {
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Local storage &amp; data security</p>
-        <p class="text-sm text-gray-700 mb-3">Detekta has no account and no server of its own, and it does not collect your data. All digs, finds, stakes, tracks, and photos are stored only on your device using your browser's local storage and IndexedDB, and never leave it unless you choose to export or share them.</p>
+        <p class="text-sm text-gray-700 mb-3">Detekta has no account and no server of its own, and it does not collect your data. All digs, finds, stakes, routes, tracks, and photos are stored only on your device using your browser's local storage and IndexedDB, and never leave it unless you choose to export or share them.</p>
          <p class="text-sm text-gray-700 mb-3">If you set up the backup folder, copies of your photos, backups and Detekta's log are kept in Downloads/Detekta on your phone. The log records what you do in Detekta, including dig names, places and find descriptions. It stays on your phone unless you send it.</p>
-        <p class="text-sm text-gray-700 mb-3"><strong>Map services.</strong> When you use them, Detekta asks these services for map pictures or information about the area you are looking at: <strong>MapTiler</strong> (Satellite and Old map backgrounds, including in Explore, with the National Library of Scotland), <strong>OpenFreeMap</strong> (Outdoor, including in Explore), the <strong>Environment Agency</strong> (LiDAR), <strong>Historic England</strong> (Scheduled Monuments) and <strong>OpenStreetMap Nominatim</strong> (place search — the words you type). Like any website, they see your device's internet address and which area is being viewed. Your digs, finds and positions are never sent to them. Choose Plain and switch off Scheduled Monuments to use none of them. You are responsible for making regular backups and for the security of any exported files.</p>
+        <p class="text-sm text-gray-700 mb-3"><strong>Map services.</strong> When you use them, Detekta asks these services for map pictures or information about the area you are looking at: <strong>MapTiler</strong> (Satellite and Old map backgrounds, including in Explore, with the National Library of Scotland), <strong>OpenFreeMap</strong> (Outdoor, including in Explore), the <strong>Environment Agency</strong> (LiDAR), <strong>Historic England</strong> (Scheduled Monuments) and <strong>OpenStreetMap Nominatim</strong> (place search — the words you type). Like any website, they see your device's internet address and which area is being viewed. Your digs, finds, routes and positions are never sent to them. Choose Plain and switch off Scheduled Monuments to use none of them. You are responsible for making regular backups and for the security of any exported files.</p>
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Disclaimer</p>
@@ -9273,12 +9273,69 @@ function loadDataFromLocalStorage() {
 }
 
 // ── DEMO SURVEY ───────────────────────────────────────────────────────────────
+/** Centre of an already-materialised demo dig, from its own tracks, stakes or finds. */
+function demoRouteCentre(survey) {
+    const pts = [];
+    (Array.isArray(survey && survey.tracks) ? survey.tracks : []).forEach(t => {
+        (Array.isArray(t && t.points) ? t.points : []).forEach(q => {
+            const lat = Number(q && q.lat), lon = Number(q && q.lon);
+            if (realLatLon(lat, lon)) pts.push({ lat, lon });
+        });
+    });
+    const addCoords = value => {
+        const m = String(value || '').match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
+        if (!m) return;
+        const lat = Number(m[1]), lon = Number(m[2]);
+        if (realLatLon(lat, lon)) pts.push({ lat, lon });
+    };
+    (Array.isArray(survey && survey.targets) ? survey.targets : []).forEach(t => addCoords(t && t.coordinates));
+    (Array.isArray(typeof finds !== 'undefined' ? finds : []) ? finds : [])
+        .filter(f => f && String(f.surveyId) === String(survey && survey.id))
+        .forEach(f => addCoords(f.coordinates));
+    if (!pts.length) {
+        const gps = (typeof getBestLiveGpsCoordsOrNull === 'function') ? getBestLiveGpsCoordsOrNull() : null;
+        return gps && realLatLon(gps.lat, gps.lon) ? { lat: gps.lat, lon: gps.lon } : null;
+    }
+    return {
+        lat: pts.reduce((a, q) => a + q.lat, 0) / pts.length,
+        lon: pts.reduce((a, q) => a + q.lon, 0) / pts.length
+    };
+}
+/**
+ * Give the Demo Dig one dashed planned Route to edit or follow (V3.83).
+ * Runs once only: demoRouteAdded stops a deleted demo Route coming back,
+ * and a demo that already has a Route of the user's is left alone.
+ * User digs are never touched.
+ */
+function ensureDemoRoute(survey, centre) {
+    if (!survey || !survey.isDemo || survey.demoRouteAdded) return false;
+    if (!Array.isArray(survey.routes)) survey.routes = [];
+    if (survey.routes.length) { survey.demoRouteAdded = true; return false; }
+    const c = (centre && realLatLon(centre.lat, centre.lon)) ? centre : demoRouteCentre(survey);
+    if (!c) return false;   // no centre yet: try again on a later open
+    const mPerDegLon = 111320 * Math.cos(c.lat * Math.PI / 180);
+    const offsets = [[-55,-35],[55,-35],[55,-20],[-55,-20],[-55,-5],[55,-5],[55,10],[-55,10]];
+    survey.routes.push({
+        id: 'demo_route_1',
+        name: 'Demo search lanes',
+        color: 'rgba(168,85,247,0.9)',
+        isVisible: true,
+        points: offsets.map(([dx, dy]) => ({
+            lat: c.lat + dy / 110574,
+            lon: c.lon + dx / mPerDegLon
+        }))
+    });
+    survey.demoRouteAdded = true;
+    return true;
+}
+
 /**
  * Creates a demo dig the first time the app runs (or after a reset).
  * Uses the device's live GPS when available, otherwise defers to the
  * first GPS fix via a one-shot watch.
  * The demo dig is identified by the flag survey.isDemo = true.
  */
+
 function createDemoSurveyIfNeeded() {
     const DEMO_KEY = 'detekta_demo_created_v1';
     if (localStorage.getItem(DEMO_KEY)) return;
@@ -9748,7 +9805,7 @@ function createDemoSurveyIfNeeded() {
     const survey = {
         id: sid,
         name: '🟢 Demo Dig — Try Me!',
-        description: "Welcome to Detekta! This demo dig shows what the app can do. Open it outside and explore the map, browse the finds — then delete it when you're ready to start your own survey.",
+        description: "Welcome to Detekta! This demo dig shows what the app can do. Open it outside, explore the map and browse the finds. On the Map, open More map tools, then Routes for this dig, to edit or follow the dashed demo Route. Delete the demo when you're ready to start your own survey.",
         status: 'Active',
         isDemo: true,
         demoPending: true,          // coordinates not yet applied — waiting for GPS on first open
@@ -13674,6 +13731,9 @@ async function handleSurveyAction(button) {
                         { id:'dtr3', name:'Track 3',   color:'#d97706', points: (tOffsets.track3||[]).map(([dx,dy])    => { const p = offsetCoords(dx,dy); return { lat: p.lat, lon: p.lon }; }) },
                     ];
 
+                    // One dashed planned Route around the same GPS centre (V3.83)
+                    ensureDemoRoute(survey, demoGps);
+
                     // Clear pending defs — no longer needed, saves storage
                     delete survey.demoPending;
                     delete survey.demoPhotos;
@@ -13681,6 +13741,10 @@ async function handleSurveyAction(button) {
                     delete survey.demoFindDefs;
                     delete survey.demoTrackOffsets;
                 }
+
+                // Existing Demo Dig from before V3.83: add its planned Route once,
+                // around the demo content already on the map. User digs untouched.
+                if (survey.isDemo) ensureDemoRoute(survey);
 
                 // ✅ Opening a dig must start "clean"
                 resetLiveTrackingAndRecordingState();
@@ -16408,7 +16472,7 @@ function buttonTipText(b) {
         [/toggleExploreFullscreen/, () => (typeof exploreFullscreen !== 'undefined' && exploreFullscreen) ? "Leave full screen." : "Full screen: hide the bars, to see more of the map."],
         [/enterMapFullscreen|^map-fs-btn$/, () => "Full screen: the map fills the whole screen."],
         [/exitMapFullscreen/, () => "Leave full screen."],
-        [/resetMapView|fsFitAll/, () => "Show everything: zoom out to fit the dig's finds and tracks."],
+        [/resetMapView|fsFitAll/, () => "Show everything: zoom out to fit the dig's finds, stakes, routes and tracks."],
         [/^toggle-gps-btn$|toggleGps|toggleUserPosition/, () => "Show or hide your position, the blue dot."],
         [/exploreGoToMe|fsCentreOnMe|centreOnMe/, () => "Go to my position."],
         [/setShowMonuments/, () => "Scheduled Monuments: show or hide them. Red means they are showing."],
@@ -17215,9 +17279,9 @@ function digMenuHtml(d) {
     } else if (mode === 'duplicate') {
         body = `<div style="display:grid;gap:8px;">
             ${btn(`digDuplicate('${d.id}', true)`, 'fa-seedling', 'New season', '#1d4ed8')}
-            <p style="font-size:12px;color:#6b7280;margin:-4px 0 4px;">Same permission details, place, grid and notes. No signals, tracks or finds: a fresh start on the same field.</p>
+            <p style="font-size:12px;color:#6b7280;margin:-4px 0 4px;">Same permission details, place, grid, notes and planned routes. No signals, stakes, tracks or finds: a fresh start on the same field.</p>
             ${btn(`digDuplicate('${d.id}', false)`, 'fa-copy', 'Copy everything', '#1d4ed8')}
-            <p style="font-size:12px;color:#6b7280;margin:-4px 0 4px;">Signals, stakes, tracks and grid too. Finds are never copied: each one is a real object, so it stays with this dig.</p>
+            <p style="font-size:12px;color:#6b7280;margin:-4px 0 4px;">Signals, stakes, routes, tracks and grid too. Finds are never copied: each one is a real object, so it stays with this dig.</p>
             ${btn(`digMenuMode='';render()`, 'fa-arrow-left', 'Back', '#6b7280')}</div>`;
     } else if (mode === 'folder') {
         const fs = digFolderNames();
@@ -20601,7 +20665,7 @@ function renderBgMapControlsHtml(current, setter, overlay = 0, where = 'dig', cr
             <span id="bg-overlay-value" class="text-xs font-bold text-gray-700 w-10 text-right">${ov}%</span>
         </div>` : '';
     return `
-    <div class="mt-2 mb-2">
+    <div class="map-bg-controls mt-2 mb-2">
         <div class="grid grid-cols-5 gap-1">
             ${MAP_BG_ORDER.map(btn).join('')}
         </div>
@@ -23939,7 +24003,7 @@ return `
   <h4 class="text-lg font-bold text-gray-800 mb-2">Log a find</h4>
   <p class="text-sm text-gray-700 mb-2">On the Map, <strong>Log a find</strong> has three equal buttons: <strong>Junk · Photo · Stake</strong>.</p>
   <p class="text-sm text-gray-700 mb-2"><strong>Junk</strong> logs junk straight away. <strong>Photo</strong> opens the camera and saves a kept find. Neither saves a VDI number. Add a VDI later on the find card, under <strong>More details</strong>.</p>
-  <p class="text-sm text-gray-700"><strong>Stake</strong> drops a marker named <strong>Stake</strong> straight away. Rename it later if you want.</p>
+  <p class="text-sm text-gray-700"><strong>Stake</strong> drops a marker named <strong>Stake 1</strong>, <strong>Stake 2</strong>, and so on straight away. Rename it later if you want.</p>
 </div>
 
             <!-- 3. PHOTO SETTINGS -->
@@ -24099,7 +24163,7 @@ ${renderMapBackgroundSettingsHtml()}
 
                       ${maintenanceConfirmOpen ? `
                       <div class="mt-3 p-3 bg-orange-50 border border-orange-200 rounded-lg">
-                          <p class="text-sm text-gray-700 mb-3">This will permanently remove digs, finds and tracks you have already deleted. Photos are never deleted by Maintenance. Continue?</p>
+                          <p class="text-sm text-gray-700 mb-3">This will permanently remove digs, finds, routes and tracks you have already deleted. Photos are never deleted by Maintenance. Continue?</p>
                           <div class="flex gap-3">
                               <button type="button" onclick="maintenanceConfirmOpen=false;render()"
                                       class="flex-1 py-2 rounded-lg bg-gray-200 text-gray-700 font-semibold text-sm hover:bg-gray-300">Cancel</button>
