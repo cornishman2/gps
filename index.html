@@ -1493,7 +1493,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.92.0';         // change whenever you publish
+const APP_VERSION = '3.93.0';         // change whenever you publish
 const APP_BUILD = '2026-12-27';      // optional, you can keep as a date string
 
         
@@ -4137,7 +4137,7 @@ function renderHelpPage() {
       <!-- SCHEDULED MONUMENTS -->
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-ban"></i> Scheduled Monuments</h3>
-        <p class="text-sm text-gray-700 mb-2">Scheduled Monuments in England are shown as <strong style="color:#b91c1c;">red areas</strong> on the Map and in Explore, wherever you move the map to. Zoom in if you cannot see them: the red areas are hidden when the map is zoomed far out, so they do not cover the whole map. On the Map they are drawn on the map background, including Plain, so a phone that cannot show map backgrounds cannot show the red areas there, but the red warning still works. Detecting on one without consent is a criminal offence. If your position is inside one, the Map shows a red warning; in Explore, the readout tells you when the cross is on one, and you are warned if you drop a stake there. Tap a red area in Explore for its name and the official list entry.</p>
+        <p class="text-sm text-gray-700 mb-2">Scheduled Monuments in England are shown as <strong style="color:#b91c1c;">red areas</strong> on the Map and in Explore, wherever you move the map to. Zoom in if you cannot see them: the red areas are hidden when the map is zoomed far out, so they do not cover the whole map. On the Map they are drawn on the map background, including Plain, so a phone that cannot show map backgrounds cannot show the red areas there, but the red warning still works. Detecting on one without consent is a criminal offence. If your position is inside one, the Map shows a red warning; in Explore, the readout tells you when the cross is on one, and you are warned if you drop a stake there. Tap a red area on the Map or in Explore for its name and the official list entry.</p>
         <p class="text-sm text-gray-700">The boundaries come from Historic England's National Heritage List and are kept on your phone once you have viewed an area, so they still show without signal. They are for guidance only — always check the official list, and get the landowner's permission. Wales and Scotland are not covered yet. Switch them off under Map layers or with the <i class="fas fa-ban"></i> button in Explore.</p>
       </div>
 
@@ -14140,6 +14140,7 @@ case 'edit': {
     if (!targetId) return;
     // Tapping a pin opens its card (tap again to close)
     mapPinCardId = (mapPinCardId === targetId) ? null : targetId;
+    if (mapPinCardId && typeof mapSelectedMonument !== 'undefined') mapSelectedMonument = null;
     rerenderCompassIfActive();
 }
 // ------------------------------------------------------
@@ -16502,6 +16503,7 @@ function renderFullscreenMapHtml(openSurvey, pointsForPlot) {
         </div>
 
         ${renderPinCardHtml(openSurvey)}
+        ${renderMapMonumentCardHtml()}
     </div>`;
 }
 
@@ -22045,6 +22047,23 @@ function setExploreFindCardMin(on) {
     try { localStorage.setItem('detekta_explore_find_min', exploreFindCardMin ? '1' : '0'); } catch (e) {}
     render();
 }
+/** The Scheduled Monument tap card, shared by Explore and the main Map so the
+    wording can never drift apart. mon is { name, link }; closeOnclick closes it. */
+function renderMonumentCardHtml(mon, closeOnclick) {
+    if (!mon) return '';
+    return `
+        <div class="fs-panel rounded-xl p-3 mb-2" style="border:2px solid #dc2626;">
+            <div class="flex items-start gap-2">
+                <div class="flex-1 min-w-0">
+                    <p class="text-xs font-semibold uppercase" style="color:#b91c1c;"><i class="fas fa-ban mr-1"></i>Scheduled Monument</p>
+                    <p class="text-base font-bold text-gray-900">${escapeHtml(mon.name)}</p>
+                    <p class="text-xs text-gray-700">Detecting here without consent from Historic England is a criminal offence.</p>
+                    <a class="text-sm font-bold underline" style="color:#1d4ed8;" href="${escapeHtml(mon.link)}" target="_blank" rel="noopener">Open the official list entry</a>
+                </div>
+                <button type="button" onclick="${closeOnclick}" class="fs-ctl w-9 h-9 rounded-full flex items-center justify-center" title="Close"><i class="fas fa-times"></i></button>
+            </div>
+        </div>`;
+}
 function renderExplorePage() {
     setTimeout(showExploreCreditsBriefly, 0);   // V2.23: credits show for a few seconds the first time, then behind the (i) button
     const lidar = getExploreLidar();
@@ -22107,18 +22126,7 @@ function renderExplorePage() {
             <button type="button" onclick="exploreOpenSelectedFind()" class="w-full mt-2 py-2 rounded-lg bg-primary text-white font-bold text-sm"><i class="fas fa-pen mr-1"></i>Open in Finds</button>
         </div>`;
     })() : '';
-    const smCard = exploreSelectedMonument ? `
-        <div class="fs-panel rounded-xl p-3 mb-2" style="border:2px solid #dc2626;">
-            <div class="flex items-start gap-2">
-                <div class="flex-1 min-w-0">
-                    <p class="text-xs font-semibold uppercase" style="color:#b91c1c;"><i class="fas fa-ban mr-1"></i>Scheduled Monument</p>
-                    <p class="text-base font-bold text-gray-900">${escapeHtml(exploreSelectedMonument.name)}</p>
-                    <p class="text-xs text-gray-700">Detecting here without consent from Historic England is a criminal offence.</p>
-                    <a class="text-sm font-bold underline" style="color:#1d4ed8;" href="${escapeHtml(exploreSelectedMonument.link)}" target="_blank" rel="noopener">Open the official list entry</a>
-                </div>
-                <button type="button" onclick="exploreSelectedMonument=null;render()" class="fs-ctl w-9 h-9 rounded-full flex items-center justify-center" title="Close"><i class="fas fa-times"></i></button>
-            </div>
-        </div>` : '';
+    const smCard = renderMonumentCardHtml(exploreSelectedMonument, 'exploreSelectedMonument=null;render()');
     return `
     <div id="explore-page" style="position:fixed;left:0;right:0;top:0;bottom:0;z-index:30;background:#e5e7eb;">
         <div id="explore-map-slot" style="position:absolute;inset:0;"></div>
@@ -22264,6 +22272,7 @@ function setShowMonuments(on) {
     try { localStorage.setItem('detekta_show_monuments', on ? '1' : '0'); } catch (e) {}
     try { if (exploreMap && exploreMap.getLayer('ex-sm-fill')) ['ex-sm-fill', 'ex-sm-line'].forEach(id => exploreMap.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')); } catch (e) {}
     try { if (typeof setBgMonumentVisibility === 'function') setBgMonumentVisibility(); } catch (e) {}
+    if (!on) mapSelectedMonument = null;
     if (on) { refreshAllMonumentSources(); scheduleBgMonumentLoad(); }
     if (currentPage === 'Compass') rerenderCompassIfActive(); else if (currentPage === 'Explore') render();
 }
@@ -22413,6 +22422,54 @@ function refreshAllMonumentSources() {
     refreshExploreMonuments();
     try { const src = bgMap && bgMap.getSource('bg-sm'); if (src) src.setData(smExploreGeoJson()); } catch (e) {}
 }
+// ---- Main Map: tap a red area for its name (no crosshair there) ----
+let mapSelectedMonument = null;   // { name, link } of a tapped Scheduled Monument on the Map
+function closeMapMonumentCard() { mapSelectedMonument = null; rerenderCompassIfActive(); }
+/** The tapped-monument card on the Map: Explore's card, in the pin card's fixed
+    shell above the bottom tabs, so it is dismissible and never traps the tabs. */
+function renderMapMonumentCardHtml() {
+    if (!mapSelectedMonument || !isShowMonuments()) return '';
+    return `
+    <div class="fixed left-0 right-0 bottom-16 sm:bottom-4 z-40 px-3">
+        <div class="container mx-auto max-w-lg">
+            ${renderMonumentCardHtml(mapSelectedMonument, 'closeMapMonumentCard()')}
+        </div>
+    </div>`;
+}
+/** A plain tap on empty red area on the main Map opens the monument card, exactly
+    as in Explore (same layer query). Nearer things win: pins, buttons, route
+    design points and the grid keep their taps; a drag's click is already
+    suppressed by the pan handler, and route design/grid/pocket modes are left
+    alone entirely. Tapping empty map with the card open closes it, as in Explore. */
+document.addEventListener('click', (e) => {
+    if (currentPage !== 'Compass' || !isShowMonuments()) return;
+    if (typeof routeDesign !== 'undefined' && routeDesign) return;      // taps add route points
+    if (typeof gridAdjusting !== 'undefined' && gridAdjusting) return;    // taps/drags move the grid
+    if (typeof pocketLocked !== 'undefined' && pocketLocked) return;
+    const t = e.target;
+    if (!t || !t.closest || !t.closest('#target-map-container')) return;
+    if (t.closest('button, a, .map-pin, .route-design-marker, #active-tile-overlay')) return;
+    if (!bgMap || !bgMap.getLayer || !bgMap.getLayer('bg-sm-fill')) return;   // no red areas drawn
+    if (bgMap.getZoom && bgMap.getZoom() < SM_MIN_ZOOM) return;               // hidden zoomed out
+    let hits = [];
+    try {
+        const canvas = bgMap.getCanvas();
+        const r = canvas.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        const pt = [(e.clientX - r.left) * (canvas.clientWidth / r.width),
+                    (e.clientY - r.top) * (canvas.clientHeight / r.height)];
+        hits = bgMap.queryRenderedFeatures(pt, { layers: ['bg-sm-fill'] }) || [];
+    } catch (err) { return; }
+    if (hits.length) {
+        mapSelectedMonument = { name: hits[0].properties.name, link: hits[0].properties.link };
+        mapPinCardId = null;
+        rerenderCompassIfActive();
+    } else if (mapSelectedMonument) {
+        mapSelectedMonument = null;
+        rerenderCompassIfActive();
+    }
+}, true);
+
 /** Load boundaries for the plotted dig and for your own position, so the red warning
     works even before the visible-area fetch lands or with no map background shown. */
 function ensureMonumentDataForMap(w, s, e, n, lat, lon) {
@@ -24211,8 +24268,9 @@ if (!openSurvey) {
             <!-- V1.96: map credits at the very bottom of the page -->
             ${isMapFullscreen ? '' : `<div class="mt-4 mb-2">${renderBgMapCreditHtml(getDigMapBg(openSurvey), getDigOverlay(openSurvey))}
             ${isShowMonuments() && smFeatures.size ? `<p class="text-xs text-gray-500 mt-1">${SM_CREDIT}</p>` : ''}</div>`}
-            ${mapPinCardId ? '<div style="height:220px"></div>' : ''}
+            ${(mapPinCardId || mapSelectedMonument) ? '<div style="height:220px"></div>' : ''}
             ${renderPinCardHtml(openSurvey)}
+            ${renderMapMonumentCardHtml()}
 
 
 
