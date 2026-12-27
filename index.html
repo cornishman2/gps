@@ -1493,7 +1493,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.87.0';         // change whenever you publish
+const APP_VERSION = '3.88.0';         // change whenever you publish
 const APP_BUILD = '2026-12-27';      // optional, you can keep as a date string
 
         
@@ -4137,7 +4137,7 @@ function renderHelpPage() {
       <!-- SCHEDULED MONUMENTS -->
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-ban"></i> Scheduled Monuments</h3>
-        <p class="text-sm text-gray-700 mb-2">Scheduled Monuments in England are shown as <strong style="color:#b91c1c;">red areas</strong> on the Map and in Explore, wherever you move the map to. Detecting on one without consent is a criminal offence. If your position is inside one, the Map shows a red warning; in Explore, the readout tells you when the cross is on one, and you are warned if you drop a stake there. Tap a red area in Explore for its name and the official list entry.</p>
+        <p class="text-sm text-gray-700 mb-2">Scheduled Monuments in England are shown as <strong style="color:#b91c1c;">red areas</strong> on the Map and in Explore, wherever you move the map to. Zoom in if you cannot see them: the red areas are hidden when the map is zoomed far out, so they do not cover the whole map. Detecting on one without consent is a criminal offence. If your position is inside one, the Map shows a red warning; in Explore, the readout tells you when the cross is on one, and you are warned if you drop a stake there. Tap a red area in Explore for its name and the official list entry.</p>
         <p class="text-sm text-gray-700">The boundaries come from Historic England's National Heritage List and are kept on your phone once you have viewed an area, so they still show without signal. They are for guidance only — always check the official list, and get the landowner's permission. Wales and Scotland are not covered yet. Switch them off under Map layers or with the <i class="fas fa-ban"></i> button in Explore.</p>
       </div>
 
@@ -21480,8 +21480,8 @@ function buildExploreStyle(base, sat) {
     const font = ((st.layers.find(l => l.type === 'symbol' && l.layout && Array.isArray(l.layout['text-font'])) || {}).layout || {})['text-font'] || ['Noto Sans Regular'];
     const smVis = isShowMonuments() ? 'visible' : 'none';
     st.layers.push(
-        { id: 'ex-sm-fill', type: 'fill', source: 'ex-sm', layout: { visibility: smVis }, paint: { 'fill-color': '#dc2626', 'fill-opacity': 0.38 } },
-        { id: 'ex-sm-line', type: 'line', source: 'ex-sm', layout: { visibility: smVis }, paint: { 'line-color': '#b91c1c', 'line-width': 3 } },
+        { id: 'ex-sm-fill', type: 'fill', source: 'ex-sm', minzoom: 11.5, layout: { visibility: smVis }, paint: { 'fill-color': '#dc2626', 'fill-opacity': 0.38 } },
+        { id: 'ex-sm-line', type: 'line', source: 'ex-sm', minzoom: 11.5, layout: { visibility: smVis }, paint: { 'line-color': '#b91c1c', 'line-width': 3 } },
         // Your routes (white edge, as on the Map tab) and grids: read-only here, adjusted on the Map tab (V1.76)
         { id: 'ex-tracks-edge', type: 'line', source: 'ex-tracks', layout: { 'line-join': 'round', 'line-cap': 'round' },
           paint: { 'line-color': '#ffffff', 'line-opacity': ['case', ['get', 'other'], 0.35, 0.85], 'line-width': ['case', ['get', 'other'], 4, 5] } },
@@ -22233,6 +22233,8 @@ function getResearchStakesFor(dig) {
 // =====================================================================
 const SM_SERVICE = 'https://services-eu1.arcgis.com/ZOdPfBS3aqqDYPUQ/ArcGIS/rest/services/National_Heritage_List_for_England_NHLE_v02_VIEW/FeatureServer/6/query';
 const SM_TILE_Z = 13;                 // fetch in z13 web-map squares (about 3 km across in the UK)
+const SM_MAP_MAX_MPP = 20;            // main Map: hide red areas beyond 20 metres/pixel (about Explore zoom 12.3 in Cornwall;
+                                      // Explore loads from zoom 11.5, ~35 m/px, where hundreds of tiny outlines merge into a blob)
 const SM_CREDIT = 'Scheduled Monuments © <a href="https://historicengland.org.uk/listing/the-list/" target="_blank" rel="noopener">Historic England</a> ' + new Date().getFullYear() +
     '. Contains Ordnance Survey data © Crown copyright and database right ' + new Date().getFullYear() + '. OGL v3.0. For guidance only — check the official list.';
 const smTiles = new Map();            // 'x/y' -> 'loading' | 'done' | 'failed'
@@ -22347,9 +22349,11 @@ function smBoundsCover(outer, inner) {
     return !!outer && !!inner && outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3];
 }
 let smMapRenderedBounds = null;      // padded visible bounds the main Map last drew monuments for
+let smMapRenderedZoomedOut = false;  // true when the last Map draw hid monuments for being zoomed too far out
 let smSettleTimer = null;
-/** Geographic bounds of what the main Map is actually showing, wherever it has been moved to. */
-function smVisibleMapBounds() {
+/** What the main Map is actually showing, wherever it has been moved to:
+    geographic bounds plus scale, so far-out views can hide the red areas. */
+function smVisibleMapView() {
     try {
         if (!bgMapView || bgMapView.containerId !== 'target-map-container' || !bgMapView.getCentreAndScale) return null;
         const el = document.getElementById('target-map-container');
@@ -22361,15 +22365,23 @@ function smVisibleMapBounds() {
         const radius = Math.hypot(c.metresPerPixel * w / 2, c.metresPerPixel * h / 2);
         const dLat = radius / 110574;
         const dLon = radius / Math.max(10000, 111320 * Math.cos(c.lat * Math.PI / 180));
-        return [c.lon - dLon, c.lat - dLat, c.lon + dLon, c.lat + dLat];
+        return { bounds: [c.lon - dLon, c.lat - dLat, c.lon + dLon, c.lat + dLat], metresPerPixel: c.metresPerPixel };
     } catch (e) { return null; }
 }
-/** After the Map settles in a new place, redraw once if monuments for the new view were not drawn. */
+function smVisibleMapBounds() { const v = smVisibleMapView(); return v ? v.bounds : null; }
+function smMapZoomedTooFarOut(view) { return !!view && view.metresPerPixel > SM_MAP_MAX_MPP; }
+/** After the Map settles, redraw once if the monument state for the new view was not drawn:
+    zooming in across the gate shows them, zooming out clears them, staying far out does nothing. */
 function smCheckMapViewSettled() {
     if (typeof currentPage !== 'undefined' && currentPage !== 'Compass') return;
     if (!isShowMonuments()) return;
-    const vis = smVisibleMapBounds();
-    if (vis && !smBoundsCover(smMapRenderedBounds, vis)) rerenderCompassIfActive();
+    const view = smVisibleMapView();
+    if (!view) return;
+    if (smMapZoomedTooFarOut(view)) {
+        if (!smMapRenderedZoomedOut) rerenderCompassIfActive();
+        return;
+    }
+    if (smMapRenderedZoomedOut || !smBoundsCover(smMapRenderedBounds, view.bounds)) rerenderCompassIfActive();
 }
 function smScheduleMapViewCheck(delay) {
     clearTimeout(smSettleTimer);
@@ -22378,10 +22390,20 @@ function smScheduleMapViewCheck(delay) {
 
 /** Red areas for the field Map plot (percent coordinates, inside the zoom/pan layer).
     Fetches and draws for the area on screen as well as the plotted dig, so moving
-    the Map away from the dig still shows the monuments where you are looking. */
+    the Map away from the dig still shows the monuments where you are looking.
+    Zoomed far out the areas are hidden (and not fetched for the huge view), because
+    hundreds of tiny red outlines would merge and cover the map. */
 function renderMonumentsPlotHtml(toPct, w, s, e, n) {
-    if (!isShowMonuments()) { smMapRenderedBounds = null; return ''; }
-    const vis = smVisibleMapBounds();
+    if (!isShowMonuments()) { smMapRenderedBounds = null; smMapRenderedZoomedOut = false; return ''; }
+    const view = smVisibleMapView();
+    if (smMapZoomedTooFarOut(view)) {
+        smMapRenderedBounds = null; smMapRenderedZoomedOut = true;
+        // Still load the dig's own area so the position warning keeps working.
+        ensureMonumentsForBounds(w, s, e, n, () => rerenderCompassIfActive());
+        return '';
+    }
+    smMapRenderedZoomedOut = false;
+    const vis = view ? view.bounds : null;
     const visPad = vis ? smPadBounds(vis, 0.5) : null;
     smMapRenderedBounds = visPad;
     ensureMonumentsForBounds(w, s, e, n, () => rerenderCompassIfActive());
