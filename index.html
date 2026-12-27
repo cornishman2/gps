@@ -1493,7 +1493,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.88.0';         // change whenever you publish
+const APP_VERSION = '3.89.0';         // change whenever you publish
 const APP_BUILD = '2026-12-27';      // optional, you can keep as a date string
 
         
@@ -4137,7 +4137,7 @@ function renderHelpPage() {
       <!-- SCHEDULED MONUMENTS -->
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-ban"></i> Scheduled Monuments</h3>
-        <p class="text-sm text-gray-700 mb-2">Scheduled Monuments in England are shown as <strong style="color:#b91c1c;">red areas</strong> on the Map and in Explore, wherever you move the map to. Zoom in if you cannot see them: the red areas are hidden when the map is zoomed far out, so they do not cover the whole map. Detecting on one without consent is a criminal offence. If your position is inside one, the Map shows a red warning; in Explore, the readout tells you when the cross is on one, and you are warned if you drop a stake there. Tap a red area in Explore for its name and the official list entry.</p>
+        <p class="text-sm text-gray-700 mb-2">Scheduled Monuments in England are shown as <strong style="color:#b91c1c;">red areas</strong> on the Map and in Explore, wherever you move the map to. Zoom in if you cannot see them: the red areas are hidden when the map is zoomed far out, so they do not cover the whole map. On the Map they are drawn on the map background, including Plain, so a phone that cannot show map backgrounds cannot show the red areas there, but the red warning still works. Detecting on one without consent is a criminal offence. If your position is inside one, the Map shows a red warning; in Explore, the readout tells you when the cross is on one, and you are warned if you drop a stake there. Tap a red area in Explore for its name and the official list entry.</p>
         <p class="text-sm text-gray-700">The boundaries come from Historic England's National Heritage List and are kept on your phone once you have viewed an area, so they still show without signal. They are for guidance only — always check the official list, and get the landowner's permission. Wales and Scotland are not covered yet. Switch them off under Map layers or with the <i class="fas fa-ban"></i> button in Explore.</p>
       </div>
 
@@ -16990,7 +16990,6 @@ function fsPointerEnd(e) {
         if (fsGesture && fsGesture.moved) {
             fsSuppressClick = true;            // a drag that ends on a pin must not open it
             setTimeout(() => { fsSuppressClick = false; }, 350);
-            if (typeof smScheduleMapViewCheck === 'function') smScheduleMapViewCheck(60);
         }
         fsGesture = null;
         mapGestureActive = false;
@@ -17011,7 +17010,6 @@ document.addEventListener('wheel', (e) => {
     const z = Math.max(getMapZoomMin(), Math.min(getMapZoomMax(), z0 * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
     mapOffsetX *= z / z0; mapOffsetY *= z / z0; mapZoom = z;
     fsApplyTransform();
-    if (typeof smScheduleMapViewCheck === 'function') smScheduleMapViewCheck(350);
 }, { passive: false, capture: true });
 document.addEventListener('pointercancel', fsPointerEnd, true);
 document.addEventListener('click', (e) => {
@@ -19391,7 +19389,6 @@ function panMap(dir, event) {
         if (inner) { const B = Number(inner.dataset.base) || 1; inner.style.transform = mapInnerTransform(B); }
     }
     syncBgMap();
-    if (typeof smScheduleMapViewCheck === 'function') smScheduleMapViewCheck(450);
 }
 
 function startMapPan(dir, event) {
@@ -20833,6 +20830,13 @@ function ensureBgMap() {
         const def = MAP_BG_STYLES[(bgMapStyleKey || '').split(':')[0]];
         if ((st === 401 || st === 403 || st === 429) && def && (def.maptiler || (bgMapView && bgMapView.overlay > 0))) noteMapRefused();
     });
+    // Scheduled Monuments on the main Map use Explore's MapLibre layers (see ensureBgMonumentLayers).
+    // A background style change removes them, so they are put back after every style load.
+    const onBgStyle = () => { if (typeof ensureBgMonumentLayers === 'function') ensureBgMonumentLayers(); };
+    bgMap.on('load', onBgStyle);
+    bgMap.on('style.load', onBgStyle);
+    bgMap.on('styledata', onBgStyle);
+    bgMap.on('moveend', () => { if (typeof scheduleBgMonumentLoad === 'function') scheduleBgMonumentLoad(); });
     bgMap.on('sourcedata', (e) => {
         if (!e || !e.isSourceLoaded) return;
         try {
@@ -20865,24 +20869,31 @@ function syncBgMap() {
     const view = bgMapView;
     const container = view ? document.getElementById(view.containerId) : null;
     const bg = (container && view) ? view.bg : 'none';
+    // Plain background on the main Map: still show the Scheduled Monument red areas,
+    // drawn by MapLibre on a plain style with no map pictures (exactly Explore's layers).
+    const plainMonuments = !!(view && view.containerId === 'target-map-container' && bg === 'none'
+        && typeof isShowMonuments === 'function' && isShowMonuments());
 
-    if (!container || bg === 'none' || !MAP_BG_STYLES[bg]) {
+    if (!container || (bg === 'none' && !plainMonuments) || (bg !== 'none' && !MAP_BG_STYLES[bg])) {
         if (bgMapHolder) bgMapHolder.style.display = 'none';
         return;
     }
     if (!ensureBgMap()) return;
 
     // Load the style for this background (and key)
-    const withOverlay = OVERLAY_BASES.includes(bg);
-    const styleKey = bg + ':' + ((MAP_BG_STYLES[bg].maptiler || withOverlay) ? getMapTilerKey() : '') + ':' + getMapRegionSetting();
+    const withOverlay = !plainMonuments && OVERLAY_BASES.includes(bg);
+    const styleKey = plainMonuments ? 'plain-sm'
+        : bg + ':' + ((MAP_BG_STYLES[bg].maptiler || withOverlay) ? getMapTilerKey() : '') + ':' + getMapRegionSetting();
     if (styleKey !== bgMapStyleKey && Date.now() >= bgMapStyleRetryAfter) {
         if ((bgMapStyleKey || '').split(':')[0] !== bg) {
             bgMapAttribution = '';
-            if (!MAP_BG_STYLES[bg].maptiler && bgMapProblem.startsWith('refused')) bgMapProblem = '';
+            if (!plainMonuments && !MAP_BG_STYLES[bg].maptiler && bgMapProblem.startsWith('refused')) bgMapProblem = '';
         }
         bgMapStyleKey = styleKey;
         const wanted = styleKey;
-        loadBgStyle(bg)
+        (plainMonuments
+            ? Promise.resolve({ version: 8, sources: {}, layers: [{ id: 'plain', type: 'background', paint: { 'background-color': '#f9fafb' } }] })
+            : loadBgStyle(bg))
             .then(style => {
                 if (bgMapStyleKey !== wanted) return;
                 bgMap.setStyle(withOverlay ? addOverlayToStyle(style, clampOverlay(view.overlay)) : style, { diff: false });
@@ -20915,6 +20926,10 @@ function syncBgMap() {
     const sq = (110574 / 111319.49).toFixed(5);
     bgMapHolder.style.transform = rot ? `rotate(${rot}deg) scaleY(${sq}) rotate(${-rot}deg)` : `scaleY(${sq})`;
     bgMap.jumpTo({ center: [c.lon, c.lat], zoom: Math.max(0, Math.min(24, z)), bearing: -rot, pitch: 0 });
+    // Monument layers live on this map; make sure they are present, correctly shown or
+    // hidden for this plot, and that the area now on screen is being fetched.
+    if (typeof ensureBgMonumentLayers === 'function') ensureBgMonumentLayers();
+    if (typeof scheduleBgMonumentLoad === 'function') scheduleBgMonumentLoad();
 }
 
 // Re-attach after every page redraw
@@ -21480,8 +21495,8 @@ function buildExploreStyle(base, sat) {
     const font = ((st.layers.find(l => l.type === 'symbol' && l.layout && Array.isArray(l.layout['text-font'])) || {}).layout || {})['text-font'] || ['Noto Sans Regular'];
     const smVis = isShowMonuments() ? 'visible' : 'none';
     st.layers.push(
-        { id: 'ex-sm-fill', type: 'fill', source: 'ex-sm', minzoom: 11.5, layout: { visibility: smVis }, paint: { 'fill-color': '#dc2626', 'fill-opacity': 0.38 } },
-        { id: 'ex-sm-line', type: 'line', source: 'ex-sm', minzoom: 11.5, layout: { visibility: smVis }, paint: { 'line-color': '#b91c1c', 'line-width': 3 } },
+        { id: 'ex-sm-fill', type: 'fill', source: 'ex-sm', minzoom: SM_MIN_ZOOM, layout: { visibility: smVis }, paint: { 'fill-color': '#dc2626', 'fill-opacity': 0.38 } },
+        { id: 'ex-sm-line', type: 'line', source: 'ex-sm', minzoom: SM_MIN_ZOOM, layout: { visibility: smVis }, paint: { 'line-color': '#b91c1c', 'line-width': 3 } },
         // Your routes (white edge, as on the Map tab) and grids: read-only here, adjusted on the Map tab (V1.76)
         { id: 'ex-tracks-edge', type: 'line', source: 'ex-tracks', layout: { 'line-join': 'round', 'line-cap': 'round' },
           paint: { 'line-color': '#ffffff', 'line-opacity': ['case', ['get', 'other'], 0.35, 0.85], 'line-width': ['case', ['get', 'other'], 4, 5] } },
@@ -22233,8 +22248,8 @@ function getResearchStakesFor(dig) {
 // =====================================================================
 const SM_SERVICE = 'https://services-eu1.arcgis.com/ZOdPfBS3aqqDYPUQ/ArcGIS/rest/services/National_Heritage_List_for_England_NHLE_v02_VIEW/FeatureServer/6/query';
 const SM_TILE_Z = 13;                 // fetch in z13 web-map squares (about 3 km across in the UK)
-const SM_MAP_MAX_MPP = 20;            // main Map: hide red areas beyond 20 metres/pixel (about Explore zoom 12.3 in Cornwall;
-                                      // Explore loads from zoom 11.5, ~35 m/px, where hundreds of tiny outlines merge into a blob)
+const SM_MIN_ZOOM = 11.5;             // red areas show from this map zoom in, on the Map and in Explore alike;
+                                      // zoomed further out MapLibre hides the layers, so they cannot cover the map
 const SM_CREDIT = 'Scheduled Monuments © <a href="https://historicengland.org.uk/listing/the-list/" target="_blank" rel="noopener">Historic England</a> ' + new Date().getFullYear() +
     '. Contains Ordnance Survey data © Crown copyright and database right ' + new Date().getFullYear() + '. OGL v3.0. For guidance only — check the official list.';
 const smTiles = new Map();            // 'x/y' -> 'loading' | 'done' | 'failed'
@@ -22247,6 +22262,8 @@ function isShowMonuments() {
 function setShowMonuments(on) {
     try { localStorage.setItem('detekta_show_monuments', on ? '1' : '0'); } catch (e) {}
     try { if (exploreMap && exploreMap.getLayer('ex-sm-fill')) ['ex-sm-fill', 'ex-sm-line'].forEach(id => exploreMap.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')); } catch (e) {}
+    try { if (typeof setBgMonumentVisibility === 'function') setBgMonumentVisibility(); } catch (e) {}
+    if (on) { refreshAllMonumentSources(); scheduleBgMonumentLoad(); }
     if (currentPage === 'Compass') rerenderCompassIfActive(); else if (currentPage === 'Explore') render();
 }
 function smLon2Tile(lon, z) { return Math.floor((lon + 180) / 360 * Math.pow(2, z)); }
@@ -22316,11 +22333,6 @@ function monumentAt(lat, lon) {
     }
     return null;
 }
-function monumentsInBounds(w, s, e, n) {
-    const out = [];
-    for (const f of smFeatures.values()) { const b = smBBox(f); if (b[2] >= w && b[0] <= e && b[3] >= s && b[1] <= n) out.push(f); }
-    return out;
-}
 function monumentName(f) { return (f && f.properties && f.properties.Name) || 'Scheduled Monument'; }
 function monumentLink(f) {
     const p = (f && f.properties) || {};
@@ -22340,97 +22352,79 @@ function renderMonumentWarningHtml(lat, lon, compact) {
     </div>`;
 }
 
-/** Bounds [w,s,e,n] grown by frac of their span on every side. */
-function smPadBounds(b, frac) {
-    const dx = (b[2] - b[0]) * frac, dy = (b[3] - b[1]) * frac;
-    return [b[0] - dx, b[1] - dy, b[2] + dx, b[3] + dy];
-}
-function smBoundsCover(outer, inner) {
-    return !!outer && !!inner && outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3];
-}
-let smMapRenderedBounds = null;      // padded visible bounds the main Map last drew monuments for
-let smMapRenderedZoomedOut = false;  // true when the last Map draw hid monuments for being zoomed too far out
-let smSettleTimer = null;
-/** What the main Map is actually showing, wherever it has been moved to:
-    geographic bounds plus scale, so far-out views can hide the red areas. */
-function smVisibleMapView() {
+/** Scheduled Monument layers for a MapLibre map: Explore's source, colours and zoom gate.
+    Explore builds them into its style; the main Map adds the same layers to its background
+    map (bgMap), putting them back after every background style change. There is no custom
+    drawing or scaling: zoomed far out, MapLibre's minzoom hides them exactly as in Explore. */
+function addMonumentLayers(map, sourceId, prefix, visible) {
+    if (!map) return false;
     try {
-        if (!bgMapView || bgMapView.containerId !== 'target-map-container' || !bgMapView.getCentreAndScale) return null;
-        const el = document.getElementById('target-map-container');
-        const w = (el && el.clientWidth) || mapWidthEstimate();
-        const h = (el && el.clientHeight) || (isMapFullscreen ? window.innerHeight : w);
-        const c = bgMapView.getCentreAndScale(w, h);
-        if (!c || !isFinite(c.lat) || !isFinite(c.lon) || !(c.metresPerPixel > 0)) return null;
-        // Bounding circle of the screen, so a turned map (square to grid) is covered too
-        const radius = Math.hypot(c.metresPerPixel * w / 2, c.metresPerPixel * h / 2);
-        const dLat = radius / 110574;
-        const dLon = radius / Math.max(10000, 111320 * Math.cos(c.lat * Math.PI / 180));
-        return { bounds: [c.lon - dLon, c.lat - dLat, c.lon + dLon, c.lat + dLat], metresPerPixel: c.metresPerPixel };
-    } catch (e) { return null; }
+        if (!map.getSource(sourceId)) map.addSource(sourceId, { type: 'geojson', data: smExploreGeoJson() });
+        const vis = visible ? 'visible' : 'none';
+        if (!map.getLayer(prefix + '-fill'))
+            map.addLayer({ id: prefix + '-fill', type: 'fill', source: sourceId, minzoom: SM_MIN_ZOOM,
+                layout: { visibility: vis }, paint: { 'fill-color': '#dc2626', 'fill-opacity': 0.38 } });
+        if (!map.getLayer(prefix + '-line'))
+            map.addLayer({ id: prefix + '-line', type: 'line', source: sourceId, minzoom: SM_MIN_ZOOM,
+                layout: { visibility: vis }, paint: { 'line-color': '#b91c1c', 'line-width': 3 } });
+        return true;
+    } catch (e) { return false; }
 }
-function smVisibleMapBounds() { const v = smVisibleMapView(); return v ? v.bounds : null; }
-function smMapZoomedTooFarOut(view) { return !!view && view.metresPerPixel > SM_MAP_MAX_MPP; }
-/** After the Map settles, redraw once if the monument state for the new view was not drawn:
-    zooming in across the gate shows them, zooming out clears them, staying far out does nothing. */
-function smCheckMapViewSettled() {
-    if (typeof currentPage !== 'undefined' && currentPage !== 'Compass') return;
+/** The red areas belong to the main Map plot only, not the Place map that shares bgMap. */
+function bgMonumentsVisible() {
+    return isShowMonuments() && !!bgMapView && bgMapView.containerId === 'target-map-container';
+}
+function setBgMonumentVisibility() {
+    if (!bgMap) return;
+    try {
+        const vis = bgMonumentsVisible() ? 'visible' : 'none';
+        ['bg-sm-fill', 'bg-sm-line'].forEach(id => { if (bgMap.getLayer(id)) bgMap.setLayoutProperty(id, 'visibility', vis); });
+    } catch (e) {}
+}
+/** Put the monument source/layers on the background map if a style change removed them. */
+function ensureBgMonumentLayers() {
+    if (!bgMap) return;
+    try {
+        if (bgMap.isStyleLoaded && !bgMap.isStyleLoaded()) return;   // style.load calls this again
+        if (!bgMap.getLayer('bg-sm-fill') || !bgMap.getLayer('bg-sm-line'))
+            addMonumentLayers(bgMap, 'bg-sm', 'bg-sm', bgMonumentsVisible());
+        else setBgMonumentVisibility();
+    } catch (e) {}
+}
+/** Fetch monuments for the area the main Map is actually showing, wherever it has been
+    moved to. Debounced, zoom-gated like Explore, tile-cached and capped in
+    ensureMonumentsForBounds, so panning or pinching cannot cause a fetch storm. */
+let bgSmLoadTimer = null;
+function scheduleBgMonumentLoad() {
+    clearTimeout(bgSmLoadTimer);
+    bgSmLoadTimer = setTimeout(loadBgMonuments, 250);
+}
+function loadBgMonuments() {
+    if (!bgMap || !bgMonumentsVisible()) return;
+    try {
+        if (bgMap.getZoom() < SM_MIN_ZOOM) return;
+        const b = bgMap.getBounds();
+        ensureMonumentsForBounds(b.getWest(), b.getSouth(), b.getEast(), b.getNorth(), refreshAllMonumentSources);
+    } catch (e) {}
+}
+/** New boundaries arrived: update both maps' monument sources. */
+function refreshAllMonumentSources() {
+    refreshExploreMonuments();
+    try { const src = bgMap && bgMap.getSource('bg-sm'); if (src) src.setData(smExploreGeoJson()); } catch (e) {}
+}
+/** Load boundaries for the plotted dig and for your own position, so the red warning
+    works even before the visible-area fetch lands or with no map background shown. */
+function ensureMonumentDataForMap(w, s, e, n, lat, lon) {
     if (!isShowMonuments()) return;
-    const view = smVisibleMapView();
-    if (!view) return;
-    if (smMapZoomedTooFarOut(view)) {
-        if (!smMapRenderedZoomedOut) rerenderCompassIfActive();
-        return;
+    const onNew = () => { refreshAllMonumentSources(); rerenderCompassIfActive(); };
+    ensureMonumentsForBounds(w, s, e, n, onNew);
+    if (!isFinite(lat) || !isFinite(lon)) {
+        const u = (typeof smoothedUserCoords !== 'undefined' && smoothedUserCoords)
+            || (typeof currentUserCoords !== 'undefined' && currentUserCoords) || null;
+        if (u) { lat = u.lat; lon = u.lon; }
     }
-    if (smMapRenderedZoomedOut || !smBoundsCover(smMapRenderedBounds, view.bounds)) rerenderCompassIfActive();
-}
-function smScheduleMapViewCheck(delay) {
-    clearTimeout(smSettleTimer);
-    smSettleTimer = setTimeout(smCheckMapViewSettled, delay || 250);
-}
-
-/** Red areas for the field Map plot (percent coordinates, inside the zoom/pan layer).
-    Fetches and draws for the area on screen as well as the plotted dig, so moving
-    the Map away from the dig still shows the monuments where you are looking.
-    Zoomed far out the areas are hidden (and not fetched for the huge view), because
-    hundreds of tiny red outlines would merge and cover the map. */
-function renderMonumentsPlotHtml(toPct, w, s, e, n) {
-    if (!isShowMonuments()) { smMapRenderedBounds = null; smMapRenderedZoomedOut = false; return ''; }
-    const view = smVisibleMapView();
-    if (smMapZoomedTooFarOut(view)) {
-        smMapRenderedBounds = null; smMapRenderedZoomedOut = true;
-        // Still load the dig's own area so the position warning keeps working.
-        ensureMonumentsForBounds(w, s, e, n, () => rerenderCompassIfActive());
-        return '';
-    }
-    smMapRenderedZoomedOut = false;
-    const vis = view ? view.bounds : null;
-    const visPad = vis ? smPadBounds(vis, 0.5) : null;
-    smMapRenderedBounds = visPad;
-    ensureMonumentsForBounds(w, s, e, n, () => rerenderCompassIfActive());
-    if (visPad) ensureMonumentsForBounds(visPad[0], visPad[1], visPad[2], visPad[3], () => rerenderCompassIfActive());
-    const seen = new Set(), list = [];
-    monumentsInBounds(w, s, e, n).concat(visPad ? monumentsInBounds(visPad[0], visPad[1], visPad[2], visPad[3]) : [])
-        .forEach(f => { if (!seen.has(f)) { seen.add(f); list.push(f); } });
-    if (!list.length) return '';
-    let shapes = '';
-    list.forEach(f => {
-        smRings(f.geometry).forEach(poly => {
-            const d = poly.map(ring => 'M' + ring.map(([lo, la]) => { const p = toPct(lo, la); return p.xPct.toFixed(3) + ' ' + p.yPct.toFixed(3); }).join('L') + 'Z').join(' ');
-            shapes += `<path d="${d}" fill-rule="evenodd" />`;
-        });
-    });
-    // The drawing box covers the dig plot and the visible area, which may lie far
-    // outside the plot's own 0-100 percent square when the Map has been moved.
-    const bw = visPad ? Math.min(w, visPad[0]) : w, be = visPad ? Math.max(e, visPad[2]) : e;
-    const bs = visPad ? Math.min(s, visPad[1]) : s, bn = visPad ? Math.max(n, visPad[3]) : n;
-    const tl = toPct(bw, bn), br = toPct(be, bs);
-    const left = Math.min(tl.xPct, br.xPct), top = Math.min(tl.yPct, br.yPct);
-    const width = Math.max(0.001, Math.abs(br.xPct - tl.xPct)), height = Math.max(0.001, Math.abs(br.yPct - tl.yPct));
-    return `
-        <svg class="absolute pointer-events-none sm-plot" viewBox="${left.toFixed(3)} ${top.toFixed(3)} ${width.toFixed(3)} ${height.toFixed(3)}" preserveAspectRatio="none"
-             style="left:${left.toFixed(3)}%;top:${top.toFixed(3)}%;width:${width.toFixed(3)}%;height:${height.toFixed(3)}%;z-index:2;">
-            <g fill="rgba(220,38,38,0.38)" stroke="#b91c1c" stroke-width="3" vector-effect="non-scaling-stroke" style="vector-effect:non-scaling-stroke">${shapes}</g>
-        </svg>`;
+    if (isFinite(lat) && isFinite(lon))
+        ensureMonumentsForBounds(lon - 0.02, lat - 0.01, lon + 0.02, lat + 0.01, onNew);
 }
 
 // ---- Explore: monuments as a map layer ----
@@ -22442,9 +22436,9 @@ function refreshExploreMonuments() {
     try { exploreMap.getSource('ex-sm')?.setData(smExploreGeoJson()); } catch (e) {}
 }
 function exploreLoadMonuments() {
-    if (!exploreMap || exploreMap.getZoom() < 11.5) return;
+    if (!exploreMap || exploreMap.getZoom() < SM_MIN_ZOOM) return;
     const b = exploreMap.getBounds();
-    ensureMonumentsForBounds(b.getWest(), b.getSouth(), b.getEast(), b.getNorth(), refreshExploreMonuments);
+    ensureMonumentsForBounds(b.getWest(), b.getSouth(), b.getEast(), b.getNorth(), refreshAllMonumentSources);
 }
 
 // --- COPY COORDINATES (for pasting into Google Maps and other apps) ---
@@ -22824,14 +22818,16 @@ const toPercent = (x, y) => {
         }
     }
 
-    // Scheduled Monuments inside the plotted area (whole plot, before zoom)
-    let monumentsHtml = '';
+    // Scheduled Monuments are drawn by MapLibre on the map background (Explore's layers);
+    // here we only make sure the boundaries for the dig and your position are loaded,
+    // so the red warning works. The visible area is fetched by loadBgMonuments.
     try {
         const xAt = pct => minX + ((pct - marginXPct) / usableXPct) * mapWidthMeters;
         const yAt = pct => minY + (1 - (pct - marginYPct) / usableYPct) * mapHeightMeters;
         const wLon = xAt(0) / mPerDegLon, eLon = xAt(100) / mPerDegLon;
         const nLat = yAt(0) / M_PER_DEG_LAT, sLat = yAt(100) / M_PER_DEG_LAT;
-        monumentsHtml = renderMonumentsPlotHtml((lo, la) => toPercent(lo * mPerDegLon, la * M_PER_DEG_LAT), wLon, sLat, eLon, nLat);
+        ensureMonumentDataForMap(wLon, sLat, eLon, nLat,
+            hasUserGPS ? effectiveUserCoords.lat : NaN, hasUserGPS ? effectiveUserCoords.lon : NaN);
     } catch (e) { console.warn('monuments', e); }
     // Auto-centre map on a find or stake flagged "centre on map" (works even when user position is hidden)
     try {
@@ -23227,7 +23223,6 @@ const toPercent = (x, y) => {
              id="target-map-container"
         >
             <div class="map-inner-layer absolute" data-base="${layerBase}" style="${transformStyle}">
-                ${monumentsHtml}
                 ${gridTileHtml}
                 ${routeSvgHtml}
                 ${trackSvgHtml}
