@@ -1493,7 +1493,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.86.0';         // change whenever you publish
+const APP_VERSION = '3.87.0';         // change whenever you publish
 const APP_BUILD = '2026-12-27';      // optional, you can keep as a date string
 
         
@@ -4137,7 +4137,7 @@ function renderHelpPage() {
       <!-- SCHEDULED MONUMENTS -->
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-ban"></i> Scheduled Monuments</h3>
-        <p class="text-sm text-gray-700 mb-2">Scheduled Monuments in England are shown as <strong style="color:#b91c1c;">red outlines</strong> on the Map and in Explore. Detecting on one without consent is a criminal offence. If your position is inside one, the Map shows a red warning; in Explore, the readout tells you when the cross is on one, and you are warned if you drop a stake there. Tap a red area in Explore for its name and the official list entry.</p>
+        <p class="text-sm text-gray-700 mb-2">Scheduled Monuments in England are shown as <strong style="color:#b91c1c;">red areas</strong> on the Map and in Explore, wherever you move the map to. Detecting on one without consent is a criminal offence. If your position is inside one, the Map shows a red warning; in Explore, the readout tells you when the cross is on one, and you are warned if you drop a stake there. Tap a red area in Explore for its name and the official list entry.</p>
         <p class="text-sm text-gray-700">The boundaries come from Historic England's National Heritage List and are kept on your phone once you have viewed an area, so they still show without signal. They are for guidance only — always check the official list, and get the landowner's permission. Wales and Scotland are not covered yet. Switch them off under Map layers or with the <i class="fas fa-ban"></i> button in Explore.</p>
       </div>
 
@@ -16990,6 +16990,7 @@ function fsPointerEnd(e) {
         if (fsGesture && fsGesture.moved) {
             fsSuppressClick = true;            // a drag that ends on a pin must not open it
             setTimeout(() => { fsSuppressClick = false; }, 350);
+            if (typeof smScheduleMapViewCheck === 'function') smScheduleMapViewCheck(60);
         }
         fsGesture = null;
         mapGestureActive = false;
@@ -17010,6 +17011,7 @@ document.addEventListener('wheel', (e) => {
     const z = Math.max(getMapZoomMin(), Math.min(getMapZoomMax(), z0 * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
     mapOffsetX *= z / z0; mapOffsetY *= z / z0; mapZoom = z;
     fsApplyTransform();
+    if (typeof smScheduleMapViewCheck === 'function') smScheduleMapViewCheck(350);
 }, { passive: false, capture: true });
 document.addEventListener('pointercancel', fsPointerEnd, true);
 document.addEventListener('click', (e) => {
@@ -19389,6 +19391,7 @@ function panMap(dir, event) {
         if (inner) { const B = Number(inner.dataset.base) || 1; inner.style.transform = mapInnerTransform(B); }
     }
     syncBgMap();
+    if (typeof smScheduleMapViewCheck === 'function') smScheduleMapViewCheck(450);
 }
 
 function startMapPan(dir, event) {
@@ -21477,11 +21480,8 @@ function buildExploreStyle(base, sat) {
     const font = ((st.layers.find(l => l.type === 'symbol' && l.layout && Array.isArray(l.layout['text-font'])) || {}).layout || {})['text-font'] || ['Noto Sans Regular'];
     const smVis = isShowMonuments() ? 'visible' : 'none';
     st.layers.push(
-        { id: 'ex-sm-fill', type: 'fill', source: 'ex-sm', layout: { visibility: smVis }, paint: { 'fill-color': '#dc2626', 'fill-opacity': 0.18 } },
-        { id: 'ex-sm-line', type: 'line', source: 'ex-sm', layout: { visibility: smVis }, paint: { 'line-color': '#dc2626', 'line-width': 2 } },
-        { id: 'ex-sm-label', type: 'symbol', source: 'ex-sm', minzoom: 14,
-          layout: { visibility: smVis, 'text-field': ['get', 'name'], 'text-font': font, 'text-size': 11, 'text-max-width': 10, 'symbol-placement': 'point' },
-          paint: { 'text-color': '#991b1b', 'text-halo-color': '#ffffff', 'text-halo-width': 2 } },
+        { id: 'ex-sm-fill', type: 'fill', source: 'ex-sm', layout: { visibility: smVis }, paint: { 'fill-color': '#dc2626', 'fill-opacity': 0.38 } },
+        { id: 'ex-sm-line', type: 'line', source: 'ex-sm', layout: { visibility: smVis }, paint: { 'line-color': '#b91c1c', 'line-width': 3 } },
         // Your routes (white edge, as on the Map tab) and grids: read-only here, adjusted on the Map tab (V1.76)
         { id: 'ex-tracks-edge', type: 'line', source: 'ex-tracks', layout: { 'line-join': 'round', 'line-cap': 'round' },
           paint: { 'line-color': '#ffffff', 'line-opacity': ['case', ['get', 'other'], 0.35, 0.85], 'line-width': ['case', ['get', 'other'], 4, 5] } },
@@ -22244,7 +22244,7 @@ function isShowMonuments() {
 }
 function setShowMonuments(on) {
     try { localStorage.setItem('detekta_show_monuments', on ? '1' : '0'); } catch (e) {}
-    try { if (exploreMap && exploreMap.getLayer('ex-sm-fill')) ['ex-sm-fill', 'ex-sm-line', 'ex-sm-label'].forEach(id => exploreMap.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')); } catch (e) {}
+    try { if (exploreMap && exploreMap.getLayer('ex-sm-fill')) ['ex-sm-fill', 'ex-sm-line'].forEach(id => exploreMap.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')); } catch (e) {}
     if (currentPage === 'Compass') rerenderCompassIfActive(); else if (currentPage === 'Explore') render();
 }
 function smLon2Tile(lon, z) { return Math.floor((lon + 180) / 360 * Math.pow(2, z)); }
@@ -22338,26 +22338,77 @@ function renderMonumentWarningHtml(lat, lon, compact) {
     </div>`;
 }
 
-/** Red outlines for the field Map plot (percent coordinates, inside the zoom/pan layer). */
+/** Bounds [w,s,e,n] grown by frac of their span on every side. */
+function smPadBounds(b, frac) {
+    const dx = (b[2] - b[0]) * frac, dy = (b[3] - b[1]) * frac;
+    return [b[0] - dx, b[1] - dy, b[2] + dx, b[3] + dy];
+}
+function smBoundsCover(outer, inner) {
+    return !!outer && !!inner && outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3];
+}
+let smMapRenderedBounds = null;      // padded visible bounds the main Map last drew monuments for
+let smSettleTimer = null;
+/** Geographic bounds of what the main Map is actually showing, wherever it has been moved to. */
+function smVisibleMapBounds() {
+    try {
+        if (!bgMapView || bgMapView.containerId !== 'target-map-container' || !bgMapView.getCentreAndScale) return null;
+        const el = document.getElementById('target-map-container');
+        const w = (el && el.clientWidth) || mapWidthEstimate();
+        const h = (el && el.clientHeight) || (isMapFullscreen ? window.innerHeight : w);
+        const c = bgMapView.getCentreAndScale(w, h);
+        if (!c || !isFinite(c.lat) || !isFinite(c.lon) || !(c.metresPerPixel > 0)) return null;
+        // Bounding circle of the screen, so a turned map (square to grid) is covered too
+        const radius = Math.hypot(c.metresPerPixel * w / 2, c.metresPerPixel * h / 2);
+        const dLat = radius / 110574;
+        const dLon = radius / Math.max(10000, 111320 * Math.cos(c.lat * Math.PI / 180));
+        return [c.lon - dLon, c.lat - dLat, c.lon + dLon, c.lat + dLat];
+    } catch (e) { return null; }
+}
+/** After the Map settles in a new place, redraw once if monuments for the new view were not drawn. */
+function smCheckMapViewSettled() {
+    if (typeof currentPage !== 'undefined' && currentPage !== 'Compass') return;
+    if (!isShowMonuments()) return;
+    const vis = smVisibleMapBounds();
+    if (vis && !smBoundsCover(smMapRenderedBounds, vis)) rerenderCompassIfActive();
+}
+function smScheduleMapViewCheck(delay) {
+    clearTimeout(smSettleTimer);
+    smSettleTimer = setTimeout(smCheckMapViewSettled, delay || 250);
+}
+
+/** Red areas for the field Map plot (percent coordinates, inside the zoom/pan layer).
+    Fetches and draws for the area on screen as well as the plotted dig, so moving
+    the Map away from the dig still shows the monuments where you are looking. */
 function renderMonumentsPlotHtml(toPct, w, s, e, n) {
-    if (!isShowMonuments()) return '';
+    if (!isShowMonuments()) { smMapRenderedBounds = null; return ''; }
+    const vis = smVisibleMapBounds();
+    const visPad = vis ? smPadBounds(vis, 0.5) : null;
+    smMapRenderedBounds = visPad;
     ensureMonumentsForBounds(w, s, e, n, () => rerenderCompassIfActive());
-    const list = monumentsInBounds(w, s, e, n);
+    if (visPad) ensureMonumentsForBounds(visPad[0], visPad[1], visPad[2], visPad[3], () => rerenderCompassIfActive());
+    const seen = new Set(), list = [];
+    monumentsInBounds(w, s, e, n).concat(visPad ? monumentsInBounds(visPad[0], visPad[1], visPad[2], visPad[3]) : [])
+        .forEach(f => { if (!seen.has(f)) { seen.add(f); list.push(f); } });
     if (!list.length) return '';
-    let shapes = '', labels = '';
+    let shapes = '';
     list.forEach(f => {
-        let cx = 0, cy = 0, cn = 0;
         smRings(f.geometry).forEach(poly => {
-            const d = poly.map(ring => 'M' + ring.map(([lo, la]) => { const p = toPct(lo, la); cx += p.xPct; cy += p.yPct; cn++; return p.xPct.toFixed(3) + ' ' + p.yPct.toFixed(3); }).join('L') + 'Z').join(' ');
+            const d = poly.map(ring => 'M' + ring.map(([lo, la]) => { const p = toPct(lo, la); return p.xPct.toFixed(3) + ' ' + p.yPct.toFixed(3); }).join('L') + 'Z').join(' ');
             shapes += `<path d="${d}" fill-rule="evenodd" />`;
         });
-        if (cn) labels += `<div class="absolute pointer-events-none" style="left:${(cx / cn).toFixed(2)}%;top:${(cy / cn).toFixed(2)}%;transform:translate(-50%,-50%);z-index:3;max-width:45%;">
-            <span class="block text-center font-bold" style="font-size:10px;line-height:1.1;color:#991b1b;background:rgba(255,255,255,.8);border-radius:4px;padding:1px 3px;">⛔ ${escapeHtml(monumentName(f)).slice(0, 60)}</span></div>`;
     });
+    // The drawing box covers the dig plot and the visible area, which may lie far
+    // outside the plot's own 0-100 percent square when the Map has been moved.
+    const bw = visPad ? Math.min(w, visPad[0]) : w, be = visPad ? Math.max(e, visPad[2]) : e;
+    const bs = visPad ? Math.min(s, visPad[1]) : s, bn = visPad ? Math.max(n, visPad[3]) : n;
+    const tl = toPct(bw, bn), br = toPct(be, bs);
+    const left = Math.min(tl.xPct, br.xPct), top = Math.min(tl.yPct, br.yPct);
+    const width = Math.max(0.001, Math.abs(br.xPct - tl.xPct)), height = Math.max(0.001, Math.abs(br.yPct - tl.yPct));
     return `
-        <svg class="absolute inset-0 w-full h-full pointer-events-none sm-plot" viewBox="0 0 100 100" preserveAspectRatio="none" style="z-index:2;">
-            <g fill="rgba(220,38,38,0.16)" stroke="#dc2626" stroke-width="2" vector-effect="non-scaling-stroke" style="vector-effect:non-scaling-stroke">${shapes}</g>
-        </svg>${labels}`;
+        <svg class="absolute pointer-events-none sm-plot" viewBox="${left.toFixed(3)} ${top.toFixed(3)} ${width.toFixed(3)} ${height.toFixed(3)}" preserveAspectRatio="none"
+             style="left:${left.toFixed(3)}%;top:${top.toFixed(3)}%;width:${width.toFixed(3)}%;height:${height.toFixed(3)}%;z-index:2;">
+            <g fill="rgba(220,38,38,0.38)" stroke="#b91c1c" stroke-width="3" vector-effect="non-scaling-stroke" style="vector-effect:non-scaling-stroke">${shapes}</g>
+        </svg>`;
 }
 
 // ---- Explore: monuments as a map layer ----
