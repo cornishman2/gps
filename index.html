@@ -1493,8 +1493,8 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.85.0';         // change whenever you publish
-const APP_BUILD = '2026-12-25';      // optional, you can keep as a date string
+const APP_VERSION = '3.86.0';         // change whenever you publish
+const APP_BUILD = '2026-12-27';      // optional, you can keep as a date string
 
         
 // --- GLOBAL STATE & INITIALIZATION ---
@@ -3815,6 +3815,100 @@ function tourWelcomeHtml() {
 }
 
 
+// =====================
+//  CONTACT US (More -> Contact us)
+//  Opens the user's own email app; nothing is sent by the app itself.
+//  The draft lives only in memory for this session, so ordinary
+//  rerenders and switching tabs do not lose what was typed.
+// =====================
+const CONTACT_EMAIL = 'support.detekta@gmail.com';
+const contactDraft = { type: 'Problem', message: '' };
+
+function contactTypeChanged(input) {
+    contactDraft.type = input.value;
+    document.querySelectorAll('.contact-type-label').forEach(label => {
+        const radio = label.querySelector('input[type="radio"]');
+        const chosen = radio && radio.value === contactDraft.type;
+        label.classList.toggle('border-primary', !!chosen);
+        label.classList.toggle('bg-blue-50', !!chosen);
+        label.classList.toggle('border-gray-300', !chosen);
+    });
+}
+
+function contactMessageChanged(textarea) {
+    contactDraft.message = textarea.value;
+    const error = document.getElementById('contact-error');
+    if (error && textarea.value.trim()) {
+        error.textContent = '';
+        error.classList.add('hidden');
+    }
+}
+
+function buildContactMailto(type, message) {
+    const text = String(message || '').trim();
+    if (!text) return '';
+    const kind = ['Problem', 'Idea', 'Question'].includes(type) ? type : 'Problem';
+    const version = String(APP_VERSION).replace(/\.0$/, '');
+    const subject = 'Detekta ' + kind.toLowerCase();
+    const body = text + '\n\n--\nDetekta version ' + version;
+    return 'mailto:' + CONTACT_EMAIL
+        + '?subject=' + encodeURIComponent(subject)
+        + '&body=' + encodeURIComponent(body);
+}
+
+function sendContactEmail() {
+    const textarea = document.getElementById('contact-message');
+    if (textarea) contactDraft.message = textarea.value;
+    const chosen = document.querySelector('input[name="contact-type"]:checked');
+    if (chosen) contactDraft.type = chosen.value;
+    const url = buildContactMailto(contactDraft.type, contactDraft.message);
+    if (!url) {
+        const error = document.getElementById('contact-error');
+        if (error) {
+            error.textContent = 'Please write your message first.';
+            error.classList.remove('hidden');
+        }
+        if (textarea) textarea.focus();
+        return;
+    }
+    window.location.href = url;
+}
+
+function renderContactPage() {
+    const typeLabel = (type) => `
+        <label class="contact-type-label flex-1 min-w-0 text-center cursor-pointer border-2 rounded-xl p-3 font-semibold text-gray-800 ${contactDraft.type === type ? 'border-primary bg-blue-50' : 'border-gray-300'}">
+            <input type="radio" name="contact-type" value="${type}" ${contactDraft.type === type ? 'checked' : ''} onchange="contactTypeChanged(this)">
+            <span class="block mt-1">${type}</span>
+        </label>`;
+    return `
+    <div class="p-4 space-y-4 pb-24">
+        <h2 class="text-3xl font-bold text-primary mb-2">Contact us</h2>
+        <div class="bg-white rounded-xl shadow border border-gray-100 p-4 space-y-4">
+            <p class="text-sm text-gray-700">Have you found a problem, or do you have an idea or a question about Detekta? Write to us here.</p>
+            <fieldset>
+                <legend class="block text-sm font-semibold text-gray-700 mb-2">What is this about?</legend>
+                <div class="flex gap-2">
+                    ${typeLabel('Problem')}
+                    ${typeLabel('Idea')}
+                    ${typeLabel('Question')}
+                </div>
+            </fieldset>
+            <div>
+                <label for="contact-message" class="block text-sm font-semibold text-gray-700">Your message</label>
+                <textarea id="contact-message" rows="6" placeholder="Write your message here"
+                          oninput="contactMessageChanged(this)"
+                          class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-3 focus:ring-primary focus:border-primary">${escapeHtml(contactDraft.message)}</textarea>
+                <p id="contact-error" class="hidden text-sm font-semibold text-red-700 mt-2" role="alert"></p>
+            </div>
+            <button type="button" onclick="sendContactEmail()"
+                    class="w-full py-3 rounded-xl bg-primary text-white font-bold shadow">
+                <i class="fas fa-envelope mr-1"></i> Send by email
+            </button>
+            <p class="text-sm text-gray-600">This opens your email app, addressed to <strong>support.detekta@gmail.com</strong>. Nothing is sent until you tap Send in your email app. Only your message and the Detekta version are included — no location and none of your digs, finds, routes or tracks.</p>
+        </div>
+    </div>`;
+}
+
 function renderMorePage() {
     const item = (page, icon, title, sub, colour) => `
         <button type="button" onclick="currentPage='${page}';render();window.scrollTo(0,0);"
@@ -3837,6 +3931,7 @@ function renderMorePage() {
         ${item('Settings', 'fa-cog', 'Settings', 'Colours, profile, Log a find, photos, tracking, backups, maps', 'bg-slate-600')}
         ${item('Export', 'fa-file-export', 'Export &amp; Import', 'Backups, galleries, GPX, PDF report', 'bg-emerald-600')}
         ${item('Help', 'fa-question-circle', 'Help', 'How to use Detekta', 'bg-sky-600')}
+        ${item('Contact', 'fa-envelope', 'Contact us', 'Problem, idea or question — write to us', 'bg-indigo-600')}
         <!-- V2.79: the other apps in the family -->
         <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wide pt-3 px-1">Our other apps</h3>
             <a href="https://cornishman2.github.io/trekta/" target="_blank" rel="noopener"
@@ -3876,7 +3971,7 @@ function renderHelpPage() {
           <div><i class="fas fa-map-marked-alt text-primary mr-2"></i><strong>Map</strong> — field view, planned Routes, tracking, and Junk · Photo · Stake</div>
           <div><i class="fas fa-trophy text-primary mr-2"></i><strong>Finds</strong> — every find from every dig</div>
           <div><i class="fas fa-binoculars text-primary mr-2"></i><strong>Explore</strong> — search a dig or place, look over maps and LiDAR, drop research stakes</div>
-          <div><i class="fas fa-ellipsis-h text-primary mr-2"></i><strong>More</strong> — Guided tours, Settings, Export &amp; Import, and Help</div>
+          <div><i class="fas fa-ellipsis-h text-primary mr-2"></i><strong>More</strong> — Guided tours, Settings, Export &amp; Import, Help, and Contact us</div>
         </div>
         <p class="text-sm text-gray-700 mt-2">When you start Detekta within 1 km of your open dig, it opens straight onto the Map, ready to detect. Anywhere else, it opens on the tab you last used. If you tap something before the GPS has found you, it stays where you are.</p>
         <p class="text-sm text-gray-700 mt-2"><strong>Place map:</strong> choose a place in the Digs or Finds filter (or expand any dig card that has a place) and tap <strong>Map of all finds at …</strong>. It shows every find from every visit on one map. <em>Colour by visit</em> shows whether the productive spots move between visits — useful on beaches after storms.</p>
@@ -4266,10 +4361,11 @@ function renderHelpPage() {
       <!-- CONTACT -->
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-envelope"></i> Contact &amp; Support</h3>
-        <p class="text-sm text-gray-700 mb-2">Limited support is available. If you have a question or have found a problem, please email:</p>
+        <p class="text-sm text-gray-700 mb-2">Limited support is available. If you have found a problem, or you have an idea or a question, open <strong>More → Contact us</strong>, choose Problem, Idea or Question, write your message, and tap <strong>Send by email</strong>. That opens your email app, addressed to:</p>
         <p class="text-sm font-semibold text-primary">
           <a href="mailto:support.detekta@gmail.com">support.detekta@gmail.com</a>
         </p>
+        <p class="text-sm text-gray-700 mt-2">Nothing is sent until you tap Send in your email app. Only your message and the Detekta version are included — no location and none of your digs, finds, routes or tracks.</p>
       </div>
 
     </div>
@@ -9967,6 +10063,9 @@ switch (currentPage) {
     case 'Help':
         contentHtml = renderHelpPage();
         break;
+    case 'Contact':
+        contentHtml = renderContactPage();
+        break;
     case 'PlaceMap':
         contentHtml = renderPlaceMapPage();
         break;
@@ -9984,7 +10083,7 @@ switch (currentPage) {
         contentHtml = `<div class="p-4 text-center">Page Not Found</div>`;
 }
             // Sub-pages reached from More get a "back to More" bar
-            if (['Settings', 'Export', 'Help', 'Tours'].includes(currentPage)) {
+            if (['Settings', 'Export', 'Help', 'Contact', 'Tours'].includes(currentPage)) {
                 contentHtml = `
                     <div class="px-4 pt-3">
                         <button type="button" onclick="currentPage='More';render();"
