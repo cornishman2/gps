@@ -1,4 +1,6 @@
-const CACHE_NAME = "detekta-cache-v221"; // <-- bump this on every deployment
+const CACHE_NAME = "detekta-cache-v222"; // <-- bump this on every deployment
+const MAP_PICTURE_CACHE = "detekta-map-pictures-v1";  // map pictures you have viewed
+const OFFLINE_CACHE = "detekta-offline-areas-v1";      // V3.94: areas saved in Explore - never trimmed
 // Since V1.31 every library is built into index.html, so this list is
 // everything the app needs to run with no signal.
 const APP_SHELL = [
@@ -30,8 +32,11 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       const keys = await caches.keys();
+      // Only Detekta's own old app caches are removed. Saved map pictures and
+      // offline areas are kept, and other apps on this origin (Trekta, Stone
+      // Botherer) are never touched.
       await Promise.all(
-        keys.map((key) => (key !== CACHE_NAME ? caches.delete(key) : Promise.resolve()))
+        keys.map((key) => (key.startsWith("detekta-cache-") && key !== CACHE_NAME ? caches.delete(key) : Promise.resolve()))
       );
       await self.clients.claim();
     })()
@@ -57,7 +62,8 @@ async function networkFirst(request) {
 }
 // Helper: cache-first (good for icons/assets)
 async function cacheFirst(request) {
-  const cached = await caches.match(request);
+  const own = await caches.open(CACHE_NAME);
+  const cached = await own.match(request);
   if (cached) return cached;
   const fresh = await fetch(request);
   if (fresh && fresh.ok && fresh.type === "basic") {

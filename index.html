@@ -1493,7 +1493,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.93.0';         // change whenever you publish
+const APP_VERSION = '3.94.0';         // change whenever you publish
 const APP_BUILD = '2026-12-27';      // optional, you can keep as a date string
 
         
@@ -4123,6 +4123,7 @@ function renderHelpPage() {
         <p class="text-sm text-gray-700 mb-2">Explore is for looking at maps and planning where to detect. Tapping the <strong>Explore</strong> tab starts where the Map is showing. Search for a <strong>dig, place, grid reference, or latitude and longitude</strong>. The search box says “Dig, place, grid ref or lat, lon”.</p>
         <p class="text-sm text-gray-700 mb-2">Choose <strong>Outdoor</strong>, <strong>Satellite</strong> or <strong>Old map</strong> as the background. The <strong>LiDAR</strong> slider along the bottom fades LiDAR over the background, so you can compare the shape of the ground with hedges, paths and old boundaries.</p>
         <p class="text-sm text-gray-700 mb-2">Explore shows finds, stakes, tracks and dashed planned Routes from your digs. Routes are read-only here; design and follow them from the Map. Items from the open dig are shown at full strength. Items from other digs are smaller and faded. Open-dig grids are shown so you can look at them; move or turn a grid on the Map tab.</p>
+        <p class="text-sm text-gray-700 mb-2"><strong>Offline maps.</strong> Tap <strong>Offline maps</strong> in Explore to save the area on screen — the <strong>Outdoor</strong> map, its street names and place names — so it works with no signal, on the Map and in Explore. You can also let Detekta save the area around you automatically when there is signal, and remove saved areas you no longer need. Only the Outdoor map is saved: <strong>Satellite, LiDAR and Old map are not bulk-downloaded</strong>, so for ground you have not saved they still need signal (pictures you have already viewed may show from the ordinary cache). Scheduled Monument red areas you have already viewed are kept on the phone as before; new ground still needs signal the first time. Place search uses saved names with no signal; grid references and coordinates always work.</p>
         <p class="text-sm text-gray-700 mb-2">The red cross in the middle marks the exact spot. Tap the purple <strong>stake</strong> button to save a stake there straight away. It is named Stake 1, Stake 2 and so on. A short bar lets you name it or undo it. Near your open dig, it goes into that dig. Farther away, it goes into a research dig for that place. <strong>Press and hold</strong> the stake button if you want to choose the name and dig yourself.</p>
         <p class="text-sm text-gray-700 mb-2">Tap a stake or find to see its details. A find card has <strong>Open in Finds</strong>. Scheduled Monuments can be shown in red; tapping one opens its name and official list entry.</p>
         <p class="text-sm text-gray-700">Full screen hides the top and bottom bars. Tap the padlock to choose <strong>Lock map</strong>, <strong>Unlock map</strong> or <strong>Pocket lock</strong>.</p>
@@ -4237,7 +4238,7 @@ function renderHelpPage() {
           <div><strong>Tracking</strong> — keep the screen on while tracking; pocket lock after 30 seconds without a touch; buzz during the pocket-lock countdown; and stop tracking when you drive off.</div>
           <div><strong>Backups</strong> — back up automatically when closing a dig.</div>
           <div><strong>Map region</strong> — fix the country or region used for Old map and LiDAR if Detekta chooses the wrong one. <strong>Check map sources</strong> tests the sources for the place Explore was last showing.</div>
-          <div><strong>Map backgrounds</strong> — add your own free MapTiler key for Satellite and Old map, and clear saved map pictures.</div>
+          <div><strong>Map backgrounds</strong> — add your own free MapTiler key for Satellite and Old map, and clear saved map pictures. Clearing those does not remove offline areas you saved in Explore.</div>
           <div><strong>Demo Dig</strong> — recreate the demo dig if you deleted it.</div>
           <div><strong>GPS</strong> — start or stop GPS by hand if it stops responding during tracking.</div>
           <div><strong>Danger Zone</strong> — maintenance and deleting data. Maintenance permanently removes digs, finds, routes and tracks that are already deleted. It never deletes photo copies in Downloads/Detekta. <strong>Reset ALL Local Data</strong> permanently deletes every dig, find, stake, route, track and photo stored in Detekta on this device, so export everything important first.</div>
@@ -11315,6 +11316,7 @@ function processLiveGpsPosition(position) {
     currentUserCoords   = { lat: position.coords.latitude, lon: position.coords.longitude };
     lastKnownMapCoords  = { ...currentUserCoords };
     currentUserAccuracy = accuracy;
+    try { if (accuracy < 200 && typeof offlineAutoAroundMe === 'function') offlineAutoAroundMe(currentUserCoords.lat, currentUserCoords.lon); } catch (e) {}   // V3.94 offline areas
 
     updateSmoothedUserCoords(currentUserCoords.lat, currentUserCoords.lon);
     if (smoothedUserCoords) recordMovementSample(smoothedUserCoords.lat, smoothedUserCoords.lon);
@@ -20002,7 +20004,7 @@ const MAP_KIND_NAMES = { lidar: 'LiDAR', oldmap: 'old map' };
 const MAP_CACHE_URL_TESTS = [
     /dmwproductionblob\.blob\.core\.windows\.net/i,   // V2.80: Wales LiDAR
     /^https:\/\/api\.maptiler\.com\/(tiles|fonts)\//,
-    /^https:\/\/tiles\.openfreemap\.org\/(planet|fonts|natural_earth)/,
+    /^https:\/\/tiles\.openfreemap\.org\//,   // Outdoor only: style, tiles, fonts, symbols
     /^https:\/\/environment\.data\.gov\.uk\/spatialdata\/.*request=GetMap/i,
     /^https:\/\/srsp-ows\.jncc\.gov\.uk\/ows.*request=GetMap/i,
     /^https:\/\/data\.geopf\.fr\/wmts\?.*request=GetTile/i,
@@ -20609,7 +20611,7 @@ function clearUserMapTilerKey() {
 }
 async function clearSavedMapPictures() {
     try { if (window.caches) await caches.delete(MAP_TILE_CACHE); } catch (e) {}
-    showMessage('Saved map pictures cleared.', 'info');
+    showMessage('Saved map pictures cleared. Offline areas you saved are kept.', 'info');
     render();
 }
 
@@ -20644,6 +20646,11 @@ async function fetchMapJson(url, signal) {
     } catch (e) {
         if (e && e.name === 'AbortError') throw e;
     }
+    // V3.94: a saved offline area (Outdoor only) serves its style/descriptions with no signal
+    if (typeof offlineCacheMatch === 'function') {
+        const off = await offlineCacheMatch(url).catch(() => null);
+        if (off) return JSON.parse(await off.text());
+    }
     if (cache) {
         const hit = await cache.match(cacheKey);
         if (hit) return JSON.parse(await hit.text());
@@ -20652,6 +20659,12 @@ async function fetchMapJson(url, signal) {
 }
 
 async function fetchMapPicture(url, signal) {
+    // V3.94: saved offline areas (Outdoor/OpenFreeMap only) are served first and
+    // are never trimmed; Satellite, LiDAR and Old map are never bulk-saved.
+    if (typeof offlineCacheMatch === 'function' && /^https:\/\/tiles\.openfreemap\.org\//.test(url)) {
+        const off = await offlineCacheMatch(url).catch(() => null);
+        if (off) return await off.arrayBuffer();
+    }
     const cacheKey = mapPictureCacheKey(url);
     let cache = null;
     try { if (window.caches) cache = await caches.open(MAP_TILE_CACHE); } catch (e) { cache = null; }
@@ -21821,10 +21834,13 @@ async function exploreSearch(ev) {
             lat: Number(r.lat), lon: Number(r.lon),
             bbox: Array.isArray(r.boundingbox) ? r.boundingbox.map(Number) : null
         })).filter(r => isFinite(r.lat) && isFinite(r.lon));
-        exploreResults = exploreDigList(q).concat(exploreResults);   // V2.85
+        const local = (typeof offlineSearchNames === 'function') ? offlineSearchNames(q, exploreMap ? { lat: exploreMap.getCenter().lat, lon: exploreMap.getCenter().lng } : null) : [];
+        exploreResults = exploreDigList(q).concat(local, exploreResults);   // V2.85 digs; V3.94 saved names
         if (!exploreResults.length) showMessage('No places found. Try a grid reference or coordinates.', 'info');
     } catch (e) {
-        showMessage('Place search needs signal. Grid references and coordinates work without it.', 'error');
+        const local = (typeof offlineSearchNames === 'function') ? offlineSearchNames(q, exploreMap ? { lat: exploreMap.getCenter().lat, lon: exploreMap.getCenter().lng } : null) : [];
+        exploreResults = exploreDigList(q).concat(local);
+        if (!exploreResults.length) showMessage('Place search needs signal. Saved names, grid references and coordinates work without it.', 'error');
     }
     exploreSearching = false;
     render();
@@ -22225,8 +22241,11 @@ ${fsCtlHtml(exploreFullscreen, 'toggleExploreFullscreen()')}
             </div>
             <div style="pointer-events:auto;">
             ${sel}${findCard}${smCard}
+            ${offlineSheetOpen ? `<div class="mb-2" style="max-height:55vh;overflow-y:auto;">${offlineSheetHtml()}</div>` : ''}
             <div class="fs-panel rounded-xl p-2 flex items-start gap-2">
                 <div id="explore-readout" class="flex-1 min-w-0 text-sm text-gray-900 ${explorePanelMin ? 'explore-readout-min' : ''}">—</div>
+                <button type="button" onclick="offlineSheetOpen=!offlineSheetOpen;render()" title="Offline maps" aria-label="Offline maps" aria-expanded="${offlineSheetOpen}"
+                        class="h-9 px-2 rounded-lg flex items-center gap-1 flex-shrink-0 font-bold text-xs text-white shadow ${offlineSheetOpen ? 'bg-sky-900' : 'bg-sky-700'}"><i class="fas fa-download"></i>Offline maps</button>
                 <button type="button" onclick="setExplorePanelMin(${explorePanelMin ? 'false' : 'true'})" title="${explorePanelMin ? 'Show the grid reference and Google Maps' : 'Shrink to one line'}"
                         class="fs-ctl w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0"><i class="fas fa-chevron-${explorePanelMin ? 'up' : 'down'}"></i></button>
             </div>
@@ -22246,6 +22265,302 @@ function getResearchStakesFor(dig) {
         (s.targets || []).forEach(t => { if (isStakeTarget(t) && t.coordinates && String(t.coordinates).includes(',')) out.push({ ...t, isResearchStake: true }); });
     });
     return out;
+}
+
+// =====================================================================
+// V3.94: OFFLINE MAPS - Trekta's tested offline areas, adapted to Detekta.
+// Save the Outdoor map (and its place names) for use with no signal, search
+// saved names offline, and save the area around you automatically.
+// Outdoor (OpenFreeMap) only: Satellite, LiDAR and Old map are never
+// bulk-downloaded. Storage is Detekta's own namespace throughout.
+// =====================================================================
+const OFFLINE_CACHE = 'detekta-offline-areas-v1';            // never trimmed (the service worker knows it too)
+const OFFLINE_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+const OFFLINE_NAMES_PREFIX = location.origin + '/__detekta/names-';
+const OFFLINE_MAX_TILES = 6000;
+let offlineSheetOpen = false;
+let offlineBusy = false;
+const offlineNames = new Map();     // key -> [name, lat, lon, kind, source]
+let offlineSeenDirty = false, offlineSeenTimer = null;
+
+function offlineAreas() { try { const a = JSON.parse(localStorage.getItem('detekta_offline_areas') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+function offlineSetAreas(a) { try { localStorage.setItem('detekta_offline_areas', JSON.stringify(a)); } catch (e) {} }
+function offlineAutoOn() { try { return localStorage.getItem('detekta_offline_auto') !== '0'; } catch (e) { return true; } }
+function offlineSetAuto(on) { try { localStorage.setItem('detekta_offline_auto', on ? '1' : '0'); } catch (e) {} if (currentPage === 'Explore') render(); }
+function offlineNorm(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+function offlineAddName(name, lat, lon, kind, src) {
+    if (!name || name.length < 2 || !isFinite(lat) || !isFinite(lon)) return;
+    const key = offlineNorm(name) + '|' + lat.toFixed(3) + '|' + lon.toFixed(3);
+    if (offlineNames.has(key)) return;
+    offlineNames.set(key, [name, +lat.toFixed(5), +lon.toFixed(5), kind || '', src || 'seen']);
+}
+
+/** A saved offline response for an Outdoor (OpenFreeMap) address, or null.
+ *  A tile saved under an older map version is found by its z/x/y. */
+let offlineIndex = null, offlineIndexAt = 0;
+async function offlineCacheMatch(url) {
+    if (!('caches' in window) || !/^https:\/\/tiles\.openfreemap\.org\//.test(url)) return null;
+    const off = await caches.open(OFFLINE_CACHE);
+    const exact = await off.match(url);
+    if (exact) return exact;
+    const m = url.match(/\/(\d+)\/(\d+)\/(\d+)\.pbf/); if (!m) return null;
+    if (!offlineIndex || Date.now() - offlineIndexAt > 60000) {
+        offlineIndex = new Map(); offlineIndexAt = Date.now();
+        for (const req of await off.keys()) { const k = req.url.match(/\/(\d+)\/(\d+)\/(\d+)\.pbf/); if (k) offlineIndex.set(k[1] + '/' + k[2] + '/' + k[3], req); }
+    }
+    const req = offlineIndex.get(m[1] + '/' + m[2] + '/' + m[3]);
+    return req ? off.match(req) : null;
+}
+
+// --- names from the Outdoor map you look at (Explore and the Map tab), kept for offline search ---
+const OFFLINE_HARVEST_LAYERS = ['place', 'poi', 'transportation_name', 'water_name', 'mountain_peak', 'aerodrome_label', 'park'];
+function offlineHarvestFromMap(map) {
+    try {
+        if (!map || map.getZoom() < 11 || !map.getSource('openmaptiles')) return;
+        let added = 0; const before = offlineNames.size;
+        OFFLINE_HARVEST_LAYERS.forEach(layer => {
+            let feats = []; try { feats = map.querySourceFeatures('openmaptiles', { sourceLayer: layer }); } catch (e) {}
+            feats.forEach(f => {
+                const p = f.properties || {}; const name = p['name:latin'] || p.name; if (!name) return;
+                const g = f.geometry; let c = null;
+                if (g.type === 'Point') c = g.coordinates;
+                else if (g.type === 'LineString') c = g.coordinates[Math.floor(g.coordinates.length / 2)];
+                else if (g.type === 'MultiLineString' && g.coordinates[0]) c = g.coordinates[0][Math.floor(g.coordinates[0].length / 2)];
+                else if (g.type === 'Polygon' && g.coordinates[0]) c = g.coordinates[0][0];
+                if (!c) return;
+                offlineAddName(name, c[1], c[0], (layer === 'transportation_name' ? 'street' : (p.subclass || p.class || layer)).replace(/_/g, ' '), 'seen');
+            });
+        });
+        added = offlineNames.size - before;
+        // keep the "seen" list to a sensible size: oldest first out
+        let seen = 0; offlineNames.forEach(v => { if (v[4] === 'seen') seen++; });
+        if (seen > 25000) { for (const [k, v] of offlineNames) { if (v[4] === 'seen') { offlineNames.delete(k); if (--seen <= 22000) break; } } }
+        if (added) { offlineSeenDirty = true; if (!offlineSeenTimer) offlineSeenTimer = setTimeout(offlineSaveSeen, 8000); }
+    } catch (e) {}
+}
+async function offlineSaveSeen() {
+    offlineSeenTimer = null; if (!offlineSeenDirty || !('caches' in window)) return; offlineSeenDirty = false;
+    try {
+        const arr = []; offlineNames.forEach(v => { if (v[4] === 'seen') arr.push(v.slice(0, 4)); });
+        const c = await caches.open(OFFLINE_CACHE);
+        await c.put(OFFLINE_NAMES_PREFIX + 'seen.json', new Response(JSON.stringify(arr), { headers: { 'Content-Type': 'application/json' } }));
+    } catch (e) {}
+}
+async function offlineLoadNames() {
+    if (!('caches' in window)) return;
+    try {
+        const c = await caches.open(OFFLINE_CACHE);
+        const keys = (await c.keys()).filter(r => r.url.startsWith(OFFLINE_NAMES_PREFIX));
+        for (const k of keys) {
+            const src = k.url.endsWith('seen.json') ? 'seen' : 'area';
+            try { const arr = await (await c.match(k)).json(); arr.forEach(v => offlineAddName(v[0], v[1], v[2], v[3], src)); } catch (e) {}
+        }
+    } catch (e) {}
+}
+setTimeout(offlineLoadNames, 1500);
+setInterval(() => { try { if (currentPage === 'Explore' && typeof exploreMap !== 'undefined' && exploreMap) offlineHarvestFromMap(exploreMap); else if (typeof bgMap !== 'undefined' && bgMap) offlineHarvestFromMap(bgMap); } catch (e) {} }, 6000);
+
+/** Names saved on the phone that match what you typed, nearest to the map first. */
+function offlineSearchNames(q, near) {
+    const n = offlineNorm(q).trim(); if (n.length < 2) return [];
+    const hits = [];
+    offlineNames.forEach(v => {
+        const nm = offlineNorm(v[0]); const i = nm.indexOf(n); if (i < 0) return;
+        const d = near ? Math.hypot((v[1] - near.lat) * 111, (v[2] - near.lon) * 111 * Math.cos(near.lat * Math.PI / 180)) : 0;
+        hits.push({ v, score: (i === 0 ? 0 : 1) * 50 + d });
+    });
+    hits.sort((a, b) => a.score - b.score);
+    const seen = new Set(); const out = [];
+    for (const h of hits) {
+        const k = offlineNorm(h.v[0]) + '|' + h.v[1].toFixed(2) + '|' + h.v[2].toFixed(2);   // one street, not each of its pieces
+        if (seen.has(k)) continue; seen.add(k);
+        out.push({ name: h.v[0], detail: (h.v[3] ? h.v[3] + ' · ' : '') + 'saved on this phone', lat: h.v[1], lon: h.v[2], bbox: null, local: true });
+        if (out.length >= 6) break;
+    }
+    return out;
+}
+
+// --- saving an area (Outdoor only) ---
+function offlineTileXY(lon, lat, z) {
+    const n = Math.pow(2, z), x = Math.floor((lon + 180) / 360 * n);
+    const r = lat * Math.PI / 180, y = Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n);
+    return [Math.max(0, Math.min(n - 1, x)), Math.max(0, Math.min(n - 1, y))];
+}
+function offlineTilesFor(bbox, zmin, zmax) {
+    const [w, s, e, n] = bbox, out = [];
+    for (let z = zmin; z <= zmax; z++) {
+        const [x0, y0] = offlineTileXY(w, n, z), [x1, y1] = offlineTileXY(e, s, z);
+        for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) out.push([z, x, y]);
+    }
+    return out;
+}
+async function offlineStyleInfo() {
+    const style = await (await fetch(OFFLINE_STYLE_URL)).json();
+    const srcUrl = style.sources && style.sources.openmaptiles && style.sources.openmaptiles.url;
+    const tj = srcUrl ? await (await fetch(srcUrl)).json() : null;
+    const fonts = new Set();
+    (style.layers || []).forEach(l => { const f = l.layout && l.layout['text-font']; if (Array.isArray(f) && f.every(x => typeof x === 'string')) fonts.add(f.join(',')); });
+    return { style, srcUrl, tileUrl: tj && tj.tiles && tj.tiles[0], maxzoom: (tj && tj.maxzoom) || 14, glyphs: style.glyphs, sprite: style.sprite, fonts: [...fonts] };
+}
+async function offlineFetchInto(cache, urls, onStep) {
+    let i = 0, ok = 0, bytes = 0;
+    const worker = async () => {
+        while (i < urls.length) {
+            const u = urls[i++];
+            try {
+                const r = await fetch(u);
+                if (r && r.ok) { const b = await r.clone().blob(); bytes += b.size; await cache.put(u, r); ok++; }
+            } catch (e) {}
+            if (onStep) onStep();
+        }
+    };
+    await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+    return { ok, bytes };
+}
+async function offlineFetchNames(bbox, withStreets) {
+    const [w, s, e, n] = bbox, bb = s + ',' + w + ',' + n + ',' + e;
+    const q = '[out:json][timeout:40];(node[name][~"^(place|amenity|shop|tourism|railway|historic|leisure|natural|public_transport|aeroway)$"~"."](' + bb + ');'
+        + (withStreets ? 'way[name][highway](' + bb + ');' : '')
+        + 'way[name][~"^(amenity|tourism|historic|leisure|natural|aeroway)$"~"."](' + bb + '););out center 40000;';
+    const res = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    if (!res.ok) return [];
+    const js = await res.json(); const out = []; const seen = new Set();
+    (js.elements || []).forEach(el => {
+        const t = el.tags || {}; const lat = el.lat != null ? el.lat : el.center && el.center.lat, lon = el.lon != null ? el.lon : el.center && el.center.lon;
+        if (!t.name || lat == null) return;
+        const kind = t.highway ? 'street' : (t.place || t.amenity || t.shop || t.tourism || t.historic || t.leisure || t.natural || t.railway || '');
+        const k = offlineNorm(t.name) + '|' + lat.toFixed(2) + '|' + lon.toFixed(2);
+        if (t.highway && seen.has(k)) return; seen.add(k);
+        out.push([t.name, +lat.toFixed(5), +lon.toFixed(5), String(kind).replace(/_/g, ' ')]);
+    });
+    return out;
+}
+/** Save an area: Outdoor map pictures zoom 8-14 (closer views are drawn from 14),
+ *  fonts, symbols and its place names. Nothing else is bulk-downloaded. */
+async function offlineSaveArea(area, quiet) {
+    if (offlineBusy) { if (!quiet) showMessage('Already saving an area - one moment.', 'info'); return false; }
+    if (!('caches' in window)) { if (!quiet) showMessage('This browser cannot save maps for offline use.', 'error'); return false; }
+    if (navigator.onLine === false) { if (!quiet) showMessage('Saving an area needs signal.', 'error'); return false; }
+    offlineBusy = true;
+    try {
+        const info = await offlineStyleInfo();
+        if (!info.tileUrl || !/^https:\/\/tiles\.openfreemap\.org\//.test(info.tileUrl)) throw new Error('no Outdoor tile address');
+        const zmax = Math.min(14, info.maxzoom || 14);
+        const tiles = offlineTilesFor(area.bbox, 8, zmax);
+        if (tiles.length > OFFLINE_MAX_TILES) { if (!quiet) showMessage('That area is too big to save. Zoom in a little and try again.', 'error'); return false; }
+        const urls = tiles.map(([z, x, y]) => info.tileUrl.replace('{z}', z).replace('{x}', x).replace('{y}', y));
+        urls.push(OFFLINE_STYLE_URL); if (info.srcUrl) urls.push(info.srcUrl);
+        if (info.sprite) { const sp = Array.isArray(info.sprite) ? info.sprite.map(s => s.url) : [info.sprite]; sp.forEach(s => ['.json', '.png', '@2x.json', '@2x.png'].forEach(x => urls.push(s + x))); }
+        if (info.glyphs) info.fonts.forEach(f => ['0-255', '256-511', '512-767', '8192-8447'].forEach(r => urls.push(info.glyphs.replace('{fontstack}', encodeURIComponent(f)).replace('{range}', r))));
+        // Outdoor only, by construction: every saved address is OpenFreeMap's.
+        const outdoorUrls = urls.filter(u => /^https:\/\/tiles\.openfreemap\.org\//.test(u));
+        const cache = await caches.open(OFFLINE_CACHE);
+        let done = 0, lastPct = 0;
+        if (!quiet) showMessage(`Saving ${area.name} for offline use…`, 'info');
+        const r = await offlineFetchInto(cache, outdoorUrls, () => {
+            done++; const pct = Math.floor(done / outdoorUrls.length * 100);
+            if (!quiet && pct >= lastPct + 25 && pct < 100) { lastPct = pct; showMessage(`Saving ${area.name}… ${pct}%`, 'info'); }
+        });
+        // place names for searching with no signal
+        let names = [];
+        try {
+            const km2 = Math.abs((area.bbox[2] - area.bbox[0]) * 111 * Math.cos(area.bbox[1] * Math.PI / 180) * (area.bbox[3] - area.bbox[1]) * 111);
+            names = await offlineFetchNames(area.bbox, km2 < 900);
+        } catch (e) {}
+        const id = area.id || ('a' + Date.now().toString(36));
+        if (names.length) {
+            await cache.put(OFFLINE_NAMES_PREFIX + id + '.json', new Response(JSON.stringify(names), { headers: { 'Content-Type': 'application/json' } }));
+            names.forEach(v => offlineAddName(v[0], v[1], v[2], v[3], 'area'));
+        }
+        const rec = { id, name: area.name, bbox: area.bbox.map(v => +v.toFixed(5)), tiles: tiles.length, saved: Date.now(), mb: +(r.bytes / 1048576).toFixed(1), names: names.length, auto: !!area.auto };
+        let list = offlineAreas().filter(a => a.id !== id); list.unshift(rec);
+        // keep at most 8 automatic areas
+        const autos = list.filter(a => a.auto); if (autos.length > 8) { const drop = autos.slice(8).map(a => a.id); list = list.filter(a => !drop.includes(a.id)); }
+        offlineSetAreas(list);
+        offlineIndex = null;   // new tiles are in the cache
+        if (!quiet) showMessage(`${area.name} saved for offline use (${rec.mb} MB${names.length ? ', ' + names.length + ' names to search' : ''}).`, 'success');
+        if (currentPage === 'Explore') render();
+        return true;
+    } catch (e) {
+        if (!quiet) showMessage('Could not save the area. Check the signal and try again.', 'error');
+        return false;
+    } finally { offlineBusy = false; }
+}
+async function offlineDeleteArea(id) {
+    const list = offlineAreas(); const a = list.find(x => x.id === id); if (!a) return;
+    const rest = list.filter(x => x.id !== id);
+    try {
+        const cache = await caches.open(OFFLINE_CACHE);
+        const keep = new Set(); rest.forEach(o => offlineTilesFor(o.bbox, 8, 14).forEach(t => keep.add(t.join('/'))));
+        const gone = new Set(offlineTilesFor(a.bbox, 8, 14).map(t => t.join('/')).filter(k => !keep.has(k)));
+        for (const req of await cache.keys()) { const m = req.url.match(/\/(\d+)\/(\d+)\/(\d+)\.pbf/); if (m && gone.has(m[1] + '/' + m[2] + '/' + m[3])) await cache.delete(req); }
+        await cache.delete(OFFLINE_NAMES_PREFIX + id + '.json');
+    } catch (e) {}
+    for (const [k, v] of offlineNames) if (v[4] === 'area') offlineNames.delete(k);
+    offlineSetAreas(rest);
+    offlineIndex = null;
+    offlineLoadNames();
+    showMessage(`${a.name} removed from offline maps.`, 'info');
+    if (currentPage === 'Explore') render();
+}
+function offlineSaveExploreView() {
+    if (typeof exploreMap === 'undefined' || !exploreMap) return;
+    const b = exploreMap.getBounds();
+    const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+    const c = exploreMap.getCenter();
+    const name = (exploreLastPlace && exploreLastPlaceAt && metresBetween(exploreLastPlaceAt, { lat: c.lat, lon: c.lng }) < 8000)
+        ? exploreLastPlace : ('Area at ' + c.lat.toFixed(3) + ', ' + c.lng.toFixed(3));
+    offlineSaveArea({ name, bbox });
+}
+function offlineEstimate() {
+    if (typeof exploreMap === 'undefined' || !exploreMap) return 0;
+    const b = exploreMap.getBounds(); return offlineTilesFor([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], 8, 14).length;
+}
+function offlineOpenGoogle() {
+    const c = (typeof exploreMap !== 'undefined' && exploreMap) ? exploreMap.getCenter() : null; if (!c) return;
+    window.open(`https://www.google.com/maps/@${c.lat.toFixed(5)},${c.lng.toFixed(5)},13z`, '_blank', 'noopener');
+}
+// --- the area around you, saved quietly when there's signal ---
+let offlineAutoLast = 0;
+function offlineAutoAroundMe(lat, lon) {
+    if (!offlineAutoOn() || offlineBusy || !isFinite(lat) || navigator.onLine === false || !('caches' in window)) return;
+    if (Date.now() - offlineAutoLast < 10 * 60000) return;
+    offlineAutoLast = Date.now();
+    const fresh = offlineAreas().some(a => lat > a.bbox[1] + 0.012 && lat < a.bbox[3] - 0.012 && lon > a.bbox[0] + 0.018 && lon < a.bbox[2] - 0.018
+        && Date.now() - a.saved < 30 * 86400000);
+    if (fresh) return;
+    const dl = 3 / 111, dn = 3 / (111 * Math.cos(lat * Math.PI / 180));
+    let town = 'here', bd = 15000;
+    offlineNames.forEach(x => { if (!/^(city|town|village)$/.test(x[3])) return; const dd = metresBetween({ lat, lon }, { lat: x[1], lon: x[2] }); if (dd < bd) { bd = dd; town = x[0]; } });
+    offlineSaveArea({ name: 'Around ' + town + ' (' + new Date().toLocaleDateString() + ')', bbox: [lon - dn, lat - dl, lon + dn, lat + dl], auto: true }, true);
+}
+function offlineSheetHtml() {
+    const areas = offlineAreas(); const est = offlineEstimate();
+    const fmtD = t => new Date(t).toLocaleDateString();
+    return `<div class="fs-panel rounded-xl px-3 pt-3 pb-3" onclick="event.stopPropagation()">
+        <div class="flex items-center gap-2 mb-2 pb-2 border-b border-gray-200">
+            <i class="fas fa-download text-sky-700"></i>
+            <span class="flex-1 text-sm font-semibold text-gray-900">Offline maps</span>
+            <button type="button" onclick="offlineSheetOpen=false;render()" class="w-9 h-9 -my-1 flex items-center justify-center rounded-lg text-gray-700" title="Close"><i class="fas fa-times"></i></button>
+        </div>
+        <button type="button" onclick="offlineSaveExploreView()" ${offlineBusy ? 'disabled' : ''}
+            class="w-full py-2 rounded-lg font-bold text-sm text-white shadow bg-sky-700">${offlineBusy ? '<i class="fas fa-spinner fa-spin mr-1"></i> Saving…' : '<i class="fas fa-download mr-1"></i> Save the area on screen'}</button>
+        <p class="text-xs text-gray-600 mt-1">${est > OFFLINE_MAX_TILES ? 'Too big to save: zoom in a little.' : 'About ' + Math.max(1, Math.round(est * 0.03)) + ' MB. The Outdoor map, street names and place names then work with no signal, here and on the Map.'}</p>
+        <p class="text-xs text-gray-600 mt-1">Only the <strong>Outdoor</strong> map is saved. Satellite, LiDAR and Old map are not bulk-downloaded, so for ground you have not saved they still need signal. Scheduled Monument red areas you have already viewed are kept as before; new ground needs signal the first time.</p>
+        <label class="flex items-start gap-2 mt-3 text-sm text-gray-800"><input type="checkbox" class="mt-1 h-4 w-4" ${offlineAutoOn() ? 'checked' : ''} onchange="offlineSetAuto(this.checked)">
+            <span>Save the area around me automatically when there's signal (about 6 × 6 km)</span></label>
+        ${areas.length ? `<div class="mt-3 text-xs font-bold text-gray-700 uppercase tracking-wide">Saved areas</div>
+        <div class="mt-1 divide-y divide-gray-100">${areas.map(a => `
+            <div class="flex items-center gap-2 py-2">
+                <div class="flex-1 min-w-0"><div class="text-sm font-semibold text-gray-900 truncate">${escapeHtml(a.name)}</div>
+                    <div class="text-xs text-gray-600">${fmtD(a.saved)} · ${a.mb} MB${a.names ? ' · ' + a.names + ' names' : ''}${a.auto ? ' · automatic' : ''}</div></div>
+                <button type="button" onclick="offlineSheetOpen=false;exploreMap&&exploreMap.fitBounds([[${a.bbox[0]},${a.bbox[1]}],[${a.bbox[2]},${a.bbox[3]}]],{padding:30});render()" class="px-2 py-1 rounded-md border border-sky-700 text-sky-800 text-xs font-bold">Show</button>
+                <button type="button" onclick="offlineDeleteArea('${a.id}')" class="px-2 py-1 rounded-md border border-red-600 text-red-700 text-xs font-bold" title="Remove"><i class="fas fa-trash"></i></button>
+            </div>`).join('')}</div>` : ''}
+        <button type="button" onclick="offlineOpenGoogle()" class="w-full mt-3 py-2 rounded-lg font-semibold text-sm bg-white text-gray-800 border-2 border-gray-300">
+            <i class="fas fa-external-link-alt mr-1"></i> Get Google's offline map of this area</button>
+        <p class="text-xs text-gray-600 mt-1">Opens Google Maps here. Then tap your picture → <strong>Offline maps</strong> → <strong>Select your own map</strong> → Download.</p>
+    </div>`;
 }
 
 // =====================================================================
