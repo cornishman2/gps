@@ -1493,7 +1493,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.95.0';         // change whenever you publish
+const APP_VERSION = '3.96.0';         // change whenever you publish
 const APP_BUILD = '2026-12-27';      // optional, you can keep as a date string
 
         
@@ -4239,21 +4239,10 @@ function renderHelpPage() {
           <div><strong>Backups</strong> — back up automatically when closing a dig.</div>
           <div><strong>Map region</strong> — fix the country or region used for Old map and LiDAR if Detekta chooses the wrong one. <strong>Check map sources</strong> tests the sources for the place Explore was last showing.</div>
           <div><strong>Map backgrounds</strong> — add your own free MapTiler key for Satellite and Old map, and clear saved map pictures. Clearing those does not remove offline areas you saved in Explore.</div>
-          <div><strong>Demo Dig</strong> — recreate the demo dig if you deleted it.</div>
           <div><strong>GPS</strong> — start or stop GPS by hand if it stops responding during tracking.</div>
           <div><strong>Danger Zone</strong> — maintenance and deleting data. Maintenance permanently removes digs, finds, routes and tracks that are already deleted. It never deletes photo copies in Downloads/Detekta. <strong>Reset ALL Local Data</strong> permanently deletes every dig, find, stake, route, track and photo stored in Detekta on this device, so export everything important first.</div>
         </div>
       </div>
-
-      <!-- DEMO SURVEY -->
-      <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
-        <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-play-circle"></i> Demo Dig</h3>
-        <p class="text-sm text-gray-700 mb-2">When you first open Detekta, a <strong>🟢 Demo Dig — Try Me!</strong> appears on the Digs page. It contains pre-loaded signals, finds, stakes, tracks and one dashed planned Route — but they have no coordinates yet.</p>
-        <p class="text-sm text-gray-700 mb-2">To bring the demo to life, take your phone outside to a park, a beach, or any open ground. Then tap <strong>Open</strong> on the demo dig. All the finds, stakes, tracks and the planned Route will be placed around your actual GPS position so everything appears on the map right where you are.</p>
-        <p class="text-sm text-gray-700 mb-2">Once open, explore freely — try the Map page, browse the finds, experiment with the Grid, log a find of your own, and open <strong>More map tools → Routes for this dig</strong> to edit the demo Route, <strong>Demo search lanes</strong>, or follow it. The first time it appears, Detekta opens that panel for you and points it out. Tap its name to centre it on the map. Nothing you do in the demo dig affects any real data.</p>
-        <p class="text-sm text-gray-700">When you are ready to start detecting for real, delete the demo dig from the Digs page and create your own.</p>
-      </div>
-
 
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-3 flex items-center gap-2"><i class="fas fa-play-circle"></i> Getting Started</h3>
@@ -9477,513 +9466,19 @@ function revealDemoRouteOnce(survey, ensureResult) {
     return true;
 }
 
-/**
- * Creates a demo dig the first time the app runs (or after a reset).
- * Uses the device's live GPS when available, otherwise defers to the
- * first GPS fix via a one-shot watch.
- * The demo dig is identified by the flag survey.isDemo = true.
- */
-
-function createDemoSurveyIfNeeded() {
-    const DEMO_KEY = 'detekta_demo_created_v1';
-    if (localStorage.getItem(DEMO_KEY)) return;
-    if (surveys.some(s => s.isDemo)) return;
-
-    // ── Photo generator ──────────────────────────────────────────────────────
-    // ── Flag photo for Targets ────────────────────────────────────────────────
-    // Top half: sky + above-ground plants + Detekta flag.
-    // Bottom half: soil cross-section with a buried object whose shape matches the VDI.
-    // `variant` (0–10) gives a unique flag position / plant combo.
-    // `vdi`     (number) determines what object is shown underground.
-    function makeFlagPhoto(variant, vdi) {
-        const W = 320, H = 360;
-        const c = document.createElement('canvas');
-        c.width = W; c.height = H;
-        const ctx = c.getContext('2d');
-
-        // Deterministic pseudo-random seeded on variant
-        let seed = variant * 1731 + 42;
-        function rnd() { seed = (seed * 16807 + 0) % 2147483647; return (seed - 1) / 2147483646; }
-
-        // ── Sky (top ~42 %) ───────────────────────────────────────────────
-        const skyHues = ['#b8d4f0','#a8c8e8','#c4daf5','#d0e4f8','#bcd0ec','#aac4e4',
-                         '#c8dcf2','#b4ccec','#d4e8fa','#a0bcde','#cce0f6'];
-        const skyCol  = skyHues[variant % skyHues.length];
-        const horizonY = Math.round(H * 0.44);   // fixed horizon — sky above, soil below
-        const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
-        skyGrad.addColorStop(0, skyCol);
-        skyGrad.addColorStop(1, '#e8f4ff');
-        ctx.fillStyle = skyGrad;
-        ctx.fillRect(0, 0, W, horizonY);
-
-        // ── Soil cross-section (horizon → bottom) ────────────────────────
-        const soilCols  = ['#7a5c3a','#6b4e2e','#8a6640','#7c5e3c','#5e4228',
-                           '#856040','#6e5234','#7f5e3a','#7a5430','#6a4e2e','#826242'];
-        const grassTops = ['#4a7c3a','#3d6e2e','#527840','#4e743c','#3a6028',
-                           '#4e7e3a','#406830','#4a7238','#467036','#3c6428','#507c3c'];
-        const soilCol   = soilCols[variant  % soilCols.length];
-        const grassTop  = grassTops[variant % grassTops.length];
-
-        const groundGrad = ctx.createLinearGradient(0, horizonY, 0, H);
-        groundGrad.addColorStop(0,    grassTop);
-        groundGrad.addColorStop(0.08, soilCol);
-        groundGrad.addColorStop(1,    '#2e1e0e');
-        ctx.fillStyle = groundGrad;
-        ctx.fillRect(0, horizonY, W, H - horizonY);
-
-        // Grass turf strip at the very horizon
-        ctx.fillStyle = grassTop;
-        ctx.fillRect(0, horizonY - 4, W, 10);
-        // Irregular grass blade tips
-        for (let x = 0; x < W; x += 3) {
-            const gh = 5 + rnd() * 9;
-            ctx.fillRect(x, horizonY - 4 - gh, 2, gh);
-        }
-
-        // Subtle soil pebbles / texture dots
-        ctx.fillStyle = 'rgba(0,0,0,0.12)';
-        for (let i = 0; i < 80; i++) {
-            const px = rnd() * W;
-            const py = horizonY + 20 + rnd() * (H - horizonY - 30);
-            const pr = 1 + rnd() * 3;
-            ctx.beginPath(); ctx.arc(px, py, pr, 0, Math.PI * 2); ctx.fill();
-        }
-
-        // ── Buried object — shape driven by VDI ──────────────────────────
-        // VDI guide (Equinox-style):
-        //   < 0          → iron nail / rod
-        //   0 – 19       → small iron / tin foil blob
-        //   20 – 34      → lead weight / pull-tab
-        //   35 – 49      → brass/bronze relic (rectangular)
-        //   50 – 64      → bronze/copper coin
-        //   65 – 74      → silver coin
-        //   ≥ 75         → gold ring
-        const vdiNum  = parseInt(vdi, 10);
-        // Object sits directly below the flag stick (sx defined later, use W/2 for now
-        // then we'll draw it centred on the flag x); capture its x as objX placeholder
-        // — we draw it after computing sx.
-        const objDepthFrac = 0.55;   // how far down the soil section the object sits
-        const objY = horizonY + Math.round((H - horizonY) * objDepthFrac);
-
-        function drawBuriedObject(ox) {
-            ctx.save();
-            if (vdiNum < 0) {
-                // Iron nail — dark rod
-                ctx.strokeStyle = '#4a3a28'; ctx.lineWidth = 5;
-                ctx.lineCap = 'round';
-                ctx.beginPath(); ctx.moveTo(ox - 18, objY - 6); ctx.lineTo(ox + 18, objY + 6); ctx.stroke();
-                ctx.strokeStyle = '#6a5038'; ctx.lineWidth = 2;
-                ctx.beginPath(); ctx.moveTo(ox - 18, objY - 6); ctx.lineTo(ox + 18, objY + 6); ctx.stroke();
-                // Nail head
-                ctx.fillStyle = '#3a2a18';
-                ctx.beginPath(); ctx.arc(ox - 18, objY - 6, 5, 0, Math.PI * 2); ctx.fill();
-                // Rust halo
-                ctx.strokeStyle = 'rgba(139,69,19,0.35)'; ctx.lineWidth = 8;
-                ctx.beginPath(); ctx.arc(ox, objY, 22, 0, Math.PI * 2); ctx.stroke();
-            } else if (vdiNum < 20) {
-                // Crumpled foil / small iron blob
-                ctx.fillStyle = '#888880';
-                ctx.beginPath();
-                const pts2 = [[0,-14],[8,-8],[14,0],[9,10],[0,13],[-9,9],[-13,0],[-8,-9]];
-                ctx.moveTo(ox + pts2[0][0], objY + pts2[0][1]);
-                pts2.forEach(([dx,dy]) => ctx.lineTo(ox+dx, objY+dy));
-                ctx.closePath(); ctx.fill();
-                ctx.strokeStyle = 'rgba(100,100,90,0.5)'; ctx.lineWidth = 1;
-                ctx.stroke();
-            } else if (vdiNum < 35) {
-                // Lead weight — dull grey oval
-                ctx.fillStyle = '#7a7a82';
-                ctx.beginPath(); ctx.ellipse(ox, objY, 18, 12, 0.2, 0, Math.PI * 2); ctx.fill();
-                ctx.strokeStyle = '#555560'; ctx.lineWidth = 1.5;
-                ctx.stroke();
-                // Sheen
-                ctx.fillStyle = 'rgba(200,200,210,0.25)';
-                ctx.beginPath(); ctx.ellipse(ox - 4, objY - 3, 7, 4, -0.3, 0, Math.PI * 2); ctx.fill();
-            } else if (vdiNum < 50) {
-                // Bronze/brass relic — greenish rectangle
-                ctx.fillStyle = '#7a6030';
-                ctx.beginPath(); ctx.roundRect(ox - 22, objY - 10, 44, 20, 3); ctx.fill();
-                ctx.strokeStyle = '#5a8050'; ctx.lineWidth = 1.5; ctx.stroke();
-                // Patina overlay
-                ctx.fillStyle = 'rgba(60,140,60,0.28)';
-                ctx.beginPath(); ctx.roundRect(ox - 22, objY - 10, 44, 20, 3); ctx.fill();
-                // Centre bar (buckle-like)
-                ctx.strokeStyle = 'rgba(0,0,0,0.4)'; ctx.lineWidth = 2;
-                ctx.beginPath(); ctx.moveTo(ox, objY - 8); ctx.lineTo(ox, objY + 8); ctx.stroke();
-            } else if (vdiNum < 65) {
-                // Bronze/copper coin — warm brown circle
-                ctx.fillStyle = '#9a6830';
-                ctx.beginPath(); ctx.arc(ox, objY, 17, 0, Math.PI * 2); ctx.fill();
-                ctx.strokeStyle = '#6a4820'; ctx.lineWidth = 2; ctx.stroke();
-                // Inner ring detail
-                ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.lineWidth = 2;
-                ctx.beginPath(); ctx.arc(ox, objY, 11, 0, Math.PI * 2); ctx.stroke();
-                // Green patina spots
-                ctx.fillStyle = 'rgba(50,130,50,0.35)';
-                [[5,-6],[-7,4],[3,8],[-4,-4]].forEach(([dx,dy]) => {
-                    ctx.beginPath(); ctx.arc(ox+dx, objY+dy, 4, 0, Math.PI*2); ctx.fill();
-                });
-            } else if (vdiNum < 75) {
-                // Silver coin — bright grey circle
-                ctx.fillStyle = '#c0c0b8';
-                ctx.beginPath(); ctx.arc(ox, objY, 16, 0, Math.PI * 2); ctx.fill();
-                ctx.strokeStyle = '#909088'; ctx.lineWidth = 2; ctx.stroke();
-                // Inner ring
-                ctx.strokeStyle = 'rgba(0,0,0,0.15)'; ctx.lineWidth = 2;
-                ctx.beginPath(); ctx.arc(ox, objY, 10, 0, Math.PI * 2); ctx.stroke();
-                // Highlight
-                ctx.fillStyle = 'rgba(255,255,255,0.35)';
-                ctx.beginPath(); ctx.arc(ox - 4, objY - 4, 6, 0, Math.PI * 2); ctx.fill();
-            } else {
-                // Gold ring — bright gold torus
-                ctx.strokeStyle = '#FFD700'; ctx.lineWidth = 7;
-                ctx.beginPath(); ctx.arc(ox, objY, 14, 0, Math.PI * 2); ctx.stroke();
-                // Dark outer edge
-                ctx.strokeStyle = 'rgba(120,80,0,0.6)'; ctx.lineWidth = 1;
-                ctx.beginPath(); ctx.arc(ox, objY, 18, 0, Math.PI * 2); ctx.stroke();
-                ctx.beginPath(); ctx.arc(ox, objY, 9, 0, Math.PI * 2); ctx.stroke();
-                // Highlight
-                ctx.fillStyle = 'rgba(255,255,200,0.5)';
-                ctx.beginPath(); ctx.arc(ox - 5, objY - 6, 4, 0, Math.PI * 2); ctx.fill();
-            }
-            ctx.restore();
-        }
-
-        // ── Above-ground plants ───────────────────────────────────────────
-        // x = fraction of W for root position; h = pixel height above ground.
-        // Plants avoid the flag stick zone (±55 px around sx) — handled below.
-        const plantSets = [
-            [{x:0.13,h:40,type:'grass'},{x:0.78,h:32,type:'daisy'},{x:0.90,h:36,type:'grass'}],
-            [{x:0.10,h:46,type:'thistle'},{x:0.84,h:30,type:'grass'},{x:0.72,h:22,type:'daisy'}],
-            [{x:0.82,h:38,type:'grass'},{x:0.16,h:28,type:'dock'},{x:0.92,h:20,type:'daisy'}],
-            [{x:0.11,h:42,type:'dock'},{x:0.80,h:34,type:'grass'},{x:0.68,h:18,type:'daisy'}],
-            [{x:0.78,h:48,type:'thistle'},{x:0.13,h:28,type:'grass'},{x:0.88,h:26,type:'dock'}],
-            [{x:0.08,h:36,type:'grass'},{x:0.74,h:34,type:'daisy'},{x:0.90,h:44,type:'thistle'}],
-            [{x:0.12,h:40,type:'dock'},{x:0.82,h:26,type:'grass'},{x:0.70,h:20,type:'daisy'}],
-            [{x:0.80,h:44,type:'grass'},{x:0.09,h:32,type:'thistle'},{x:0.91,h:22,type:'dock'}],
-            [{x:0.11,h:36,type:'daisy'},{x:0.84,h:40,type:'grass'},{x:0.68,h:28,type:'thistle'}],
-            [{x:0.85,h:38,type:'dock'},{x:0.12,h:30,type:'grass'},{x:0.74,h:24,type:'daisy'}],
-            [{x:0.09,h:42,type:'grass'},{x:0.79,h:36,type:'thistle'},{x:0.91,h:20,type:'dock'}],
-        ];
-        const plants = plantSets[variant % plantSets.length];
-
-        // Flag stick x position — varies per variant
-        const flagXFracs = [0.38,0.50,0.62,0.42,0.56,0.46,0.36,0.58,0.44,0.54,0.40];
-        const sx = Math.round(flagXFracs[variant % flagXFracs.length] * W);
-
-        // Draw plants — roots at horizonY, growing upward
-        function drawPlant(bx, ph, ptype) {
-            const by = horizonY;   // root is always at the ground surface
-            ctx.save();
-            if (ptype === 'grass') {
-                ctx.strokeStyle = '#3a7a28'; ctx.lineWidth = 2;
-                for (let b = -2; b <= 2; b++) {
-                    ctx.beginPath();
-                    ctx.moveTo(bx + b * 5, by);
-                    ctx.quadraticCurveTo(
-                        bx + b * 5 + (b < 0 ? -8 : 8), by - ph * 0.6,
-                        bx + b * 6 + (b < 0 ? -14 : 14), by - ph
-                    );
-                    ctx.stroke();
-                }
-            } else if (ptype === 'daisy') {
-                // Stem
-                ctx.strokeStyle = '#4a8a30'; ctx.lineWidth = 2;
-                ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx, by - ph); ctx.stroke();
-                // Petals
-                ctx.fillStyle = '#f8f8e8';
-                for (let p = 0; p < 8; p++) {
-                    const a = (p / 8) * Math.PI * 2;
-                    ctx.beginPath();
-                    ctx.ellipse(bx + Math.cos(a) * 9, by - ph + Math.sin(a) * 9, 5, 3, a, 0, Math.PI * 2);
-                    ctx.fill();
-                }
-                ctx.fillStyle = '#e8c840';
-                ctx.beginPath(); ctx.arc(bx, by - ph, 5, 0, Math.PI * 2); ctx.fill();
-            } else if (ptype === 'thistle') {
-                ctx.strokeStyle = '#5a7a30'; ctx.lineWidth = 2;
-                ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx, by - ph); ctx.stroke();
-                ctx.strokeStyle = '#4a6a28'; ctx.lineWidth = 1.5;
-                ctx.beginPath(); ctx.moveTo(bx, by - ph * 0.4); ctx.lineTo(bx - 14, by - ph * 0.58); ctx.stroke();
-                ctx.beginPath(); ctx.moveTo(bx, by - ph * 0.65); ctx.lineTo(bx + 14, by - ph * 0.80); ctx.stroke();
-                ctx.fillStyle = '#9b59b6';
-                ctx.beginPath(); ctx.ellipse(bx, by - ph, 8, 11, 0, 0, Math.PI * 2); ctx.fill();
-                ctx.strokeStyle = '#c39bd3'; ctx.lineWidth = 1;
-                for (let sp = 0; sp < 10; sp++) {
-                    const sa = (sp / 10) * Math.PI * 2;
-                    ctx.beginPath(); ctx.moveTo(bx, by - ph); ctx.lineTo(bx + Math.cos(sa) * 11, by - ph + Math.sin(sa) * 11); ctx.stroke();
-                }
-            } else if (ptype === 'dock') {
-                ctx.fillStyle = '#3d6b22';
-                ctx.beginPath(); ctx.ellipse(bx - 10, by - ph * 0.55, 14, 8, -0.4, 0, Math.PI * 2); ctx.fill();
-                ctx.fillStyle = '#4a7a28';
-                ctx.beginPath(); ctx.ellipse(bx + 8, by - ph * 0.75, 12, 7, 0.5, 0, Math.PI * 2); ctx.fill();
-                ctx.strokeStyle = '#7a5028'; ctx.lineWidth = 2;
-                ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + 4, by - ph); ctx.stroke();
-                ctx.fillStyle = '#8b5e2a';
-                for (let s = 0; s < 6; s++) {
-                    ctx.beginPath();
-                    ctx.arc(bx + 4, by - ph + s * (ph / 6), 3, 0, Math.PI * 2); ctx.fill();
-                }
-            }
-            ctx.restore();
-        }
-
-        plants.forEach(p => {
-            const bx = Math.round(p.x * W);
-            // Skip if too close to the flag stick
-            if (Math.abs(bx - sx) < 50) return;
-            drawPlant(bx, p.h, p.type);
-        });
-
-        // ── Draw buried object centred on the flag stick x ────────────────
-        drawBuriedObject(sx);
-
-        // Dashed indicator line from stick base down to object
-        ctx.save();
-        ctx.strokeStyle = 'rgba(255,255,255,0.30)';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 4]);
-        ctx.beginPath();
-        ctx.moveTo(sx, horizonY + 8);
-        ctx.lineTo(sx, objY - 22);
-        ctx.stroke();
-        ctx.restore();
-
-        // ── Flag stick ────────────────────────────────────────────────────
-        const sy   = horizonY + 4;          // stick base (just below surface)
-        const sTop = horizonY - 88;         // stick top (above ground)
-
-        // Stick shadow
-        ctx.save();
-        ctx.globalAlpha = 0.18;
-        ctx.strokeStyle = '#000';
-        ctx.lineWidth = 4;
-        ctx.beginPath(); ctx.moveTo(sx + 4, sy); ctx.lineTo(sx + 4, sTop); ctx.stroke();
-        ctx.restore();
-
-        // Stick
-        ctx.strokeStyle = '#8B6914';
-        ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx, sTop); ctx.stroke();
-
-        // Flag rectangle
-        const fW = 78, fH = 40;
-        const fX = sx;
-        const fY = sTop;
-
-        // Flag shadow
-        ctx.save();
-        ctx.globalAlpha = 0.12;
-        ctx.fillStyle = '#000';
-        ctx.fillRect(fX + 3, fY + 3, fW, fH);
-        ctx.restore();
-
-        // Flag fill + border
-        ctx.fillStyle = '#ffffff';
-        ctx.strokeStyle = '#cccccc';
-        ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.rect(fX, fY, fW, fH);
-        ctx.fill(); ctx.stroke();
-
-        // Green logo dot
-        ctx.fillStyle = '#22c55e';
-        ctx.beginPath(); ctx.arc(fX + 9, fY + fH / 2, 4, 0, Math.PI * 2); ctx.fill();
-
-        // "Detekta" text
-        ctx.fillStyle = '#1d4ed8';
-        ctx.font = 'bold 14px Arial, sans-serif';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('Detekta', fX + 18, fY + fH / 2);
-
-        // ── Watermark strip ───────────────────────────────────────────────
-        ctx.fillStyle = 'rgba(0,0,0,0.50)';
-        ctx.fillRect(0, H - 28, W, 28);
-        ctx.fillStyle = 'rgba(255,255,255,0.88)';
-        ctx.font = 'bold 11px Arial, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('Detekta  |  Demo Target', W / 2, H - 14);
-
-        return c.toDataURL('image/jpeg', 0.84);
-    }
-
-    // ── Artefact photo for Finds ──────────────────────────────────────────
-    // The same coin/relic/ring rendering as before — used only for Finds now.
-    function makeArtefactPhoto(label, bgColor, fgColor, shape) {
-        const W = 240, H = 240;
-        const c = document.createElement('canvas');
-        c.width = W; c.height = H;
-        const ctx = c.getContext('2d');
-
-        const grad = ctx.createRadialGradient(W/2, H/2, 10, W/2, H/2, W/1.4);
-        grad.addColorStop(0, lighten(bgColor, 30));
-        grad.addColorStop(1, bgColor);
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, W, H);
-
-        ctx.fillStyle = 'rgba(0,0,0,0.06)';
-        for (let i = 0; i < 120; i++) {
-            const rx = Math.random() * W, ry = Math.random() * H;
-            const rs = Math.random() * 3 + 1;
-            ctx.beginPath(); ctx.arc(rx, ry, rs, 0, Math.PI*2); ctx.fill();
-        }
-
-        ctx.fillStyle = fgColor;
-        ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-        ctx.lineWidth = 2;
-        const cx = W/2, cy = H/2 - 10;
-
-        if (shape === 'coin') {
-            ctx.beginPath(); ctx.arc(cx, cy, 48, 0, Math.PI*2); ctx.fill(); ctx.stroke();
-            ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.lineWidth = 3;
-            ctx.beginPath(); ctx.arc(cx, cy, 38, 0, Math.PI*2); ctx.stroke();
-            ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 2;
-            ctx.beginPath(); ctx.moveTo(cx-25, cy); ctx.lineTo(cx+25, cy); ctx.stroke();
-            ctx.beginPath(); ctx.moveTo(cx, cy-25); ctx.lineTo(cx, cy+25); ctx.stroke();
-        } else if (shape === 'button') {
-            ctx.beginPath(); ctx.arc(cx, cy, 44, 0, Math.PI*2); ctx.fill(); ctx.stroke();
-            ctx.fillStyle = bgColor;
-            [[0,-14],[0,14],[-14,0],[14,0]].forEach(([dx,dy]) => {
-                ctx.beginPath(); ctx.arc(cx+dx, cy+dy, 5, 0, Math.PI*2); ctx.fill();
-            });
-        } else if (shape === 'relic') {
-            ctx.beginPath(); ctx.roundRect(cx-36, cy-24, 72, 48, 6); ctx.fill(); ctx.stroke();
-            ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 4;
-            ctx.beginPath(); ctx.moveTo(cx, cy-20); ctx.lineTo(cx, cy+20); ctx.stroke();
-        } else if (shape === 'ring') {
-            ctx.lineWidth = 14; ctx.strokeStyle = fgColor;
-            ctx.beginPath(); ctx.arc(cx, cy, 36, 0, Math.PI*2); ctx.stroke();
-            ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-            ctx.beginPath(); ctx.arc(cx, cy, 43, 0, Math.PI*2); ctx.stroke();
-            ctx.beginPath(); ctx.arc(cx, cy, 29, 0, Math.PI*2); ctx.stroke();
-        } else if (shape === 'junk') {
-            ctx.beginPath();
-            const pts = [[0,-44],[20,-30],[42,-10],[38,20],[10,40],[-18,36],[-40,12],[-36,-20],[-16,-40]];
-            ctx.moveTo(cx+pts[0][0], cy+pts[0][1]);
-            pts.forEach(([dx,dy]) => ctx.lineTo(cx+dx, cy+dy));
-            ctx.closePath(); ctx.fill(); ctx.stroke();
-        } else {
-            ctx.beginPath(); ctx.arc(cx, cy, 44, 0, Math.PI*2); ctx.fill(); ctx.stroke();
-        }
-
-        ctx.fillStyle = 'rgba(0,0,0,0.55)';
-        ctx.fillRect(0, H-38, W, 38);
-        ctx.fillStyle = 'rgba(255,255,255,0.92)';
-        ctx.font = 'bold 13px Arial, sans-serif';
-        ctx.textBaseline = 'middle';
-        ctx.textAlign = 'center';
-        ctx.fillText('Detekta  |  Demo Find', W/2, H-19);
-
-        return c.toDataURL('image/jpeg', 0.82);
-    }
-
-    function lighten(hex, amt) {
-        const n = parseInt(hex.replace('#',''), 16);
-        const r = Math.min(255, (n>>16)+amt);
-        const g = Math.min(255, ((n>>8)&0xff)+amt);
-        const b = Math.min(255, (n&0xff)+amt);
-        return `rgb(${r},${g},${b})`;
-    }
-
-    const now = Date.now();
-    const sid = 'demo_' + now.toString(36);
-
-    // Target flag photos — one unique outdoor scene per target (variants 0–13)
-    // Find artefact photos — used only by Find records
-    const photos = {
-        // Target flag photos — each unique scene with Detekta flag + VDI-matched buried object
-        flag0:  makeFlagPhoto(0,   63),   // dt1  Roman coin        VDI 63
-        flag1:  makeFlagPhoto(1,   58),   // dt2  Medieval coin      VDI 58
-        flag2:  makeFlagPhoto(2,   55),   // dt3  Victorian penny    VDI 55
-        flag3:  makeFlagPhoto(3,   47),   // dt4  Brass button       VDI 47
-        flag4:  makeFlagPhoto(4,   38),   // dt5  Belt buckle        VDI 38
-        flag5:  makeFlagPhoto(5,   72),   // dt6  Gold ring          VDI 72
-        flag6:  makeFlagPhoto(6,   61),   // dt7  Strong signal      VDI 61
-        flag7:  makeFlagPhoto(7,   28),   // dt8  Lead weight        VDI 28
-        flag8:  makeFlagPhoto(8,   -5),   // dt9  Iron signal        VDI -5
-        flag9:  makeFlagPhoto(9,   15),   // dt10 Modern junk        VDI 15
-        flag10: makeFlagPhoto(10,  -8),   // dt11 Iron fragment      VDI -8
-        // Find artefact photos (shown only in Finds)
-        coin1:  makeArtefactPhoto('Roman Coin',      '#8B6914', '#D4A017', 'coin'),
-        coin2:  makeArtefactPhoto('Medieval Coin',   '#7A5C10', '#C8962A', 'coin'),
-        coin3:  makeArtefactPhoto('Victorian Penny', '#6B4226', '#A0522D', 'coin'),
-        button: makeArtefactPhoto('Brass Button',    '#5C4A1E', '#CFB53B', 'button'),
-        relic:  makeArtefactPhoto('Belt Buckle',     '#4A3728', '#8B7355', 'relic'),
-        ring:   makeArtefactPhoto('Gold Ring',       '#5A4800', '#FFD700', 'ring'),
-    };
-
-    // Target definitions — every dug/refilled/ignored target gets a flag photo.
-    // `flagPhoto` → stored as targetPhotoData (flag in field).
-    // `findPhoto`  → stored as findPhotoData on the linked Find (artefact image).
-    const targetDefs = [
-        { id:'dt1',  description:'Roman coin — beautiful patina',        vdi:'63',   depth:'4',  type:'Coin',         status:'Refilled', dx: 12,  dy: 18,  flagPhoto:'flag0',  findPhoto:'coin1'  },
-        { id:'dt2',  description:'Medieval hammered silver penny',       vdi:'58',   depth:'3',  type:'Coin',         status:'Refilled', dx:-15,  dy: 30,  flagPhoto:'flag1',  findPhoto:'coin2'  },
-        { id:'dt3',  description:'Victorian penny — good detail',        vdi:'55',   depth:'6',  type:'Coin',         status:'Refilled', dx: 28,  dy:-10,  flagPhoto:'flag2',  findPhoto:'coin3'  },
-        { id:'dt4',  description:'Brass button — possible military',     vdi:'47',   depth:'5',  type:'Button',       status:'Refilled', dx:-22,  dy:-25,  flagPhoto:'flag3',  findPhoto:'button' },
-        { id:'dt5',  description:'Bronze belt buckle — medieval',        vdi:'38',   depth:'8',  type:'Relic',        status:'Refilled', dx:  5,  dy: 42,  flagPhoto:'flag4',  findPhoto:'relic'  },
-        { id:'dt6',  description:'Gold ring — possible Tudor',           vdi:'72',   depth:'3',  type:'Jewelry',      status:'Refilled', dx:-30,  dy:  8,  flagPhoto:'flag5',  findPhoto:'ring'   },
-        { id:'dt7',  description:'Strong signal — not yet investigated', vdi:'61',   depth:'',   type:'Unidentified', status:'Not dug',  dx: 35,  dy: 22,  flagPhoto:'flag6',  findPhoto:null     },
-        { id:'dt8',  description:'Possible lead weight',                 vdi:'28',   depth:'7',  type:'Unidentified', status:'Not dug',  dx:-18,  dy: 50,  flagPhoto:'flag7',  findPhoto:null     },
-        { id:'dt9',  description:'Iron signal — left in ground',         vdi:'-5',   depth:'',   type:'Iron Junk',    status:'Ignored',  dx: 20,  dy:-35,  flagPhoto:'flag8',  findPhoto:null     },
-        { id:'dt10', description:'Modern junk — bottle cap',             vdi:'15',   depth:'2',  type:'Modern Junk',  status:'Dug',      dx:-40,  dy:-15,  flagPhoto:'flag9',  findPhoto:null     },
-        { id:'dt11', description:'Iron fragment',                        vdi:'-8',   depth:'5',  type:'Iron Junk',    status:'Ignored',  dx: 45,  dy: -5,  flagPhoto:'flag10', findPhoto:null     },
-        { id:'dt12', description:'Gate',                                 vdi:'-100', depth:'',   type:'Stake',        status:'Not dug',  dx:-60,  dy: 65,  flagPhoto:null,     findPhoto:null     },
-        { id:'dt13', description:'Car Park',                             vdi:'-100', depth:'',   type:'Stake',        status:'Not dug',  dx: 65,  dy:-60,  flagPhoto:null,     findPhoto:null     },
-        { id:'dt14', description:'North Boundary',                       vdi:'-100', depth:'',   type:'Stake',        status:'Not dug',  dx:  0,  dy: 70,  flagPhoto:null,     findPhoto:null     },
-    ];
-
-    const findDefs = [
-        { tid:'dt1', ident:'Roman AE3 — 4th century',     material:'Bronze', condition:'Good',      period:'Roman',     weight:'3.2',  dims:'17×17' },
-        { tid:'dt2', ident:'Edward I penny c.1280',        material:'Silver', condition:'Very good', period:'Medieval',  weight:'1.3',  dims:'18×18' },
-        { tid:'dt3', ident:'Victoria penny 1887',          material:'Bronze', condition:'Fair',      period:'Victorian', weight:'9.4',  dims:'31×31' },
-        { tid:'dt4', ident:'Possible Georgian military',   material:'Brass',  condition:'Good',      period:'Georgian',  weight:'4.1',  dims:'22×22' },
-        { tid:'dt5', ident:'Medieval dress buckle',        material:'Bronze', condition:'Fair',      period:'Medieval',  weight:'12.5', dims:'38×28' },
-        { tid:'dt6', ident:'Plain gold posy ring — Tudor', material:'Gold',   condition:'Excellent', period:'Tudor',     weight:'2.8',  dims:'20×20' },
-    ];
-
-    // Track offsets — stored relative to centre, resolved when opened
-    const trackOffsets = {
-        perimeter: [[-70,80],[-50,82],[-20,84],[10,83],[40,82],[68,80],[70,55],[72,30],[73,5],[72,-20],[70,-50],[68,-68],[45,-70],[20,-72],[-5,-71],[-30,-70],[-55,-68],[-70,-65],[-72,-40],[-73,-15],[-72,15],[-71,40],[-70,80]],
-        track2:    [[-60,10],[-45,12],[-25,11],[-5,10],[15,11],[35,12],[55,10],[56,-5],[36,-6],[16,-7],[-4,-6],[-24,-7],[-44,-6],[-61,-5],[-60,10]],
-        track3:    [[-60,30],[-40,31],[-18,30],[5,31],[28,30],[50,31],[51,15],[29,14],[6,14],[-17,15],[-39,14],[-58,15],[-60,30]],
-    };
-
-    const survey = {
-        id: sid,
-        name: '🟢 Demo Dig — Try Me!',
-        description: "Welcome to Detekta! This demo dig shows what the app can do. Open it outside, explore the map and browse the finds. On the Map, open More map tools, then Routes for this dig, to edit or follow the dashed demo Route. Delete the demo when you're ready to start your own survey.",
-        status: 'Active',
-        isDemo: true,
-        demoPending: true,          // coordinates not yet applied — waiting for GPS on first open
-        demoPhotos: photos,         // stored here until coordinates are applied
-        demoTargetDefs: targetDefs,
-        demoFindDefs: findDefs,
-        demoTrackOffsets: trackOffsets,
-        dateCreated: now,
-        dateLastChanged: now,
-        permissionFrom: 'Demo Landowner', permissionType: 'Written',
-        permissionDateGranted: '', permissionExpiry: '',
-        permissionNotes: 'This is demo data — no real permission required!',
-        areaType: 'Farmland', landUseCurrent: 'Arable',
-        soilType: 'Clay loam', groundCondition: 'Firm', mineralisationLevel: 'Medium',
-        weather: 'Sunny', recentRain: 'None', temperature: '18°C',
-        purpose: ['Leisure', 'Research'], expectedPeriod: 'Multi-period',
-        accessNotes: 'Park at the gate. Close all gates behind you.',
-        hazards: [],
-        overallProductivity: 'Excellent', wouldDetectAgain: 'Yes',
-        surveyObservations: 'Excellent results across the whole area. Strong Roman presence in the north-east corner.',
-        targets: [], tracks: [], routes: [],
-        gridTile: { enabled: false, sizeM: 15, centerLat: null, centerLon: null, rotationDeg: 0 },
-        gridTileCompletedAreas: [],
-        photoData: '', photos: [],
-    };
-
-    surveys.unshift(survey);
-    saveSurveysToLocalStorage();
-    localStorage.setItem(DEMO_KEY, '1');
-    console.log('Detekta demo dig shell created — awaiting GPS on first open.');
+/* The demo dig is gone for good: an untouched one already on the phone goes to
+   Recently deleted. One with your own things in it is left alone. */
+function dkRemoveDemo() {
+    const own = (list, re) => (list || []).some(x => x && !re.test(String(x.id)));
+    (Array.isArray(surveys) ? surveys : []).filter(d => d && d.isDemo).forEach(d => {
+        const fs = (Array.isArray(finds) ? finds : []).filter(f => f && f.surveyId === d.id);
+        if (own(fs, /^(df_)?dt\d+$/) || own(d.targets, /^dt\d+$/) || own(d.tracks, /^dtr\d+$/)) return;
+        const folder = d.folder, was = d.status;
+        delete d.demoPhotos; delete d.demoTargetDefs; delete d.demoFindDefs; delete d.demoTrackOffsets; delete d.demoPending;
+        d.isDemo = false; d.status = 'Active';
+        if (!digMoveToBin(d.id, true)) { d.isDemo = true; d.status = was; return; }
+        if (folder === 'Demo' && !surveys.some(x => x.folder === folder)) digFolderSaveList(digFolderNames().filter(f => f !== folder));
+    });
 }
 
         /** Renders the current page content into the main container. */
@@ -24857,16 +24352,6 @@ return `
 
 ${renderMapBackgroundSettingsHtml()}
 
-<!-- Recreate Demo Dig -->
-            <div class="mt-6 border-t border-gray-200 pt-5">
-                <h3 class="text-lg font-semibold text-gray-700 mb-2">Demo Dig</h3>
-                <p class="text-sm text-gray-600 mb-3">If you have deleted the demo dig and would like it back, tap the button below. It will reappear on the Digs page ready to open outdoors.</p>
-                <button id="recreate-demo-btn"
-                        class="w-full bg-indigo-600 text-white font-bold py-2 px-4 rounded-lg shadow-md hover:bg-indigo-700 transition duration-150">
-                    <i class="fas fa-play-circle mr-1"></i> Recreate Demo Dig
-                </button>
-            </div>
-
 <!-- GPS Controls -->
             <div class="mt-6 bg-white p-4 rounded-xl shadow-lg border-l-4 border-blue-500 mb-6">
                 <h4 class="text-lg font-semibold text-blue-700 mb-2">
@@ -27021,22 +26506,6 @@ if (trackVisibilityToggles && trackVisibilityToggles.length > 0) {
     const resetBtn = document.getElementById('reset-all-data-btn');
     if (resetBtn) resetBtn.addEventListener('click', resetAllAppData);
 
-    const recreateDemoBtn = document.getElementById('recreate-demo-btn');
-    if (recreateDemoBtn) recreateDemoBtn.addEventListener('click', () => {
-        // Remove any existing demo dig (broken or otherwise) and recreate fresh
-        const existingIdx = surveys.findIndex(s => s.isDemo);
-        if (existingIdx !== -1) {
-            // Also remove its finds
-            const existingId = surveys[existingIdx].id;
-            finds = finds.filter(f => f.surveyId !== existingId);
-            surveys.splice(existingIdx, 1);
-        }
-        localStorage.removeItem('detekta_demo_created_v1');
-        createDemoSurveyIfNeeded();
-        showMessage('Demo dig recreated — find it on the Digs page.', 'success');
-        render();
-    });
-
     // 4. Photo Settings
     const maxWidthInput = document.getElementById('max-photo-width-input');
     const savePhotoBtn = document.getElementById('save-photo-settings-btn');
@@ -27189,8 +26658,8 @@ if (toggleStakesBtn) {
         
     try { localStorage.removeItem('detekta_app_limits_v1'); localStorage.removeItem('detekta_app_runs_v1'); } catch (e) {}
     loadDataFromLocalStorage();
-    createDemoSurveyIfNeeded();
     migrateTargetsToFinds();
+    try { dkRemoveDemo(); } catch (e) { console.warn('[demo]', e); }
     attachNavDelegationOnce();   // your delegated nav handler
 
     
