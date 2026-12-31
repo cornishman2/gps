@@ -1510,7 +1510,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.98.0';         // change whenever you publish
+const APP_VERSION = '3.98.1';         // change whenever you publish
 const APP_BUILD = '2026-12-31';      // optional, you can keep as a date string
 
         
@@ -6888,7 +6888,7 @@ async function bkCopyPending() {
     if (!bkPending) { try { if (currentPage === 'Home' || currentPage === 'Settings') bkSoftRender(); } catch (e) {} return; }
     if ((await bkRefreshState()) !== 'ok') { try { if (currentPage === 'Home' || currentPage === 'Settings') bkSoftRender(); } catch (e) {} return; }
     bkBusy = true; bkLastError = '';
-    const owners = bkPhotoOwners(), done = bkCopiedSet();
+    const owners = bkPhotoOwners(), done = bkCopiedSet(); let named = false;
     for (const [id, o] of owners) {
         if (done.has(id)) continue;
         try {
@@ -6896,13 +6896,15 @@ async function bkCopyPending() {
             if (!blob) continue;   // already missing from the phone: nothing to copy
             const day = new Date(o.when || Date.now()); const ds = isNaN(day) ? '' : day.toISOString().slice(0, 10) + ' ';
             const ext = /png/.test(blob.type) ? 'png' : 'jpg';
-            const name = `${ds}${bkSafe(o.dig ? (o.dig.place || o.dig.name) : 'Detekta')} - ${bkSafe(o.what)} [${id}].${ext}`;
+            const name = `${ds}${bkSafe(o.dig ? (o.dig.place || o.dig.name) : 'Detekta')} - ${bkSafe(o.what)} [${bkFileId(id)}].${ext}`;
             const r = await bkWriteVerified('Photos', name, blob);
             if (!r.ok || r.size !== blob.size) { bkLastError = 'A photo copy did not check out; it will be tried again.'; continue; }
+            (await bkNames())[String(id)] = name; named = true;
             done.add(id); bkSaveCopiedSet(done);
             await bkLog('Photo', 'Photos', name, o.dig ? o.dig.name : '', r.size, 'verified');
         } catch (e) { bkLastError = (e && (e.message || e.name)) || 'copy failed'; if (e && /NotAllowed|Security/.test(e.name)) { bkState = 'prompt'; break; } }
     }
+    if (named) await bkKeepNames();
     bkBusy = false; bkCountPending(); bkCopiesBytes = null;
     try { if (currentPage === 'Home' || currentPage === 'Settings') bkSoftRender(); } catch (e) {}
 }
@@ -6948,10 +6950,39 @@ function bkMissingInDig(digId) {
     const gone = new Set((photoSafety.goneIds || []).map(String));
     return [...bkDigPhotoSets(digId).current].filter(id => gone.has(id));
 }
-async function bkFindCopies(ids) {
-    const want = new Set(ids.map(String)), found = new Map();
+/* V3.98.1: photo numbers start again at 1 after a reset, so the folder can hold an old photo with the same
+   number as a new one. The name each copy was given is remembered; for copies made before that, the
+   date in the name must match, and the name or place too. If it is not certain, nothing is put back. */
+let bkNamesMem = null;
+async function bkNames() { if (!bkNamesMem) { try { bkNamesMem = (await dataDbGet('bkNames')) || {}; } catch (e) { bkNamesMem = {}; } } return bkNamesMem; }
+async function bkKeepNames() { try { if (bkNamesMem) await dataDbPut('bkNames', bkNamesMem); } catch (e) { console.warn('Copy names not kept', e); } }
+function bkFileId(id) { return String(id).replace(/:/g, '_'); }      // a real folder refuses a colon in a file name
+function bkCopyScore(name, who, only) {
+    const m = name.match(/^(\d{4}-\d\d-\d\d )?(.*) \[[^\]]+\]\.[a-z0-9]+$/i); if (!m) return 0;
+    const o = who.o || {}, d = who.dig || {}, days = new Set();
+    [o.time, o.dateCreated, o.dateLogged, o.creationDate, d.creationDate, d.dateCreated].forEach(w => { if (!w) return; const x = new Date(w); if (!isNaN(x)) days.add(x.toISOString().slice(0, 10)); });
+    if (m[1] ? !days.has(m[1].trim()) : days.size) return 0;
+    const dig = [d.name, d.place].filter(Boolean).some(n => m[2].startsWith(bkSafe(n) + ' - '));
+    const what = (o === d ? ['Map photo', 'Plan photo', 'Dig photo'] : [o.description, o.type, 'Place', 'Stake', 'Find']).filter(Boolean).some(n => m[2].includes(' - ' + bkSafe(n)));
+    return dig && what ? 3 : dig || what ? 2 : only ? 1 : 0;
+}
+async function bkFindCopies(ids, who) {
+    const want = new Map(ids.map(id => [bkFileId(id), String(id)])), all = new Map(), found = new Map(), names = await bkNames();
     const d = await bkDir.getDirectoryHandle('Photos', { create: true });
-    for await (const [name, h] of d.entries()) { const m = h.kind === 'file' && name.match(/\[([^\]]+)\]\.[a-z0-9]+$/i); if (m && want.has(m[1])) found.set(m[1], { name, h }); }
+    for await (const [name, h] of d.entries()) { const m = h.kind === 'file' && name.match(/\[([^\]]+)\]\.[a-z0-9]+$/i); if (m && want.has(m[1])) { const id = want.get(m[1]); if (!all.has(id)) all.set(id, []); all.get(id).push({ name, h }); } }
+    found.unsure = 0;
+    for (const [id, list] of all) {
+        let best = list.find(c => c.name === names[id]);
+        if (!best) {
+            const w = who && who.get(id); let top = 0, at = 0;
+            for (const c of list) {
+                const sc = w ? bkCopyScore(c.name, w, list.length === 1) : 1; if (!sc || sc < top) continue;
+                let t = 0; try { t = (await c.h.getFile()).lastModified; } catch (e) {}
+                if (sc > top || t > at) { best = c; top = sc; at = t; }
+            }
+        }
+        if (best) found.set(id, best); else found.unsure++;
+    }
     return found;
 }
 async function bkPutBlobWithId(id, blob) {
@@ -6971,7 +7002,12 @@ async function bkRepairDig(digId, alsoDeleted) {
         const lost = bkMissingInDig(digId);
         const sets = bkDigPhotoSets(digId);
         const deleted = alsoDeleted ? sets.removed : [];
-        const copies = await bkFindCopies(lost.concat(deleted.map(r => r.id)));
+        const copies = await (() => {
+            const who = new Map();
+            sets.owners.forEach(v => v.ids.forEach(id => who.set(String(id), { o: v.o, dig: v.dig })));
+            deleted.forEach(r => who.set(String(r.id), { o: r.owner, dig }));
+            return bkFindCopies(lost.concat(deleted.map(r => r.id)), who);
+        })();
         for (const id of lost) {
             const c = copies.get(String(id)); if (!c) { notFound++; continue; }
             const f = await c.h.getFile(); await bkPutBlobWithId(id, f); restored++;
@@ -6992,6 +7028,7 @@ async function bkRepairDig(digId, alsoDeleted) {
         const parts = [];
         if (restored) parts.push(`${restored} lost photo${restored === 1 ? '' : 's'} put back`);
         if (back) parts.push(`${back} deleted photo${back === 1 ? '' : 's'} brought back`);
+        if (copies.unsure) { notFound -= copies.unsure; parts.push(`${copies.unsure} left alone, because the copy in the folder looks like a different photo`); }
         if (notFound) parts.push(`${notFound} not found in Downloads/Detekta/Photos`);
         showMessage(parts.length ? 'Repair: ' + parts.join(', ') + '.' : 'Nothing to repair: no photos in this dig are lost.', notFound && !restored && !back ? 'error' : 'success');
     } catch (e) { showMessage('Repair stopped: ' + (e.message || e.name), 'error'); }
@@ -7576,14 +7613,22 @@ async function dataUrlToBlob(dataUrl) {
  */
 async function saveDataUrlsAsPhotoRefs(dataUrls) {
     const refs = [];
-    for (const url of dataUrls) {
-        if (typeof url !== 'string' || !url) continue;
-        const blob = await dataUrlToBlob(url);
-        const id   = await savePhotoBlob(blob);
-        refs.push(makePhotoRef(id));
+    try {
+        for (const url of dataUrls) {
+            if (typeof url !== 'string' || !url) continue;
+            const blob = await dataUrlToBlob(url);
+            const id   = await savePhotoBlob(blob);
+            refs.push(makePhotoRef(id));
+        }
+    } catch (e) {
+        // all or none: a half-stored set would leave stray photos behind
+        for (const ref of refs) { try { await deletePhotoBlob(parsePhotoRef(ref)); } catch (x) {} }
+        throw e;
     }
     return refs;
 }
+/** A form with photos the phone would not store: nothing is saved, and the form stays open with everything in it. */
+function sayPhotosNotStored() { showMessage('The phone could not store the photos, so nothing has been saved yet. Free some space, then tap Save again. To save without photos, remove them first.', 'error'); }
 
 /**
  * Given a single reference ("idb:5"), return an object URL you can use as img.src.
@@ -12011,7 +12056,7 @@ async function handleNewSurveySubmit(event) {
         photoRefs = await saveDataUrlsAsPhotoRefs(photosDataUrls);
     } catch (e) {
         console.error('Error saving survey photos to IndexedDB:', e);
-        photoRefs = [];
+        sayPhotosNotStored(); return;
     }
 
     const primaryDataUrl = photosDataUrls[0] || '';
@@ -12187,9 +12232,13 @@ async function showEditSurveyModal() {
             const first = openSurvey.photos[0];
             if (typeof isIndexedDbPhotoRef === 'function' && isIndexedDbPhotoRef(first)) {
                 if (typeof loadPhotoUrlsFromRefs === 'function') {
-                    const urls = await loadPhotoUrlsFromRefs(openSurvey.photos);
-                    window.currentEditSurveyPhotos = Array.isArray(urls) ? urls : [];
-                    window.currentEditSurveyPhotoRefs = openSurvey.photos.slice(0, window.currentEditSurveyPhotos.length);
+                    // V3.98.1: one by one, so a missing photo cannot shift the others and make a good one disappear
+                    window.currentEditSurveyPhotos = []; window.currentEditSurveyPhotoRefs = [];
+                    for (const ref of openSurvey.photos.filter(Boolean)) {
+                        let u = ''; try { u = isIndexedDbPhotoRef(ref) ? await getPhotoUrlFromRef(ref) : ref; } catch (e) {}
+                        window.currentEditSurveyPhotos.push(u || MISSING_PHOTO_SVG);
+                        window.currentEditSurveyPhotoRefs.push(ref);
+                    }
                 } else {
                     for (const ref of openSurvey.photos) {
                         try { const u = await getPhotoUrlFromRef(ref); if (u) { window.currentEditSurveyPhotos.push(u); window.currentEditSurveyPhotoRefs.push(ref); } } catch(e) {}
@@ -12310,7 +12359,7 @@ const permissionNotes = (document.getElementById('edit-survey-permission-notes')
             newRefs = await saveDataUrlsAsPhotoRefs(newDataUrls);
         } catch (e) {
             console.error('Error saving new dig photos to IndexedDB:', e);
-            newRefs = [];
+            sayPhotosNotStored(); return;
         }
     }
 
@@ -13350,8 +13399,7 @@ async function handleEditTargetSubmit(event) {
         photoRefs = await saveDataUrlsAsPhotoRefs(photosDataUrls);
     } catch (e) {
         console.error('Error saving edited target photos to IndexedDB:', e);
-        // We can still proceed, but with no IDB refs
-        photoRefs = [];
+        sayPhotosNotStored(); return;
     }
 
     const primaryDataUrl = photosDataUrls[0] || '';
