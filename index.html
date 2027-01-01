@@ -1419,7 +1419,7 @@ details.dz-more > div { padding: 4px 4px 8px; }
 
 
 <script>
-// V3.53: a GPS diary (shown under 'GPS details' in Current GPS) - every request to the phone for its position, every answer, and when the position is lost
+// V3.53: a GPS diary (shown in More, Current GPS) - every request to the phone for its position, every answer, and when the position is lost
 window.gpsDiary = [];
 function gpsDiaryAdd(t) {
     const d = new Date(); const hh = n => String(n).padStart(2, '0');
@@ -1553,7 +1553,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.99.1';         // change whenever you publish
+const APP_VERSION = '3.100.0';         // change whenever you publish
 const APP_BUILD = '2026-12-31';      // optional, you can keep as a date string
 
         
@@ -1614,7 +1614,6 @@ let showMapStakes  = mapLayers.stakes; // Stakes are targets with VDI -100
 let showMapFinds   = mapLayers.finds;
 let showMapTracks  = mapLayers.tracks;
 let showMapRoutes  = mapLayers.routes;
-let mapToolsExpanded = false; // "More map tools" panel on the Map page
 let stakesPanelExpanded = false; // Stakes list at the bottom of the Map page
 let stakeRenameId = null;        // stake being renamed in that list
 let stakeDeleteId = null;        // stake with inline delete confirm open in that list
@@ -1642,22 +1641,9 @@ function setMapLayer(key, on) {
 }
 
 // Map layers panel (Compass/Map page) expand/collapse state
-let mapLayersExpanded = true;
+let mapLayersExpanded = false;
 let tileGridExpanded = true;
-let tracksPanelExpanded = true;
-let currentGpsPanelExpanded = (() => { try { return localStorage.getItem('detekta_current_gps_expanded') !== '0'; } catch (e) { return true; } })();
-function toggleCurrentGpsPanel() {
-    currentGpsPanelExpanded = !currentGpsPanelExpanded;
-    try { localStorage.setItem('detekta_current_gps_expanded', currentGpsPanelExpanded ? '1' : '0'); } catch (e) {}
-    const body = document.getElementById('current-gps-body');
-    const chevron = document.getElementById('current-gps-chevron');
-    const summary = document.getElementById('current-gps-summary');
-    const heading = document.getElementById('current-gps-heading');
-    if (body) body.style.display = currentGpsPanelExpanded ? '' : 'none';
-    if (chevron) { chevron.classList.toggle('fa-chevron-up', currentGpsPanelExpanded); chevron.classList.toggle('fa-chevron-down', !currentGpsPanelExpanded); }
-    if (summary) summary.style.display = currentGpsPanelExpanded ? 'none' : '';
-    if (heading) heading.style.borderBottomWidth = currentGpsPanelExpanded ? '' : '0';
-}
+let tracksPanelExpanded = false;   // V3.100: closed, as in Trekta
 
 
 let showUserPosition = true; // default: show user location on the map
@@ -3414,17 +3400,21 @@ const TOURS = {
           text: "If photos ever go missing, open the dig: a red Repair photos button puts them back from the copies. The button shows only while photos are missing. That's the tour. Happy hunting!" }
     ] },
     mapbtns: { title: 'The map buttons', mins: 3, icon: 'fa-map-marked-alt', steps: [
-        { text: "This tour explains the buttons on the map itself, down its right-hand side, and the buttons you get when the map fills the screen." },
+        { text: "This tour explains the buttons on the map itself, down each side, and the buttons you get when the map fills the screen." },
         { page: 'Compass', target: () => tourVisible('[onclick="enterMapFullscreen()"]'),
           text: "Tap this button to make the map fill the whole screen. It's the best way to see the field while you're detecting, with the find buttons still at the bottom." },
         { page: 'Compass', target: () => tourVisible('[onclick="toggleFsBgPanel()"]'),
           text: "The layers button opens the map backgrounds: Plain, Satellite, Outdoor, Old map and LiDAR. With Satellite, Outdoor or LiDAR, the Old map slider fades the old map over the top." },
         { page: 'Compass', target: () => tourVisible('[onclick="resetMapView(event)"]'),
           text: "Tap this to show everything: the map zooms out to fit all the dig's finds, stakes, routes and tracks on the screen. Useful when you've zoomed in and lost your bearings." },
+        { page: 'Compass', target: () => tourVisible('[onclick="mapGoToMe()"]'),
+          text: "Tap this to go to your position. The map opens on the whole dig and stays still, so this is how you find yourself. It only follows you while you are tracking." },
         { page: 'Compass', target: () => document.getElementById('toggle-gps-btn'),
-          text: "The arrow shows or hides your position, the blue dot." },
+          text: "The arrow shows or hides your position, the blue dot. The map stays where it is." },
         { page: 'Compass', target: () => tourVisible('#lock-ctl-btn'),
-          text: "Tap the padlock and choose Lock map, so the map cannot be moved or zoomed by accident while you swing. Choose Unlock map when you want to drag or pinch it. Choose Pocket lock to lock the whole screen. The map locks itself when tracking starts." },
+          text: "Tap the padlock to lock the map, so it cannot be moved or zoomed by accident while you swing. Tap it again when you want to drag or pinch it. The map locks itself when tracking starts." },
+        { page: 'Compass', target: () => tourVisible('#pocket-ctl-btn'),
+          text: "The phone with a padlock is Pocket lock. One tap locks the whole screen, so a phone in a pocket can't press anything. Hold its padlock for three seconds to unlock." },
         { page: 'Compass', target: () => tourVisible('[onclick="startGridAdjust()"]'),
           text: "When a Grid is on the map, this button lets you move and turn it with your finger. The Grid tour explains more." },
         { page: 'Compass', target: () => tourVisible('[onclick="toggleMapGridUp()"]'),
@@ -3432,7 +3422,7 @@ const TOURS = {
         { page: 'Compass', setup: () => { fsBgPanelOpen = true; fsTopMin = false; }, target: () => tourVisible('.map-bg-controls'),
           text: "The background choices are Plain, Satellite, Outdoor, Old map and LiDAR. LiDAR shows lumps and bumps in the ground. Old maps and LiDAR can show where old buildings and paths were.", say: "The background choices are Plain, Satellite, Outdoor, Old map and lidar. Lidar shows lumps and bumps in the ground. Old maps and lidar can show where old buildings and paths were." },
         { page: 'Compass', setup: () => { try { if (!isMapFullscreen) enterMapFullscreen(); } catch (e) {} }, target: () => tourVisible('#fs-map [onclick="handleStartTrackClick()"]'),
-          text: "This is the full-screen map. Tracking controls are at the top, with Pocket lock beside Stop while tracking. Log a find stays at the bottom, and the map buttons are down the right-hand side." },
+          text: "This is the full-screen map. Tracking controls are at the top, with Pocket lock beside Stop while tracking. Log a find stays at the bottom, and the map buttons are down each side." },
         { page: 'Compass', target: () => tourVisible('#fs-map [onclick="handleStartTrackClick()"]'),
           text: "Start tracking is here too, so you can start and stop without leaving full screen." },
         { page: 'Compass', target: () => tourVisible('#fs-map [onclick="setFsTopMin(true)"]'),
@@ -3440,20 +3430,20 @@ const TOURS = {
         { page: 'Compass', setup: () => { try { if (isMapFullscreen) exitMapFullscreen(); } catch (e) {} }, target: () => tourVisible('#target-map-container'),
           text: "Tap a find's pin on the map, and a small card shows its photo, name, type and status. Tap Photo to add another photo, or Edit to open the find, where you can change anything. Tap the pin again to close the card." },
         { page: 'Compass', target: () => tourVisible('#target-map-container'),
-          text: "Back on the normal screen, Log a find and the Grid are below the map. More map tools holds Map layers, Current GPS (tap its heading to minimise it), Tracks for this dig and Routes for this dig. The Stakes list is at the very bottom. That is the map buttons." }
+          text: "Back on the normal screen, Log a find and the Grid are below the map. After them come Tracks for this dig, Routes for this dig, Stakes, and Map layers at the very bottom. Current GPS is in More. That is the map buttons." }
     ] },
     tracks: { title: 'Routes & tracks', mins: 4, icon: 'fa-route', steps: [
         { text: "A Route is planned: it has no date or time. A Track is where you actually went, with real dates and times. Routes are dashed lines. Tracks are solid lines." },
-        { page: 'Compass', setup: () => { mapToolsExpanded = true; routesPanelExpanded = true; planRoutePanelExpanded = true; }, target: () => document.getElementById('routes-panel'),
-          text: "Routes for this dig sits in More map tools, just after Tracks for this dig. Plan a route lets you give the route a name and colour, or leave the name blank and Detekta will call it Route 1, Route 2, and so on." },
-        { page: 'Compass', setup: () => { mapToolsExpanded = true; routesPanelExpanded = true; planRoutePanelExpanded = true; }, target: () => document.querySelector('[onclick="startRouteDesign()"]'),
+        { page: 'Compass', setup: () => { routesPanelExpanded = true; planRoutePanelExpanded = true; }, target: () => document.getElementById('routes-panel'),
+          text: "Routes for this dig is below the map, just after Tracks for this dig. Plan a route lets you give the route a name and colour, or leave the name blank and Detekta will call it Route 1, Route 2, and so on." },
+        { page: 'Compass', setup: () => { routesPanelExpanded = true; planRoutePanelExpanded = true; }, target: () => document.querySelector('[onclick="startRouteDesign()"]'),
           text: "Tap Design route on map, then tap the map to add points. Straight dashed lines join them. Drag a numbered point to move it. Drag a plus splitter to break a line and bend it. Designing keeps your map lock choice: locked, the map stays still while you drag points; unlocked, dragging a point still moves the point, and dragging empty map moves the map. The toolbar shows the distance and has Undo, Last, Point, Clear, Cancel and Save." },
-        { page: 'Compass', setup: () => { mapToolsExpanded = true; routesPanelExpanded = true; planRoutePanelExpanded = false; }, target: () => document.querySelector('[onclick^="followRoute"]') || document.getElementById('routes-panel'),
+        { page: 'Compass', setup: () => { routesPanelExpanded = true; planRoutePanelExpanded = false; }, target: () => document.querySelector('[onclick^="followRoute"]') || document.getElementById('routes-panel'),
           text: "Tap Follow route when you are ready to search it. Detekta starts ordinary tracking and creates a Track linked to the route. The dashed route stays for another day. Reverse follows it from the other end." },
         { text: "A track is a line on the map showing where you walked. Over time, your tracks show which parts of a field you've searched, and which you haven't." },
         { page: 'Compass', target: () => document.getElementById('track-toggle-btn'),
           text: "Tap Start tracking when you start detecting, and Stop when you finish. Each track is one session." },
-        { page: 'Compass', setup: () => { mapToolsExpanded = true; tracksPanelExpanded = true; }, target: () => { const c = document.querySelector('input[onchange="setAutoTrackOn(this.checked)"]'); return c ? c.closest('label') : null; },
+        { page: 'Compass', setup: () => { tracksPanelExpanded = true; }, target: () => { const c = document.querySelector('input[onchange="setAutoTrackOn(this.checked)"]'); return c ? c.closest('label') : null; },
           text: "With this ticked, tracking can start by itself when Detekta sees clear detecting movement with good GPS. Indoor GPS drift should not start it. It stops when you drive off, or after twenty minutes without moving. If you move extremely slowly in a tiny area, tap Start tracking yourself." },
         { page: 'Compass', target: () => tourVisible('#target-map-container'),
           text: "Your track is drawn on the map as you walk, so you can see the ground you've covered." },
@@ -3467,7 +3457,7 @@ const TOURS = {
     pocket: { title: 'Pocket lock', mins: 2, icon: 'fa-lock', steps: [
         { text: "Pocket lock stops your phone pressing buttons by itself in a pocket or on a lanyard, while Detekta keeps tracking. It also keeps the screen awake, so the phone can't pause Detekta." },
         { page: 'Compass', target: () => { const b = document.getElementById('track-toggle-btn'); return b ? b.parentElement : null; },
-          text: "While you are tracking, tap Pocket beside Stop. In full screen, the button says Pocket lock. You can also tap the padlock on the map and choose Pocket lock. Tap it before you put the phone away." },
+          text: "While you are tracking, tap Pocket beside Stop. In full screen, the button says Pocket lock. You can also tap the phone button on the map. Tap it before you put the phone away." },
         { page: 'Compass', setup: () => { try { pocketLock(true); } catch (e) {} }, target: () => document.getElementById('pocket-lock-info'),
           text: "It shows the live map with your track being drawn. If you are following a route, the dashed planned route and following status show too, while your actual track stays solid. The time and date are the same size, and it clearly says whether you are tracking. It ignores every touch except its Photo, Finish tracking and padlock buttons." },
         { page: 'Compass', target: () => document.getElementById('pocket-unlock'),
@@ -3507,7 +3497,7 @@ const TOURS = {
         { page: 'Explore', target: () => document.getElementById('explore-stake-btn'),
           text: "Tap the purple stake button to put a stake at the cross. It is named Stake 1, Stake 2 and so on. Near your open dig it goes into that dig; farther away it goes into a research dig. A short bar lets you name it or undo it. Press and hold the button to choose the name and dig yourself." },
         { page: 'Explore', target: () => tourVisible('[onclick="toggleExploreFullscreen()"]'),
-          text: "This button makes Explore fill the whole screen, hiding the bar at the top and the tabs at the bottom, so you can see more of the land. Tap it again to go back. Tap the padlock to choose Lock map, Unlock map or Pocket lock. That's researching a site." }
+          text: "This button makes Explore fill the whole screen, hiding the bar at the top and the tabs at the bottom, so you can see more of the land. Tap it again to go back. The padlock locks or unlocks the map, and the phone button is Pocket lock. That's researching a site." }
     ] },
     reports: { title: 'Reports & backups', mins: 3, icon: 'fa-shield-alt', steps: [
         { text: "This tour shows how to make a report of a dig, keep a backup, and share digs with other people." },
@@ -3580,7 +3570,7 @@ function tourStart(id, auto, queue) {
     surveys.push(tourMakePracticeDig());
     finds = (Array.isArray(finds) ? finds : []).concat(tourMakePracticeFinds());
     tourState = { id, i: 0, auto: !!auto, queue: queue || [], prevOpenId: prevOpen ? prevOpen.id : null, timer: 0, prevPage: currentPage, prevExpanded: new Set(expandedSurveyIds),
-        ui: { tracksPanelExpanded, mapToolsExpanded, findButtonsMin, findsFilterExpanded, newSurveyPanelOpen, expandedFindIds: new Set(expandedFindIds), tileGridExpanded, fsTopMin, fsFindMin, routesPanelExpanded, planRoutePanelExpanded, fsBgPanelOpen } };
+        ui: { tracksPanelExpanded, findButtonsMin, findsFilterExpanded, newSurveyPanelOpen, expandedFindIds: new Set(expandedFindIds), tileGridExpanded, fsTopMin, fsFindMin, routesPanelExpanded, planRoutePanelExpanded, fsBgPanelOpen } };
     tileGridExpanded = true; fsTopMin = false; fsFindMin = false;
     expandedSurveyIds.delete('__tour'); expandedSurveyIds.add('__seen___tour');
     findButtonsMin = false;
@@ -3602,7 +3592,7 @@ function tourEnd(finished) {
     try { if (isMapFullscreen) exitMapFullscreen(); } catch (e) {}
     fsBgPanelOpen = !!(st.ui && st.ui.fsBgPanelOpen);
     if (st.ui) { tileGridExpanded = st.ui.tileGridExpanded; fsTopMin = st.ui.fsTopMin; fsFindMin = st.ui.fsFindMin; }
-    if (st.ui) { tracksPanelExpanded = st.ui.tracksPanelExpanded; mapToolsExpanded = st.ui.mapToolsExpanded; findButtonsMin = st.ui.findButtonsMin; findsFilterExpanded = st.ui.findsFilterExpanded; newSurveyPanelOpen = st.ui.newSurveyPanelOpen; expandedFindIds = st.ui.expandedFindIds; routesPanelExpanded = !!st.ui.routesPanelExpanded; planRoutePanelExpanded = !!st.ui.planRoutePanelExpanded; routeRenameId = null; routeDeleteId = null; }
+    if (st.ui) { tracksPanelExpanded = st.ui.tracksPanelExpanded; findButtonsMin = st.ui.findButtonsMin; findsFilterExpanded = st.ui.findsFilterExpanded; newSurveyPanelOpen = st.ui.newSurveyPanelOpen; expandedFindIds = st.ui.expandedFindIds; routesPanelExpanded = !!st.ui.routesPanelExpanded; planRoutePanelExpanded = !!st.ui.planRoutePanelExpanded; routeRenameId = null; routeDeleteId = null; }
     exploreStakeBoxOpen = false;
     const el = document.getElementById('tour-layer'); if (el) el.remove();
     window.removeEventListener('resize', tourPlace); window.removeEventListener('scroll', tourPlace, true);
@@ -3920,6 +3910,45 @@ function renderContactPage() {
     </div>`;
 }
 
+/* V3.100, as in Trekta: Current GPS, moved here from the Map page. Only the numbers: the blue dot is switched by the arrow on
+   the map. It looks for your position while it is open. */
+function gpsPageBodyHtml() {
+    const c = getBestLiveGpsCoordsOrNull() || lastKnownMapCoords;
+    const acc = (typeof currentUserAccuracy === 'number' && isFinite(currentUserAccuracy)) ? currentUserAccuracy : 0;
+    const cls = acc <= 5 ? 'text-green-600' : acc <= 15 ? 'text-amber-600' : 'text-red-600';
+    if (!c) return '<div class="flex items-center gap-2 text-gray-500 text-sm"><i class="fas fa-satellite-dish text-gray-400"></i><span>No GPS fix yet</span></div>'
+        + (gpsStillNoFix() ? '<p class="text-sm text-amber-800 bg-amber-50 border border-amber-300 rounded-lg p-2 mt-3">' + GPS_NO_FIX_HELP + '</p>' : '');
+    const live = !!getBestLiveGpsCoordsOrNull() && acc > 0;
+    return renderCopyCoordsHtml(c.lat, c.lon, { full: true })
+        + '<div class="flex items-center gap-2 text-sm text-gray-600 mt-3"><i class="fas fa-satellite-dish ' + (live ? cls : 'text-gray-400') + ' w-4 text-center"></i><span>Accuracy: '
+        + (live ? '<span class="' + cls + ' font-semibold">±' + acc.toFixed(1) + 'm</span>' : '<span class="text-gray-500 italic">last known position</span>') + '</span></div>';
+}
+let gpsPageTimer = null, gpsPageWas = '';
+function gpsPageStart() {
+    if (gpsPageTimer) return;
+    gpsPageWas = '';
+    try { if (!liveMapWatchId) startLiveMapLocationWatch(); } catch (e) { console.warn('[gps page]', e); }
+    gpsPageTimer = setInterval(() => {
+        const el = document.getElementById('gps-page-now');
+        if (currentPage !== 'GPS' || !el) { clearInterval(gpsPageTimer); gpsPageTimer = null;
+            try { if (!needsGpsNow()) stopLiveMapLocationWatch(); } catch (e) {} return; }
+        const h = gpsPageBodyHtml(); if (h !== gpsPageWas) { gpsPageWas = h; el.innerHTML = h; }
+    }, 1000);
+}
+function renderGpsPage() {
+    setTimeout(gpsPageStart, 0);
+    return `
+    <div class="p-4 space-y-3 pb-24">
+        <h2 class="text-3xl font-bold text-primary mb-2">Current GPS</h2>
+        <div class="bg-white rounded-xl shadow border border-gray-100 p-4" id="gps-page-now">${gpsPageBodyHtml()}</div>
+        <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
+            <h3 class="text-xl font-semibold text-gray-700">GPS details</h3>
+            <p class="text-sm text-gray-600 mt-1">What the phone has said about your position, newest first. Useful if GPS isn't working: send a screenshot to support.</p>
+            <pre id="gps-diary" style="white-space:pre-wrap;font-size:11px;line-height:1.35;background:#f3f4f6;border:1px solid #d1d5db;border-radius:8px;padding:8px;margin-top:4px;max-height:16rem;overflow:auto;">${(window.gpsDiary || []).slice(0, 15).join('\n') || '(nothing yet)'}</pre>
+        </div>
+    </div>`;
+}
+
 function renderMorePage() {
     const item = (page, icon, title, sub, colour) => `
         <button type="button" onclick="currentPage='${page}';render();window.scrollTo(0,0);"
@@ -3941,6 +3970,7 @@ function renderMorePage() {
         ${item('Tours', 'fa-play-circle', 'Guided tours', 'Spoken tours of Detekta, step by step', 'bg-green-600')}
         ${item('Settings', 'fa-cog', 'Settings', 'Colours, profile, Log a find, photos, tracking, backups, maps', 'bg-slate-600')}
         ${item('Export', 'fa-file-export', 'Export &amp; Import', 'Backups, galleries, GPX, PDF report', 'bg-emerald-600')}
+        ${item('GPS', 'fa-satellite-dish', 'Current GPS', 'Where you are, how accurate it is, and GPS details', 'bg-teal-600')}
         ${item('Help', 'fa-question-circle', 'Help', 'How to use Detekta', 'bg-sky-600')}
         ${item('Contact', 'fa-envelope', 'Contact us', 'Problem, idea or question — write to us', 'bg-indigo-600')}
         <!-- V2.79: the other apps in the family -->
@@ -3982,7 +4012,7 @@ function renderHelpPage() {
           <div><i class="fas fa-map-marked-alt text-primary mr-2"></i><strong>Map</strong> — field view, planned Routes, tracking, and Junk · Photo · Stake</div>
           <div><i class="fas fa-trophy text-primary mr-2"></i><strong>Finds</strong> — every find from every dig</div>
           <div><i class="fas fa-binoculars text-primary mr-2"></i><strong>Explore</strong> — search a dig or place, look over maps and LiDAR, drop research stakes</div>
-          <div><i class="fas fa-ellipsis-h text-primary mr-2"></i><strong>More</strong> — Guided tours, Settings, Export &amp; Import, Help, and Contact us</div>
+          <div><i class="fas fa-ellipsis-h text-primary mr-2"></i><strong>More</strong> — Guided tours, Settings, Export &amp; Import, Current GPS, Help, and Contact us</div>
         </div>
         <p class="text-sm text-gray-700 mt-2">When you start Detekta within 1 km of your open dig, it opens straight onto the Map, ready to detect. Anywhere else, it opens on the tab you last used. If you tap something before the GPS has found you, it stays where you are.</p>
         <p class="text-sm text-gray-700 mt-2"><strong>Place map:</strong> choose a place in the Digs or Finds filter (or expand any dig card that has a place) and tap <strong>Map of all finds at …</strong>. It shows every find from every visit on one map. <em>Colour by visit</em> shows whether the productive spots move between visits — useful on beaches after storms.</p>
@@ -4033,7 +4063,7 @@ function renderHelpPage() {
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-compass"></i> Map Page — Dig Map</h3>
         <p class="text-sm text-gray-700 mb-3">The main field screen. Shows a north-up plot of all finds, stakes, dashed planned routes and solid recorded tracks for the open dig. The dig name and its find, stake, route and track counts are shown above the map. If no dig is open, the page shows a prompt directing you to the Digs page to open or create one.</p>
-        <p class="text-sm text-gray-700 mb-3">Above the map are <strong>Start tracking</strong>, or <strong>Stop</strong> and <strong>Pocket</strong> while tracking. Below the map are <strong>Log a find</strong> and the <strong>Grid</strong> panel. <strong>More map tools</strong> opens Map layers, Current GPS, <strong>Tracks for this dig</strong> and then <strong>Routes for this dig</strong>. The <strong>Stakes</strong> list is at the bottom of the screen. Tap the <i class="fas fa-expand"></i> button in the corner for <strong>full screen</strong>: the map fills the screen, tracking controls stay at the top, Pocket lock sits beside Stop while tracking, and Log a find stays at the bottom. Drag to move the map and pinch to zoom. In full screen, the top controls and Log a find can shrink to thin bars; tap a bar to open it again. Tap <i class="fas fa-compress"></i>, or use Back, to return.</p>
+        <p class="text-sm text-gray-700 mb-3">Above the map are <strong>Start tracking</strong>, or <strong>Stop</strong> and <strong>Pocket</strong> while tracking. Below the map are <strong>Log a find</strong> and the <strong>Grid</strong> panel. Then come <strong>Tracks for this dig</strong>, <strong>Routes for this dig</strong>, <strong>Stakes</strong> and <strong>Map layers</strong>; tap a heading to open it. The map opens on everything in the dig and stays still when the GPS finds you. It only follows you while you are tracking. Tap the <i class="fas fa-expand"></i> button in the corner for <strong>full screen</strong>: the map fills the screen, tracking controls stay at the top, Pocket lock sits beside Stop while tracking, and Log a find stays at the bottom. Drag to move the map and pinch to zoom. In full screen, the top controls and Log a find can shrink to thin bars; tap a bar to open it again. Tap <i class="fas fa-compress"></i>, or use Back, to return.</p>
 
         <p class="text-sm font-bold text-gray-700 mb-1">Find pin colours, by find type</p>
         <div class="flex flex-wrap gap-1 text-xs mb-1">
@@ -4051,24 +4081,26 @@ function renderHelpPage() {
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Map controls</p>
         <div class="text-sm text-gray-700 space-y-1 mb-3">
-          <div><strong>Drag</strong> to move the map and <strong>pinch</strong> to zoom. On a computer, the mouse wheel zooms. The buttons down the side of the map are:</div>
+          <div><strong>Drag</strong> to move the map and <strong>pinch</strong> to zoom. On a computer, the mouse wheel zooms. The buttons down the sides of the map are:</div>
           <div><i class="fas fa-expand"></i> <strong>Full screen</strong> — the map fills the screen, with the controls over it.</div>
           <div><i class="fas fa-layer-group"></i> <strong>Map background</strong> — choose Plain, Satellite, Outdoor, Old map or LiDAR, and use the Old map slider where it is shown.</div>
-          <div><i class="fas fa-location-arrow"></i> <strong>My position</strong> — show or hide your live GPS dot.</div>
-          <div><i class="fas fa-lock"></i> <strong>Padlock</strong> — tap it and choose <strong>Lock map</strong> or <strong>Unlock map</strong>, or <strong>Pocket lock</strong>. A locked map cannot be moved or zoomed by touch, but tapping a pin still opens its card. The map locks itself when you start tracking.</div>
+          <div><i class="fas fa-location-arrow"></i> <strong>Show my position</strong> — show or hide your blue dot. The map stays where it is.</div>
+          <div><i class="fas fa-crosshairs"></i> <strong>Go to my position</strong> — moves the map to where you are, once.</div>
+          <div><i class="fas fa-lock"></i> <strong>Map lock</strong> — one tap locks or unlocks the map. A locked map cannot be moved or zoomed by touch, but tapping a pin still opens its card. The map locks itself when you start tracking.</div>
+          <div><i class="fas fa-mobile-alt"></i> <strong>Pocket lock</strong> — one tap locks the whole screen. Hold its padlock for 3 seconds to unlock.</div>
           <div><strong>Scheduled Monuments</strong> — show or hide Scheduled Monument boundaries.</div>
           <div><i class="fas fa-vector-square"></i> <strong>Fit everything</strong> — return to the view fitting the dig’s finds, stakes, routes and tracks.</div>
-          <div>In full screen, Grid adjust and grid-arrow buttons also appear in the side column when a grid is placed.</div>
+          <div>When a grid is placed, its two buttons appear below the locks.</div>
         </div>
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Map layers</p>
-        <p class="text-sm text-gray-700 mb-3">Open <strong>More map tools</strong>, then <strong>Map layers</strong>. You can switch Scheduled Monuments on or off. Tracks, Routes, Finds and Stakes each have their own switch and Labels tick. Your choices are remembered.</p>
+        <p class="text-sm text-gray-700 mb-3">Open <strong>Map layers</strong>, at the bottom of the Map page. You can switch Scheduled Monuments on or off. Tracks, Routes, Finds and Stakes each have their own switch and Labels tick. Your choices are remembered.</p>
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Routes</p>
         <p class="text-sm text-gray-700 mb-2">A <strong>Route</strong> is planned ground: it has no date or time and is drawn as a dashed line, with <strong>S</strong> at the start and <strong>F</strong> at the finish. A <strong>Track</strong> is where you actually went, with real dates and times, and is drawn solid.</p>
-        <p class="text-sm text-gray-700 mb-2">Open <strong>More map tools</strong>, then <strong>Routes for this dig</strong> just after <strong>Tracks for this dig</strong>, then <strong>Plan a route</strong>. Give it a name and colour if you like. If you leave the name blank, Detekta calls it <strong>Route 1</strong>, <strong>Route 2</strong>, and so on in that dig. Tap <strong>Design route on map</strong>, then tap the map to add points. Straight dashed lines join them and the distance is shown as you work.</p>
+        <p class="text-sm text-gray-700 mb-2">Below the map, open <strong>Routes for this dig</strong>, just after <strong>Tracks for this dig</strong>, then <strong>Plan a route</strong>. Give it a name and colour if you like. If you leave the name blank, Detekta calls it <strong>Route 1</strong>, <strong>Route 2</strong>, and so on in that dig. Tap <strong>Design route on map</strong>, then tap the map to add points. Straight dashed lines join them and the distance is shown as you work.</p>
         <p class="text-sm text-gray-700 mb-2">Tap a numbered point to select it; it turns orange. Drag it to move it. Drag a <strong>+</strong> splitter in the middle of a line to break that line into two and bend it. Designing or editing keeps your map lock choice. With the map locked it cannot move or zoom, but taps still add points and dragging a point or splitter still moves it. With the map unlocked, dragging a point or splitter moves that point, dragging empty map moves the map, and two fingers pinch to zoom. The padlock still works while designing. The toolbar under the map has <strong>Undo</strong>, <strong>Last</strong>, <strong>Point</strong>, <strong>Clear</strong>, <strong>Cancel</strong> and <strong>Save route</strong>. In full screen the same toolbar sits above Log a find.</p>
         <p class="text-sm text-gray-700 mb-2">Each saved route can be shown or hidden, tapped to centre it, followed, edited, renamed or deleted. Delete asks inside the route card, not in a pop-up. While you edit a route’s points, its old saved line is hidden so you only see the line you are changing. Cancel puts the old line back exactly. Save replaces it once.</p>
         <p class="text-sm text-gray-700 mb-3">Tap <strong>Follow route</strong> to start ordinary tracking in the open dig. Detekta creates a normal Track linked to the route, while the dashed route stays ready to use again. <strong>Reverse</strong> follows from the finish end. While following, Detekta shows the route name, distance remaining and how far you are from the line when GPS is available. Stop or finish tracking to end following; the Route remains. Finds and stakes you log belong to the dig and Track as usual, not to the planned Route. Routes also show read-only in Explore; design and follow them from the Map.</p>
@@ -4076,14 +4108,14 @@ function renderHelpPage() {
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Tracking</p>
         <p class="text-sm text-gray-700 mb-2">The green <strong>Start tracking</strong> button sits above the map. While a track is being recorded, it becomes a slowly flashing red <strong>Stop</strong> button, with <strong>Pocket</strong> beside it.</p>
-        <p class="text-sm text-gray-700 mb-2"><i class="fas fa-lock"></i> <strong>Pocket lock</strong> — while tracking, tap <strong>Pocket</strong> beside Stop. In full screen, tap <strong>Pocket lock</strong> beside Stop. You can also tap the padlock on the map and choose Pocket lock. The pocket lock shows the live map with your track being drawn. If you are following a route, its dashed line and following status show too, while your actual Track stays solid. It shows the time and date at the same size, and clearly says whether you are tracking. The screen ignores touches except for its own buttons, so a phone in a pocket cannot press anything. <strong>Photo</strong> is always shown and photographs a kept find without unlocking. While tracking, hold <strong>Finish tracking</strong> for 3 seconds to finish and save the track and unlock. To unlock without finishing, <strong>hold the padlock for 3 seconds</strong>. While tracking, Detekta can lock itself again after 30 seconds without a touch. It counts down first, with <strong>Not now</strong> and <strong>Not this session</strong>. You can turn this off, and choose the countdown buzz, in Settings.</p>
+        <p class="text-sm text-gray-700 mb-2"><i class="fas fa-lock"></i> <strong>Pocket lock</strong> — while tracking, tap <strong>Pocket</strong> beside Stop. In full screen, tap <strong>Pocket lock</strong> beside Stop. You can also tap the phone button on the map. The pocket lock shows the live map with your track being drawn. If you are following a route, its dashed line and following status show too, while your actual Track stays solid. It shows the time and date at the same size, and clearly says whether you are tracking. The screen ignores touches except for its own buttons, so a phone in a pocket cannot press anything. <strong>Photo</strong> is always shown and photographs a kept find without unlocking. While tracking, hold <strong>Finish tracking</strong> for 3 seconds to finish and save the track and unlock. To unlock without finishing, <strong>hold the padlock for 3 seconds</strong>. While tracking, Detekta can lock itself again after 30 seconds without a touch. It counts down first, with <strong>Not now</strong> and <strong>Not this session</strong>. You can turn this off, and choose the countdown buzz, in Settings.</p>
         <div class="text-sm text-gray-700 space-y-1 mb-3">
           <div>Tap <strong>Start tracking</strong> to begin recording your walk as a coloured line on the map.</div>
           <div>You often do not need to. With a dig open, Detekta can start a track by itself when it sees clear detecting movement with good GPS. Indoor GPS drift should not start it. The Stop button then says <strong>auto tracking</strong>. It stops by itself after 20 minutes without moving, or when you drive off. If Detekta closes while tracking, open it again within 20 minutes and the same track carries on. If you move extremely slowly in a tiny area, tap <strong>Start tracking</strong> yourself. Switch automatic tracking off under <strong>Tracks for this dig</strong>.</div>
           <div>The first track on a dig is automatically named <strong>Perimeter</strong>; subsequent tracks are Track 2, Track 3, and so on.</div>
           <div>Track names are hidden on the map while recording and reappear when you stop.</div>
           <div>Tap <strong>Stop</strong> before going home so your return journey is not recorded.</div>
-          <div>Saved tracks appear under <strong>More map tools → Tracks for this dig</strong>. Tick a track to show it on the map. Each track can be renamed, recoloured or deleted there.</div>
+          <div>Saved tracks appear under <strong>Tracks for this dig</strong>, below the map. Tick a track to show it on the map. Each track can be renamed, recoloured or deleted there.</div>
         </div>
 
         <hr class="border-t border-gray-100 my-3">
@@ -4099,7 +4131,7 @@ function renderHelpPage() {
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Current GPS display</p>
-        <p class="text-sm text-gray-700 mb-2">Open <strong>More map tools → Current GPS</strong>. Tap its heading to minimise it or open it again; Detekta remembers your choice. It shows whether your position is <strong>Showing</strong> or <strong>Hidden</strong>. The coordinates, grid reference and Google Maps choices are full-width rows. Tap a row to copy that position or open it in Google Maps. A clear <strong>Accuracy</strong> line shows how good the GPS fix is, for example “Accuracy: ±3.0m”. When your position is hidden, it shows the last known position. <strong>GPS details</strong> opens more information.</p>
+        <p class="text-sm text-gray-700 mb-2">Open <strong>More → Current GPS</strong>. The coordinates, grid reference and Google Maps choices are full-width rows. Tap a row to copy that position or open it in Google Maps. A clear <strong>Accuracy</strong> line shows how good the GPS fix is, for example “Accuracy: ±3.0m”. With no fix, it shows the last known position. <strong>GPS details</strong>, below, is for support if GPS isn't working.</p>
         <p class="text-sm text-gray-700 mb-3"><strong>GPS coordinates and the photo stamp</strong> — GPS coordinates only appear on the photo stamp once the app has received at least one fix during the current session. The fix is obtained when you visit the Map page and show your position or start tracking. If you take a photo before visiting the Map page, the stamp will show your name, detector, and date/time but no coordinates. For best results, visit the Map page first at the start of each session.</p>
 
         <hr class="border-t border-gray-100 my-3">
@@ -4108,7 +4140,7 @@ function renderHelpPage() {
         <div class="text-sm text-gray-700 space-y-1 mb-2">
           <div><strong>10m / 15m / 20m</strong> — place a grid of that size <strong>centred on your current GPS position</strong> — you stand in the middle, by the red arrow. Stand where you want the middle of the grid, tap the button, and push a flag into the ground at your feet — that's the centre, and the grid turns about it. Rotation is reset to north-aligned on each fresh placement. These buttons are disabled while tracking is active (stop tracking first to reposition a grid).</div>
           <div><strong>Show / Hide</strong> — toggle the grid overlay. Completed grids remain visible as green areas on the dig map even when the grid is hidden.</div>
-          <div><i class="fas fa-arrow-up" style="color:#ef4444"></i> <strong>Arrow up</strong> — the button at the top-left of the map (its red arrow shows which way the grid's arrow points) turns the map so the grid's arrow points straight up the screen and the grid's edges line up with the screen, so "up the screen" is along your grid lines. The button then becomes a <strong>north arrow</strong> showing which way north is; tap it to put north back at the top. The angle comes from the grid, not the phone's compass, so it never wobbles. The W N S E buttons still move the grid by real compass directions. You can adjust the grid on a turned map: the map holds its angle while you adjust, and squares up to the grid again when you tap Done.</div>
+          <div><i class="fas fa-arrow-up" style="color:#ef4444"></i> <strong>Arrow up</strong> — the button below the locks on the left of the map (its red arrow shows which way the grid's arrow points) turns the map so the grid's arrow points straight up the screen and the grid's edges line up with the screen, so "up the screen" is along your grid lines. The button then becomes a <strong>north arrow</strong> showing which way north is; tap it to put north back at the top. The angle comes from the grid, not the phone's compass, so it never wobbles. The W N S E buttons still move the grid by real compass directions. You can adjust the grid on a turned map: the map holds its angle while you adjust, and squares up to the grid again when you tap Done.</div>
           <div><i class="fas fa-vector-square"></i> <strong>Adjust the grid</strong> — the button in the map's corner. A bar above the map shows the grid's angle and how far its centre (your flag) has moved. <strong>Drag the grid</strong> to move it, and drag the <strong>ring on the arrow's tip</strong> to <strong>aim the arrow</strong> — the grid turns with it about its centre, where you stand. <strong>Done</strong> keeps the change; <strong>Cancel</strong> puts the grid back. Zoom in first: a small grid is hard to grab. In full screen the Adjust button is in the right-hand column, and while adjusting the panel at the bottom shows the arrow and rotate buttons.</div>
           <div><i class="fas fa-street-view"></i> <strong>Centre on me</strong> (the red button at the end of that row) — moves the grid, keeping its angle, so its middle is where you're standing now. Use it after you've walked away from the middle.</div>
           <div><strong>W N S E</strong> (in the row just above the map, with the rotate buttons) — nudge the entire grid one metre in any direction. Only available when the grid is placed, shown, and tracking is off.</div>
@@ -4141,7 +4173,7 @@ function renderHelpPage() {
         <p class="text-sm text-gray-700 mb-2"><strong>Offline maps.</strong> Tap <strong>Offline maps</strong> in Explore to save the area on screen — the <strong>Outdoor</strong> map, its street names and place names — so it works with no signal, on the Map and in Explore. You can also let Detekta save the area around you automatically when there is signal, and remove saved areas you no longer need. Only the Outdoor map is saved: <strong>Satellite, LiDAR and Old map are not bulk-downloaded</strong>, so for ground you have not saved they still need signal (pictures you have already viewed may show from the ordinary cache). Scheduled Monument red areas you have already viewed are kept on the phone as before; new ground still needs signal the first time. Place search uses saved names with no signal; grid references and coordinates always work.</p>
         <p class="text-sm text-gray-700 mb-2">The red cross in the middle marks the exact spot. Tap the purple <strong>stake</strong> button to save a stake there straight away. It is named Stake 1, Stake 2 and so on. A short bar lets you name it or undo it. Near your open dig, it goes into that dig. Farther away, it goes into a research dig for that place. <strong>Press and hold</strong> the stake button if you want to choose the name and dig yourself.</p>
         <p class="text-sm text-gray-700 mb-2">Tap a stake or find to see its details. A find card has <strong>Open in Finds</strong>. Scheduled Monuments can be shown in red; tapping one opens its name and official list entry.</p>
-        <p class="text-sm text-gray-700">Full screen hides the top and bottom bars. Tap the padlock to choose <strong>Lock map</strong>, <strong>Unlock map</strong> or <strong>Pocket lock</strong>.</p>
+        <p class="text-sm text-gray-700">Full screen hides the top and bottom bars. The padlock locks or unlocks the map, and the phone button is <strong>Pocket lock</strong>.</p>
       </div>
 
       <!-- COPY COORDINATES -->
@@ -4327,7 +4359,7 @@ function renderHelpPage() {
       <!-- GPS ACCURACY -->
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-satellite-dish"></i> GPS Accuracy</h3>
-        <p class="text-sm text-gray-700 mb-2">GPS will only get you to within a few metres of a recorded find, stake or spot. Errors of 2–5 m are common, and errors exist in both the saved position and your current live position. The accuracy reading is shown with your coordinates under <strong>More map tools</strong> on the Map page. Green text indicates good accuracy (under 5 m), amber is acceptable (5–15 m), and red indicates poor accuracy (over 15 m).</p>
+        <p class="text-sm text-gray-700 mb-2">GPS will only get you to within a few metres of a recorded find, stake or spot. Errors of 2–5 m are common, and errors exist in both the saved position and your current live position. The accuracy reading is shown with your coordinates in <strong>More → Current GPS</strong>. Green text indicates good accuracy (under 5 m), amber is acceptable (5–15 m), and red indicates poor accuracy (over 15 m).</p>
         <p class="text-sm text-gray-700">If you need to return precisely to a spot, place a small visible marker there and log a stake. Use the app to get close, then locate the marker visually.</p>
       </div>
 
@@ -10030,7 +10062,7 @@ function ensureDemoRoute(survey, centre) {
 }
 /**
  * V3.84: make the Demo Route findable the first time it is there to be found.
- * Opens More map tools and Routes for this dig once, turns the Routes layer
+ * Opens Routes for this dig once, turns the Routes layer
  * on, and says where it is. Later opens do not nag or reopen panels.
  */
 function revealDemoRouteOnce(survey, ensureResult) {
@@ -10044,7 +10076,6 @@ function revealDemoRouteOnce(survey, ensureResult) {
         showMapRoutes = true; showMapRouteLabels = true;
         try { localStorage.setItem('detekta_map_layers', JSON.stringify(mapLayers)); } catch (e) {}
     }
-    mapToolsExpanded = true;
     routesPanelExpanded = true;
     selectedRouteId = route.id;
     saveSurveysToLocalStorage();
@@ -10153,6 +10184,9 @@ switch (currentPage) {
     case 'SavedFiles':
         contentHtml = renderSavedFilesPage();
         break;
+    case 'GPS':
+        contentHtml = renderGpsPage();
+        break;
     case 'Help':
         contentHtml = renderHelpPage();
         break;
@@ -10176,7 +10210,7 @@ switch (currentPage) {
         contentHtml = `<div class="p-4 text-center">Page Not Found</div>`;
 }
             // Sub-pages reached from More get a "back to More" bar
-            if (['Settings', 'Export', 'Help', 'Contact', 'Tours'].includes(currentPage)) {
+            if (['Settings', 'Export', 'Help', 'GPS', 'Contact', 'Tours'].includes(currentPage)) {
                 contentHtml = `
                     <div class="px-4 pt-3">
                         <button type="button" onclick="currentPage='More';render();"
@@ -15324,7 +15358,7 @@ async function confirmInlineStakeDelete(stakeId) {
 // threshold, nearest-centre choice where touch targets overlap, and no
 // marker rebuild while a finger is down.
 // =====================================================================
-let routesPanelExpanded = true; // V3.80: same default as Tracks panel
+let routesPanelExpanded = false; // same as the Tracks panel
 let planRoutePanelExpanded = false;
 let planRouteColour = 'rgba(34,197,94,0.9)';
 let routeRenameId = null;
@@ -16018,7 +16052,6 @@ function startRouteDesign(routeId) {
     };
     // V3.79: keep the user's lock choice. Locked stays locked (points still
     // drag); unlocked stays unlocked (point drags still win over map pan).
-    lockPick = false;
     if (route && points.length) {
         const lat = points.reduce((a, p) => a + p.lat, 0) / points.length;
         const lon = points.reduce((a, p) => a + p.lon, 0) / points.length;
@@ -16543,19 +16576,23 @@ document.addEventListener('fullscreenchange', () => {
     }
 });
 /** V2.85: the Map's buttons, in the standard order. */
+/* V3.100: the locks and the Grid's buttons are down the left, the rest down the right, so they all fit beside the map. */
 function mapCtlColumnHtml(full) {
-    const sz = full ? 'w-11 h-11' : 'w-11 h-11';
-    return `<div class="flex flex-col gap-1.5" style="${full ? 'position:relative;align-self:flex-end;margin-top:8px;pointer-events:auto;' : 'position:absolute;right:8px;top:8px;'}z-index:5;">
+    const sz = 'w-11 h-11';
+    const col = (side, inner) => `<div class="flex flex-col" style="gap:6px;${full ? 'pointer-events:auto;' : `position:absolute;${side}:8px;top:8px;`}z-index:5;">${inner}</div>`;
+    const left = col('left', `
+        ${lockCtlHtml(sz)}
+        ${mapRotateBtnHtml('')}
+        ${gridAdjustBtnHtml('')}`);
+    const right = col('right', `
         ${fsCtlHtml(full, full ? 'exitMapFullscreen()' : 'enterMapFullscreen()', sz)}
         ${ctlBtnHtml('toggleFsBgPanel()', '<i class="fas fa-layer-group"></i>', 'Map background', fsBgPanelOpen, sz)}
+        ${ctlBtnHtml('mapGoToMe()', '<i class="fas fa-crosshairs"></i>', 'Go to my position', false, sz)}
         <button id="toggle-gps-btn" type="button" title="${showUserPosition ? 'Hide' : 'Show'} my position" aria-label="${showUserPosition ? 'Hide' : 'Show'} my position"
             class="fs-ctl ${sz} rounded-xl flex items-center justify-center flex-none ${showUserPosition ? 'fs-ctl-on' : ''}"><i class="fas fa-location-arrow"></i></button>
-        ${lockCtlHtml(sz)}
-        ${monumentsCtlHtml(sz)}
         ${ctlBtnHtml('resetMapView(event)', '<i class="fas fa-vector-square"></i>', 'Fit everything', false, sz)}
-        ${full ? gridAdjustBtnHtml('', true) : ''}
-        ${full ? mapRotateBtnHtml('', true) : ''}
-    </div>`;
+        ${monumentsCtlHtml(sz)}`);
+    return full ? `<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-top:8px;pointer-events:none;">${left}${right}</div>` : left + right;
 }
 function toggleFsBgPanel() {
     fsBgPanelOpen = !fsBgPanelOpen;
@@ -16863,10 +16900,9 @@ function mapLockIco() { return `<span class="ico-badged"><i class="fas fa-map"><
 const POCKET_ICO = '<span class="ico-badged"><i class="fas fa-mobile-alt"></i><i class="fas fa-lock ico-badge"></i></span>';
 // ---------------------------------------------------------------------
 // V2.85: one set of map buttons, the same in Map, Map full screen, Explore and Explore full screen.
-// Map:     full screen, background, my position, lock, monuments, fit everything
-// Explore: full screen, background, lock, monuments   (the tabs at the bottom move between them)
+// Map:     right - full screen, background, go to my position, show/hide position, fit everything, monuments; left - map lock, pocket lock, Grid
+// Explore: full screen, background, map lock, pocket lock, monuments   (the tabs at the bottom move between them)
 // ---------------------------------------------------------------------
-let lockPick = false;   // the lock button's two choices are showing
 function ctlRerender() { if (currentPage === 'Explore' || currentPage === 'PlaceMap') render(); else rerenderCompassIfActive(); }
 function ctlBtnHtml(onclick, ico, title, on, sz, extra) {
     return `<button type="button" onclick="${onclick}" title="${title}" aria-label="${title}"${extra || ''}
@@ -16878,19 +16914,12 @@ function monumentsCtlHtml(sz) {
     return `<button type="button" onclick="setShowMonuments(!isShowMonuments())" title="Scheduled Monuments ${on ? 'showing (tap to hide)' : 'hidden (tap to show)'}" aria-label="Scheduled Monuments ${on ? 'on' : 'off'}"
         class="fs-ctl ${sz || 'w-12 h-12'} rounded-xl flex items-center justify-center flex-none" style="${on ? 'color:#fff;background:rgba(220,38,38,.9);' : ''}"><i class="fas fa-ban"></i></button>`;
 }
-/** The lock: a plain padlock. Tap for two choices: lock the map (touches can't move it), or pocket lock (the whole screen). */
+/** V3.100, as in Trekta: two buttons, one tap each. The padlock locks or unlocks the map; the phone locks the whole screen. */
 function lockCtlHtml(sz) {
-    const b = 'class="rounded-lg flex flex-col items-center justify-center" style="width:78px;height:56px;font-size:11px;font-weight:700;line-height:1.15;';
-    return `<div style="position:relative;">
-        <button type="button" id="lock-ctl-btn" onclick="lockPick=!lockPick;ctlRerender()" title="${mapLocked ? 'Map locked' : 'Lock'}" aria-label="Lock" aria-expanded="${lockPick}"
-            class="fs-ctl ${sz || 'w-12 h-12'} rounded-xl flex items-center justify-center flex-none ${mapLocked || lockPick ? 'fs-ctl-on' : ''}"><i class="fas ${mapLocked ? 'fa-lock' : 'fa-lock-open'}"></i></button>
-        ${lockPick ? `<div class="fs-panel rounded-xl p-1 flex gap-1" style="position:absolute;right:calc(100% + 8px);top:50%;transform:translateY(-50%);z-index:8;">
-            <button type="button" onclick="lockPick=false;toggleMapLock()" ${b}${mapLocked ? 'background-color: rgb(var(--color-primary));color:#fff;' : 'color:#374151;'}">
-                <i class="fas ${mapLocked ? 'fa-lock-open' : 'fa-lock'}" style="font-size:18px;margin-bottom:3px;"></i>${mapLocked ? 'Unlock map' : 'Lock map'}</button>
-            <button type="button" onclick="lockPick=false;ctlRerender();pocketLock(true)" ${b}background:#111827;color:#fff;">
-                <span style="font-size:18px;margin-bottom:3px;">${POCKET_ICO}</span>Pocket lock</button>
-        </div>` : ''}
-    </div>`;
+    const c = `fs-ctl ${sz || 'w-12 h-12'} rounded-xl flex items-center justify-center flex-none`;
+    return `<button type="button" id="lock-ctl-btn" onclick="toggleMapLock()" title="${mapLocked ? 'Unlock map' : 'Lock map'}" aria-label="Lock map" aria-pressed="${mapLocked}"
+            class="${c} ${mapLocked ? 'fs-ctl-on' : ''}"><i class="fas ${mapLocked ? 'fa-lock' : 'fa-lock-open'}"></i></button>
+        <button type="button" id="pocket-ctl-btn" onclick="pocketLock(true)" title="Pocket lock" aria-label="Pocket lock" class="${c}" style="font-size:18px;">${POCKET_ICO}</button>`;
 }
 /** V2.85: the Explore map obeys the same lock as the Map. */
 function applyExploreLock() {
@@ -16911,9 +16940,8 @@ function buttonTipText(b) {
         [/exitMapFullscreen/, () => "Leave full screen."],
         [/resetMapView|fsFitAll/, () => "Show everything: zoom out to fit the dig's finds, stakes, routes and tracks."],
         [/^toggle-gps-btn$|toggleGps|toggleUserPosition/, () => "Show or hide your position, the blue dot."],
-        [/exploreGoToMe|fsCentreOnMe|centreOnMe/, () => "Go to my position."],
+        [/mapGoToMe|exploreGoToMe/, () => "Go to my position."],
         [/setShowMonuments/, () => "Scheduled Monuments: show or hide them. Red means they are showing."],
-        [/^lock-ctl-btn$|lockPick/, () => "Lock: stop the map moving, or pocket lock the whole screen."],
         [/toggleFsBgPanel/, () => "Map background: choose the map underneath."],
         [/exploreBackToMap/, () => "Back to the Map and your open dig."],
         [/^explore-base-btn$|exploreBasePick/, () => "Map background: Outdoor, Satellite or Old map."],
@@ -16975,7 +17003,7 @@ function updateGpsWaitBadge(waiting) {
         if (!b) { b = document.createElement('div'); b.className = 'gps-wait-badge'; c.appendChild(b); }
         b.dataset.long = String(long);
         b.style.cssText = 'position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:6;background:#fff;color:#111827;border:2px solid #111827;font-weight:700;pointer-events:none;box-shadow:0 1px 4px rgba(0,0,0,.2);'
-            + (long ? 'border-radius:12px;padding:8px 12px;font-size:13px;line-height:1.35;white-space:normal;width:calc(100% - 90px);left:10px;transform:none;' : 'border-radius:999px;padding:4px 12px;font-size:14px;white-space:nowrap;');
+            + (long ? 'border-radius:12px;padding:8px 12px;font-size:13px;line-height:1.35;white-space:normal;width:calc(100% - 124px);left:62px;transform:none;' : 'border-radius:999px;padding:4px 12px;font-size:14px;white-space:nowrap;');
         b.innerHTML = '<i class="fas fa-satellite-dish" style="margin-right:6px;"></i>' + (long ? GPS_NO_FIX_HELP : 'Waiting for GPS…');
     });
 }
@@ -19411,6 +19439,23 @@ function zoomMapOut(event) {
     rerenderCompassIfActive();
 }
 
+/** V3.100, as in Trekta: moves the map to where you are, once. Works with the map locked. */
+function mapGoToMe() {
+    const go = (lat, lon) => {
+        const open = surveys.find(s => s.status === 'Open'); if (!open) return;
+        const width = Math.max(280, mapWidthEstimate());
+        const across = mapViewAnchor && mapViewAnchor.metresPerPixel > 0 ? mapViewAnchor.metresPerPixel * width : 200;
+        pendingMapView = null;
+        mapViewAnchor = { lat, lon, metresPerPixel: Math.max(40, Math.min(300, across)) / width, digId: String(open.id), fit: false, span: 0 };
+        rerenderCompassIfActive();
+    };
+    const c = getBestLiveGpsCoordsOrNull() || smoothedUserCoords || currentUserCoords || null;
+    if (c && isFinite(c.lat) && isFinite(c.lon)) { go(c.lat, c.lon); return; }
+    if (!navigator.geolocation) { showMessage('No GPS on this device.', 'error'); return; }
+    showMessage('Finding your position…', 'info');
+    navigator.geolocation.getCurrentPosition(p => go(p.coords.latitude, p.coords.longitude),
+        () => showMessage('Could not get your position.', 'error'), { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+}
 function resetMapView(event, quiet) {
     if (event) { event.preventDefault(); event.stopPropagation(); }
 
@@ -22033,7 +22078,7 @@ function fitExploreButtons() {
     const col = document.getElementById('explore-btn-col'), inp = document.getElementById('explore-search-input');
     if (!col || !inp) return;
     const form = inp.closest('form') || inp, limit = form.getBoundingClientRect().bottom + 6;
-    const btns = [...col.children].map(c => c.tagName === 'BUTTON' ? c : c.querySelector('#explore-base-btn, #lock-ctl-btn')).filter(Boolean);
+    const btns = [...col.children].map(c => c.tagName === 'BUTTON' ? c : c.querySelector('#explore-base-btn')).filter(Boolean);
     for (const [size, gap] of [[48, 8], [42, 6], [38, 5], [34, 4]]) {
         btns.forEach(b => { b.style.width = size + 'px'; b.style.height = size + 'px'; b.style.fontSize = Math.round(size * 0.38) + 'px'; });
         col.style.gap = gap + 'px';
@@ -23127,8 +23172,11 @@ function renderTargetPlot(targets, userCoordsOrNull = null) {
 const drawTracks = showMapTracks ? visibleTracks : [];
 
 
+    // V3.100 (as Trekta V2.080): the map opens on what is in the dig and stays still when the GPS finds you.
+    // Your position only counts when there is nothing else to show.
+    const fitCoords = allCoords.some(c => !c.isUser) ? allCoords.filter(c => !c.isUser) : allCoords;
     // 2. Convert lat/lon to metres for local mapping
-    const centerLat = allCoords.reduce((sum, c) => sum + c.lat, 0) / allCoords.length;
+    const centerLat = fitCoords.reduce((sum, c) => sum + c.lat, 0) / fitCoords.length;
     const mPerDegLon = M_PER_DEG_LON_AT_EQUATOR * Math.cos(centerLat * Math.PI / 180);
 
     const coordsMeters = allCoords.map(c => ({
@@ -23138,26 +23186,21 @@ const drawTracks = showMapTracks ? visibleTracks : [];
     }));
 
     // 3. Determine bounding box in metres
-    let minX = Math.min(...coordsMeters.map(c => c.x));
-    let maxX = Math.max(...coordsMeters.map(c => c.x));
-    let minY = Math.min(...coordsMeters.map(c => c.y));
-    let maxY = Math.max(...coordsMeters.map(c => c.y));
+    const fitX = fitCoords.map(c => c.lon * mPerDegLon), fitY = fitCoords.map(c => c.lat * M_PER_DEG_LAT);
+    let minX = Math.min(...fitX), maxX = Math.max(...fitX), minY = Math.min(...fitY), maxY = Math.max(...fitY);
 
     let mapWidthMeters = maxX - minX;
     let mapHeightMeters = maxY - minY;
 
-    // Include user accuracy diameter (if user shown)
-    if (hasUserGPS && diameterInMeters > 0) {
-        mapWidthMeters = Math.max(mapWidthMeters, diameterInMeters);
-        mapHeightMeters = Math.max(mapHeightMeters, diameterInMeters);
-    }
-
-    if (mapWidthMeters === 0) mapWidthMeters = 1;
-    if (mapHeightMeters === 0) mapHeightMeters = 1;
+    // never closer than about 60 m across: one find, or just you, is not a reason to zoom right in
+    const MIN_ACROSS_M = 60;
+    if (mapWidthMeters < MIN_ACROSS_M) { const c = (minX + maxX) / 2; minX = c - MIN_ACROSS_M / 2; maxX = c + MIN_ACROSS_M / 2; mapWidthMeters = MIN_ACROSS_M; }
+    if (mapHeightMeters < MIN_ACROSS_M) { const c = (minY + maxY) / 2; minY = c - MIN_ACROSS_M / 2; maxY = c + MIN_ACROSS_M / 2; mapHeightMeters = MIN_ACROSS_M; }
 
     // Add buffer
-    minX -= mapWidthMeters * bufferPercentage;
-    maxX += mapWidthMeters * bufferPercentage;
+    const sideBuffer = Math.max(bufferPercentage, 0.38);   // V3.100: room at each side for the buttons, so no find is under them
+    minX -= mapWidthMeters * sideBuffer;
+    maxX += mapWidthMeters * sideBuffer;
     minY -= mapHeightMeters * bufferPercentage;
     maxY += mapHeightMeters * bufferPercentage;
 
@@ -23288,9 +23331,9 @@ const toPercent = (x, y) => {
 
 
 
-    // Walked off the edge? Re-centre on you once (same scale), so you never lose yourself
+    // While tracking: walked off the edge? Re-centre on you once (same scale), so you never lose yourself. Otherwise the map stays still (V3.100)
     try {
-        const followYou = !routeDesign && (!mapViewAnchor || mapViewAnchor.fit || (mapLocked && isAnyTrackRecording()));
+        const followYou = !routeDesign && isAnyTrackRecording() && (!mapViewAnchor || mapViewAnchor.fit || mapLocked);
         if (followYou && hasUserGPS && effectiveUserCoords && !mapGestureActive) {
             const u = toPercent(effectiveUserCoords.lon * mPerDegLon, effectiveUserCoords.lat * M_PER_DEG_LAT);
             const z = mapZoom || 1;
@@ -24443,8 +24486,6 @@ if (!openSurvey) {
             <div class="relative bg-white rounded-xl shadow-sm border border-gray-200 mb-2 overflow-hidden">
                 ${renderTargetPlot(pointsForPlot, showUserPosition ? (smoothedUserCoords || currentUserCoords) : null)}
                 ${mapCtlColumnHtml(false)}
-                ${isMapFullscreen ? '' : mapRotateBtnHtml('top:8px;left:8px;z-index:3;')}
-                ${isMapFullscreen ? '' : gridAdjustBtnHtml('top:60px;left:8px;z-index:3;')}
                 ${routeDesign ? routeDesignToolbarHtml() : ''}
             </div>
             ${fsBgPanelOpen ? renderBgMapControlsHtml(getDigMapBg(openSurvey), 'setDigMapBg', getDigOverlay(openSurvey), 'dig', isMapFullscreen) : ''}
@@ -24544,21 +24585,13 @@ if (!openSurvey) {
 
             </div>
 
-            <!-- V1.94: the backup reminder sits just above More map tools (it took space near the top) -->
+            <!-- V1.94: the backup reminder sits below the Grid (it took space near the top) -->
             <div class="mt-3">${renderMapBackupNudgeHtml(openSurvey)}</div>
 
-            <!-- More map tools -->
-            <div class="bg-white rounded-xl shadow-sm border border-gray-200 mt-3 overflow-hidden">
-                <div class="px-4 py-3 flex items-center justify-between cursor-pointer select-none"
-                     onclick="mapToolsExpanded=!mapToolsExpanded;rerenderCompassIfActive();">
-                    <span class="text-lg font-semibold text-gray-700"><i class="fas fa-tools mr-2 text-primary"></i>More map tools</span>
-                    <span class="flex items-center gap-2">
-                        <span class="text-xs text-gray-400">Layers, GPS, tracks, routes</span>
-                        <i class="fas ${mapToolsExpanded ? 'fa-chevron-up' : 'fa-chevron-down'} text-gray-400"></i>
-                    </span>
-                </div>
-            </div>
-            <div style="${mapToolsExpanded ? '' : 'display:none'}">
+            <!-- V3.100: in order of use. Map layers, rarely touched, are last. Current GPS is in More -->
+            ${renderTracksPanel(openSurvey)}
+            ${renderRoutesPanelHtml(openSurvey)}
+            ${renderStakesPanelHtml(openSurvey)}
 <!-- Map layer toggles (draw only; bounds still include all) -->
 <div id="map-layers-details" class="mt-3 bg-white border border-gray-200 rounded-xl p-3 shadow-sm">
   <div class="flex items-center justify-between cursor-pointer select-none"
@@ -24606,41 +24639,6 @@ if (!openSurvey) {
   </div>
 </div>
 
-<!-- Current GPS (V3.65 tidy rows; V3.84 heading minimises, remembered) -->
-<div id="current-gps-panel" class="mt-2 bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
-  <div id="current-gps-heading" class="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-3 cursor-pointer select-none" style="${currentGpsPanelExpanded ? '' : 'border-bottom-width:0'}"
-       onclick="toggleCurrentGpsPanel()" title="Tap to ${currentGpsPanelExpanded ? 'minimise' : 'open'} Current GPS">
-    <h3 class="text-lg font-semibold text-gray-700 flex items-center"><i class="fas fa-satellite-dish mr-2"></i>Current GPS</h3>
-    <span class="flex items-center gap-2 flex-shrink-0">
-      <span id="current-gps-summary" class="text-xs text-gray-500 font-semibold" style="${currentGpsPanelExpanded ? 'display:none' : ''}">${showUserPosition && typeof currentUserAccuracy === 'number' && isFinite(currentUserAccuracy) && currentUserAccuracy > 0 ? '±' + currentUserAccuracy.toFixed(1) + 'm' : ''}</span>
-      <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${showUserPosition ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}">${showUserPosition ? 'Showing' : 'Hidden'}</span>
-      <i id="current-gps-chevron" class="fas ${currentGpsPanelExpanded ? 'fa-chevron-up' : 'fa-chevron-down'} text-gray-400"></i>
-    </span>
-  </div>
-  <div id="current-gps-body" class="px-4 py-3" style="${currentGpsPanelExpanded ? '' : 'display:none'}">
-    ${(() => {
-      const c = getBestLiveGpsCoordsOrNull() || lastKnownMapCoords;
-      const acc = (typeof currentUserAccuracy === 'number' && isFinite(currentUserAccuracy)) ? currentUserAccuracy : 0;
-      const accClass = acc <= 5 ? 'text-green-600' : acc <= 15 ? 'text-amber-600' : 'text-red-600';
-      if (!c) return '<div class="flex items-center gap-2 text-gray-500 text-sm"><i class="fas fa-satellite-dish text-gray-400"></i><span>No GPS fix yet</span></div>' + (gpsStillNoFix() ? '<p class="text-sm text-amber-800 bg-amber-50 border border-amber-300 rounded-lg p-2 mt-3">' + GPS_NO_FIX_HELP + '</p>' : '');
-      const accuracy = showUserPosition
-        ? '<span class="' + accClass + ' font-semibold">±' + acc.toFixed(1) + 'm</span>'
-        : '<span class="text-gray-500 italic">last known position</span>';
-      return renderCopyCoordsHtml(c.lat, c.lon, { full: true })
-        + '<div class="flex items-center gap-2 text-sm text-gray-600 mt-3"><i class="fas fa-satellite-dish ' + accClass + ' w-4 text-center"></i><span>Accuracy: ' + accuracy + '</span></div>';
-    })()}
-    <button type="button" onclick="window.gpsDiaryOpen=!window.gpsDiaryOpen;(typeof fullRerenderCompass==='function'?fullRerenderCompass():render())" class="mt-3 flex w-full items-center gap-2 px-3 py-2 rounded-lg bg-gray-100 border border-gray-300 text-gray-800 text-sm font-semibold hover:bg-gray-200 active:bg-gray-300">
-      <i class="fas fa-list-ul w-4 text-center"></i><span class="flex-1 text-left">${window.gpsDiaryOpen ? 'Hide GPS details' : 'GPS details'}</span><i class="fas ${window.gpsDiaryOpen ? 'fa-chevron-up' : 'fa-chevron-down'} text-gray-500"></i>
-    </button>
-    ${window.gpsDiaryOpen ? `<p class="text-xs text-gray-500 mt-2">What the phone has said about your position, newest first. Useful if GPS isn't working: send a screenshot to support.</p><pre id="gps-diary" style="white-space:pre-wrap;font-size:11px;line-height:1.35;background:#f3f4f6;border:1px solid #d1d5db;border-radius:8px;padding:8px;margin-top:4px;max-height:16rem;overflow:auto;">${(window.gpsDiary || []).slice(0, 15).join('\n') || '(nothing yet)'}</pre>` : ''}
-  </div>
-</div>
-            <!-- Tracks, then Routes for this dig (V3.80) -->
-            ${renderTracksPanel(openSurvey)}
-            ${renderRoutesPanelHtml(openSurvey)}
-
-            </div>
-            ${renderStakesPanelHtml(openSurvey)}
             <!-- V1.96: map credits at the very bottom of the page -->
             ${isMapFullscreen ? '' : `<div class="mt-4 mb-2">${renderBgMapCreditHtml(getDigMapBg(openSurvey), getDigOverlay(openSurvey))}
             ${isShowMonuments() && smFeatures.size ? `<p class="text-xs text-gray-500 mt-1">${SM_CREDIT}</p>` : ''}</div>`}
@@ -26910,8 +26908,7 @@ if (gpsBtn) {
             }
             if (typeof rerenderCompassIfActive === 'function') rerenderCompassIfActive();
         }
-        try { resetMapView(null, true); } catch (e) {}   // V2.85: hiding goes back to the whole dig; showing fits you in too
-        showMessage(showUserPosition ? 'Showing your position.' : 'Hiding your position — showing the whole dig.', 'info');
+        showMessage(showUserPosition ? 'Showing your position.' : 'Hiding your position.', 'info');   // V3.100: only the blue dot; the map stays where it is
     };
 }
 
