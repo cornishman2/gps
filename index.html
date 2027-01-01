@@ -437,9 +437,6 @@ details.dz-more > div { padding: 4px 4px 8px; }
                     <button class="nav-btn p-2 rounded-full text-gray-500 hover:text-primary transition duration-150" data-page="Finds" title="Finds">
                         <i class="fas fa-trophy text-xl"></i>
                     </button>
-                    <button class="nav-btn p-2 rounded-full text-gray-500 hover:text-primary transition duration-150" data-page="Explore" title="Explore">
-                        <i class="fas fa-binoculars text-xl"></i>
-                    </button>
                     <button class="nav-btn p-2 rounded-full text-gray-500 hover:text-primary transition duration-150" data-page="More" title="More">
                         <i class="fas fa-ellipsis-h text-xl"></i>
                     </button>
@@ -1553,7 +1550,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.101.0';         // change whenever you publish
+const APP_VERSION = '3.102.0';         // change whenever you publish
 const APP_BUILD = '2026-12-31';      // optional, you can keep as a date string
 
         
@@ -3211,7 +3208,8 @@ try { document.addEventListener('pointerdown', () => { startupTouched = true; },
 function tourActive() { return !!document.getElementById('tour-layer'); }
 function startupLastTab() {
     let t = ''; try { t = localStorage.getItem('detekta_last_tab') || ''; } catch (e) {}
-    return ['Home', 'Compass', 'Finds', 'Explore', 'More'].includes(t) ? t : 'Home';
+    if (t === 'Explore') t = 'Compass';   // V3.102: it is part of the Map now
+    return ['Home', 'Compass', 'Finds', 'More'].includes(t) ? t : 'Home';
 }
 function startupChooseTab() {
     currentPage = startupLastTab();
@@ -3244,7 +3242,7 @@ function startupChooseTab() {
 function getNavTabForPage(page) {
     if (page === 'Home' || page === 'Compass' || page === 'Finds') return page;
     if (page === 'PlaceMap') return 'Home';
-    if (page === 'Explore') return 'Explore';
+    if (page === 'Explore') return 'Compass';   // V3.102: the Map with no dig open
     return 'More';
 }
 
@@ -3275,12 +3273,12 @@ function tourDone() { try { return JSON.parse(localStorage.getItem('detekta_tour
 function tourMarkDone(id) { const d = tourDone(); if (!d.includes(id)) { d.push(id); try { localStorage.setItem('detekta_tours_done', JSON.stringify(d)); } catch (e) {} } }
 function tourVisible(sel) { return [...document.querySelectorAll(sel)].find(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }) || null; }
 function tourGoPage(p) {
-    if (currentPage !== p) { if (p === 'Explore') openExplore(currentPage === 'Explore' ? 'Home' : currentPage); else { currentPage = p; render(); } }
+    if (currentPage !== p) { currentPage = p; render(); }
     window.scrollTo(0, 0);
 }
 // V1.933: which tab at the bottom each page belongs to
-const TOUR_TAB_OF = { Home: 'Home', Compass: 'Compass', Finds: 'Finds', Explore: 'Explore', More: 'More', Export: 'More', Settings: 'More', Help: 'More', Tours: 'More' };
-const TOUR_TAB_INFO = { Home: ['Digs', 'fa-flag'], Compass: ['Map', 'fa-map-marked-alt'], Finds: ['Finds', 'fa-trophy'], Explore: ['Explore', 'fa-binoculars'], More: ['More', 'fa-ellipsis-h'] };
+const TOUR_TAB_OF = { Home: 'Home', Compass: 'Compass', Finds: 'Finds', Explore: 'Compass', More: 'More', Export: 'More', Settings: 'More', Help: 'More', Tours: 'More' };
+const TOUR_TAB_INFO = { Home: ['Digs', 'fa-flag'], Compass: ['Map', 'fa-map-marked-alt'], Finds: ['Finds', 'fa-trophy'], More: ['More', 'fa-ellipsis-h'] };
 const TOUR_SUBPAGE = { Export: 'Export & Import', Settings: 'Settings', Help: 'Help', Tours: 'Guided tours' };
 function tourTabButton(tab) { return tourVisible(`nav .nav-btn[data-page="${tab}"]`) || tourVisible(`.nav-btn[data-page="${tab}"]`); }
 function tourTabText(page) {
@@ -3341,9 +3339,9 @@ const TOURS = {
         { text: "Welcome to Detekta. This short tour shows you the basics: what to tap, what it does, and why it's useful. It uses a practice dig, so nothing of yours is changed. Tap Next when you're ready. To stop the tour at any time, tap the ✕ button.",
           say: "Welcome to Detekta. This short tour shows you the basics: what to tap, what it does, and why it's useful. It uses a practice dig, so nothing of yours is changed. Tap Next when you're ready. To stop the tour at any time, tap the X button." },
         { target: () => { const b = tourTabButton('Home'); return b ? (b.closest('nav') || b.parentElement) : null; },
-          cycle: [['Digs', () => tourTabButton('Home')], ['Map,', () => tourTabButton('Compass')], ['Finds', () => tourTabButton('Finds')], ['Explore', () => tourTabButton('Explore')], ['More', () => tourTabButton('More')],
+          cycle: [['Digs', () => tourTabButton('Home')], ['Map,', () => tourTabButton('Compass')], ['Finds', () => tourTabButton('Finds')], ['More', () => tourTabButton('More')],
                   ['Tapping a tab', () => { const b = tourTabButton('Home'); return b ? (b.closest('nav') || b.parentElement) : null; }]],
-          text: "Detekta has five tabs at the bottom of the screen, called Digs, Map, Finds, Explore and More. Tapping a tab takes you to that part of the app, and the tab you're on is lit up, so you always know where you are." },
+          text: "Detekta has four tabs at the bottom of the screen, called Digs, Map, Finds and More. Tapping a tab takes you to that part of the app, and the tab you're on is lit up, so you always know where you are." },
         { page: 'Home', tabCard: true, tabText: "First, we'll look at the Digs tab. To get there yourself, you tap Digs at the bottom of the screen.", target: TOUR_DIG,
           text: "This is the Digs tab. A dig is one permission, field or beach. The dig at the top is the open dig, and every find you log goes into it, so each field's finds stay together. For this tour, it's a practice dig called Tour Dig." },
         { page: 'Home', target: () => document.querySelector('[onclick^="newSurveyPanelOpen ?"]'),
@@ -3484,20 +3482,22 @@ const TOURS = {
         { page: 'Compass', target: () => document.getElementById('gridtile-toggle-btn'),
           text: "Hide takes the grid off the map, and Show brings it back. The grid can't be moved while you're tracking, so it can't be knocked out of place. That's the Grid." }
     ] },
-    research: { title: 'Researching a site', mins: 2, icon: 'fa-binoculars', steps: [
-        { text: "Explore lets you look anywhere, to research new ground before you ask for a permission, or before your first visit." },
-        { page: 'Explore', target: () => { const i = document.getElementById('explore-search-input'); return i ? (i.closest('form') || i) : null; },
-          text: "Tap the search box and type a dig, a place, a grid reference, or latitude and longitude. Then tap the magnifying glass." },
-        { page: 'Explore', target: () => document.getElementById('explore-base-btn'),
-          text: "Tap this button to choose the background: Outdoor, Satellite or Old map. The LiDAR slider along the bottom fades LiDAR over the background. Old maps show lost buildings, paths and field boundaries. LiDAR shows earthworks hidden under the grass.", say: "Tap this button to choose the background: Outdoor, Satellite or Old map. The lidar slider along the bottom fades lidar over the background. Old maps show lost buildings, paths and field boundaries. Lidar shows earthworks hidden under the grass." },
-        { page: 'Explore', target: () => document.querySelector('[onclick="setShowMonuments(!isShowMonuments())"]'),
+    research: { title: 'Researching a site', mins: 2, icon: 'fa-search-location', steps: [
+        { text: "You can look anywhere on the Map, to research new ground before you ask for a permission, or before your first visit." },
+        { page: 'Compass', setup: () => { mapSearchOpen = true; }, target: () => document.getElementById('map-find'),
+          text: "Open Search, above the map, and type a town, a postcode, a grid reference, or latitude and longitude. It also finds your own digs, and the finds and stakes in this dig." },
+        { page: 'Compass', setup: () => { mapSearchOpen = false; fsBgPanelOpen = true; }, target: () => tourVisible('.map-bg-controls'),
+          text: "The layers button opens the backgrounds. Old maps show lost buildings, paths and field boundaries. LiDAR shows earthworks hidden under the grass. The Old map slider fades the old map over the top.", say: "The layers button opens the backgrounds. Old maps show lost buildings, paths and field boundaries. Lidar shows earthworks hidden under the grass. The Old map slider fades the old map over the top." },
+        { page: 'Compass', setup: () => { fsBgPanelOpen = false; }, target: () => tourVisible('[onclick="setShowMonuments(!isShowMonuments())"]'),
           text: "Tap this to show Scheduled Monuments in red. Never detect on one: it's against the law." },
-        { page: 'Explore', target: () => document.getElementById('explore-page'),
-          text: "Drag the map to put the red cross on a spot you're interested in. Planned Routes show here as dashed lines, read-only; design and follow them from the Map." },
-        { page: 'Explore', target: () => document.getElementById('explore-stake-btn'),
-          text: "Tap the purple stake button to put a stake at the cross. It is named Stake 1, Stake 2 and so on. Near your open dig it goes into that dig; farther away it goes into a research dig. A short bar lets you name it or undo it. Press and hold the button to choose the name and dig yourself." },
-        { page: 'Explore', target: () => tourVisible('[onclick="toggleExploreFullscreen()"]'),
-          text: "This button makes Explore fill the whole screen, hiding the bar at the top and the tabs at the bottom, so you can see more of the land. Tap it again to go back. The padlock locks or unlocks the map, and the phone button is Pocket lock. That's researching a site." }
+        { page: 'Compass', setup: () => { mapCross = false; offlineSheetOpen = false; }, target: () => document.getElementById('map-coords-btn'),
+          text: "Coordinates puts a red cross in the middle of the map. Drag the map to put the cross on a spot you're interested in." },
+        { page: 'Compass', setup: () => { mapCross = true; }, target: () => document.getElementById('map-cross-panel'),
+          text: "It shows the position of the spot, ready to copy. Stake here puts a stake at the cross, called Stake 1, Stake 2 and so on. Near your open dig it goes into that dig; farther away it goes into a research dig. A short bar lets you name it or undo it." },
+        { page: 'Compass', setup: () => { mapCross = false; }, target: () => document.getElementById('map-offline-btn'),
+          text: "Offline maps saves the area on the screen, so the Outdoor map and its place names work with no internet connection." },
+        { page: 'Compass', target: () => tourTabButton('Compass'),
+          text: "With no dig open, the Map tab shows the whole map with all your digs on it, and the same search at the top. That's researching a site." }
     ] },
     reports: { title: 'Reports & backups', mins: 3, icon: 'fa-shield-alt', steps: [
         { text: "This tour shows how to make a report of a dig, keep a backup, and share digs with other people." },
@@ -3570,7 +3570,7 @@ function tourStart(id, auto, queue) {
     surveys.push(tourMakePracticeDig());
     finds = (Array.isArray(finds) ? finds : []).concat(tourMakePracticeFinds());
     tourState = { id, i: 0, auto: !!auto, queue: queue || [], prevOpenId: prevOpen ? prevOpen.id : null, timer: 0, prevPage: currentPage, prevExpanded: new Set(expandedSurveyIds),
-        ui: { tracksPanelExpanded, findButtonsMin, findsFilterExpanded, newSurveyPanelOpen, expandedFindIds: new Set(expandedFindIds), tileGridExpanded, fsTopMin, fsFindMin, routesPanelExpanded, planRoutePanelExpanded, fsBgPanelOpen } };
+        ui: { tracksPanelExpanded, findButtonsMin, findsFilterExpanded, newSurveyPanelOpen, expandedFindIds: new Set(expandedFindIds), tileGridExpanded, fsTopMin, fsFindMin, routesPanelExpanded, planRoutePanelExpanded, fsBgPanelOpen, mapSearchOpen, mapCross } };
     tileGridExpanded = true; fsTopMin = false; fsFindMin = false;
     expandedSurveyIds.delete('__tour'); expandedSurveyIds.add('__seen___tour');
     findButtonsMin = false;
@@ -3592,7 +3592,7 @@ function tourEnd(finished) {
     try { if (isMapFullscreen) exitMapFullscreen(); } catch (e) {}
     fsBgPanelOpen = !!(st.ui && st.ui.fsBgPanelOpen);
     if (st.ui) { tileGridExpanded = st.ui.tileGridExpanded; fsTopMin = st.ui.fsTopMin; fsFindMin = st.ui.fsFindMin; }
-    if (st.ui) { tracksPanelExpanded = st.ui.tracksPanelExpanded; findButtonsMin = st.ui.findButtonsMin; findsFilterExpanded = st.ui.findsFilterExpanded; newSurveyPanelOpen = st.ui.newSurveyPanelOpen; expandedFindIds = st.ui.expandedFindIds; routesPanelExpanded = !!st.ui.routesPanelExpanded; planRoutePanelExpanded = !!st.ui.planRoutePanelExpanded; routeRenameId = null; routeDeleteId = null; }
+    if (st.ui) { mapSearchOpen = !!st.ui.mapSearchOpen; mapCross = !!st.ui.mapCross; offlineSheetOpen = false; tracksPanelExpanded = st.ui.tracksPanelExpanded; findButtonsMin = st.ui.findButtonsMin; findsFilterExpanded = st.ui.findsFilterExpanded; newSurveyPanelOpen = st.ui.newSurveyPanelOpen; expandedFindIds = st.ui.expandedFindIds; routesPanelExpanded = !!st.ui.routesPanelExpanded; planRoutePanelExpanded = !!st.ui.planRoutePanelExpanded; routeRenameId = null; routeDeleteId = null; }
     exploreStakeBoxOpen = false;
     const el = document.getElementById('tour-layer'); if (el) el.remove();
     window.removeEventListener('resize', tourPlace); window.removeEventListener('scroll', tourPlace, true);
@@ -4006,12 +4006,12 @@ function renderHelpPage() {
       <!-- NAVIGATION -->
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-bars"></i> Navigation</h3>
-        <p class="text-sm text-gray-700 mb-2">The five tabs along the bottom (across the top on larger screens) are:</p>
+        <p class="text-sm text-gray-700 mb-2">The four tabs along the bottom (across the top on larger screens) are:</p>
         <div class="space-y-1 text-sm text-gray-700">
           <div><i class="fas fa-flag text-primary mr-2"></i><strong>Digs</strong> — start, open and manage your digs</div>
           <div><i class="fas fa-map-marked-alt text-primary mr-2"></i><strong>Map</strong> — field view, planned Routes, tracking, and Junk · Photo · Stake</div>
           <div><i class="fas fa-trophy text-primary mr-2"></i><strong>Finds</strong> — every find from every dig</div>
-          <div><i class="fas fa-binoculars text-primary mr-2"></i><strong>Explore</strong> — search a dig or place, look over maps and LiDAR, drop research stakes</div>
+          <div class="text-xs text-gray-500">Explore is now part of the Map: see “Searching and researching” below.</div>
           <div><i class="fas fa-ellipsis-h text-primary mr-2"></i><strong>More</strong> — Guided tours, Settings, Export &amp; Import, Current GPS, Help, and Contact us</div>
         </div>
         <p class="text-sm text-gray-700 mt-2">When you start Detekta within 1 km of your open dig, it opens straight onto the Map, ready to detect. Anywhere else, it opens on the tab you last used. If you tap something before the GPS has found you, it stays where you are.</p>
@@ -4103,7 +4103,7 @@ function renderHelpPage() {
         <p class="text-sm text-gray-700 mb-2">Below the map, open <strong>Routes for this dig</strong>, just after <strong>Tracks for this dig</strong>, then <strong>Plan a route</strong>. Give it a name and colour if you like. If you leave the name blank, Detekta calls it <strong>Route 1</strong>, <strong>Route 2</strong>, and so on in that dig. Tap <strong>Design route on map</strong>, then tap the map to add points. Straight dashed lines join them and the distance is shown as you work.</p>
         <p class="text-sm text-gray-700 mb-2">Tap a numbered point to select it; it turns orange. Drag it to move it. Drag a <strong>+</strong> splitter in the middle of a line to break that line into two and bend it. Designing or editing keeps your map lock choice. With the map locked it cannot move or zoom, but taps still add points and dragging a point or splitter still moves it. With the map unlocked, dragging a point or splitter moves that point, dragging empty map moves the map, and two fingers pinch to zoom. The padlock still works while designing. The toolbar under the map has <strong>Undo</strong>, <strong>Last</strong>, <strong>Point</strong>, <strong>Clear</strong>, <strong>Cancel</strong> and <strong>Save route</strong>. In full screen the same toolbar sits above Log a find.</p>
         <p class="text-sm text-gray-700 mb-2">Each saved route can be shown or hidden, tapped to centre it, followed, edited, renamed or deleted. Delete asks inside the route card, not in a pop-up. While you edit a route’s points, its old saved line is hidden so you only see the line you are changing. Cancel puts the old line back exactly. Save replaces it once.</p>
-        <p class="text-sm text-gray-700 mb-3">Tap <strong>Follow route</strong> to start ordinary tracking in the open dig. Detekta creates a normal Track linked to the route, while the dashed route stays ready to use again. <strong>Reverse</strong> follows from the finish end. While following, Detekta shows the route name, distance remaining and how far you are from the line when GPS is available. Stop or finish tracking to end following; the Route remains. Finds and stakes you log belong to the dig and Track as usual, not to the planned Route. Routes also show read-only in Explore; design and follow them from the Map.</p>
+        <p class="text-sm text-gray-700 mb-3">Tap <strong>Follow route</strong> to start ordinary tracking in the open dig. Detekta creates a normal Track linked to the route, while the dashed route stays ready to use again. <strong>Reverse</strong> follows from the finish end. While following, Detekta shows the route name, distance remaining and how far you are from the line when GPS is available. Stop or finish tracking to end following; the Route remains. Finds and stakes you log belong to the dig and Track as usual, not to the planned Route. With no dig open, the whole map shows routes too, but only to look at.</p>
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Tracking</p>
@@ -4166,12 +4166,12 @@ function renderHelpPage() {
 
       <!-- EXPLORE -->
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
-        <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-binoculars"></i> Explore</h3>
-        <p class="text-sm text-gray-700 mb-2">Explore is for looking at maps and planning where to detect. Tapping the <strong>Explore</strong> tab starts where the Map is showing. Search for a <strong>dig, place, grid reference, or latitude and longitude</strong>. The search box says “Dig, place, grid ref or lat, lon”.</p>
-        <p class="text-sm text-gray-700 mb-2">Choose <strong>Outdoor</strong>, <strong>Satellite</strong> or <strong>Old map</strong> as the background. The <strong>LiDAR</strong> slider along the bottom fades LiDAR over the background, so you can compare the shape of the ground with hedges, paths and old boundaries.</p>
-        <p class="text-sm text-gray-700 mb-2">Explore shows finds, stakes, tracks and dashed planned Routes from your digs. Routes are read-only here; design and follow them from the Map. Items from the open dig are shown at full strength. Items from other digs are smaller and faded. Open-dig grids are shown so you can look at them; move or turn a grid on the Map tab.</p>
-        <p class="text-sm text-gray-700 mb-2"><strong>Offline maps.</strong> Tap <strong>Offline maps</strong> in Explore to save the area on screen — the <strong>Outdoor</strong> map, its street names and place names — so it works with no signal, on the Map and in Explore. You can also let Detekta save the area around you automatically when there is signal, and remove saved areas you no longer need. Only the Outdoor map is saved: <strong>Satellite, LiDAR and Old map are not bulk-downloaded</strong>, so for ground you have not saved they still need signal (pictures you have already viewed may show from the ordinary cache). Scheduled Monument red areas you have already viewed are kept on the phone as before; new ground still needs signal the first time. Place search uses saved names with no signal; grid references and coordinates always work.</p>
-        <p class="text-sm text-gray-700 mb-2">The red cross in the middle marks the exact spot. Tap the purple <strong>stake</strong> button to save a stake there straight away. It is named Stake 1, Stake 2 and so on. A short bar lets you name it or undo it. Near your open dig, it goes into that dig. Farther away, it goes into a research dig for that place. <strong>Press and hold</strong> the stake button if you want to choose the name and dig yourself.</p>
+        <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-search-location"></i> Searching and researching</h3>
+        <p class="text-sm text-gray-700 mb-2"><strong>Search</strong>, above the map, finds a town, street, postcode, grid reference or coordinates, and your own digs, and the finds and stakes in the open dig. The map moves there and a red cross marks the spot. Choosing another dig opens it.</p>
+        <p class="text-sm text-gray-700 mb-2"><strong>Coordinates</strong>, under the map, puts a red cross in the middle and shows that spot's position. Drag the map to move the spot under the cross. In full screen, it is the red plus on the left.</p>
+        <p class="text-sm text-gray-700 mb-2"><strong>With no dig open</strong>, the Map tab shows the whole map, with the finds, stakes, tracks and planned routes from all your digs. Search is at the top, the cross is always there, and the <strong>LiDAR</strong> slider along the bottom fades LiDAR over the background. To track, log finds or design routes, open a dig.</p>
+        <p class="text-sm text-gray-700 mb-2"><strong>Offline maps.</strong> Tap <strong>Offline maps</strong>, under the map, to save the area on screen — the <strong>Outdoor</strong> map, its street names and place names — so it works with no signal. You can also let Detekta save the area around you automatically when there is signal, and remove saved areas you no longer need. Only the Outdoor map is saved: <strong>Satellite, LiDAR and Old map are not bulk-downloaded</strong>, so for ground you have not saved they still need signal (pictures you have already viewed may show from the ordinary cache). Scheduled Monument red areas you have already viewed are kept on the phone as before; new ground still needs signal the first time. Place search uses saved names with no signal; grid references and coordinates always work.</p>
+        <p class="text-sm text-gray-700 mb-2"><strong>Stake here</strong> saves a stake at the cross straight away. It is named Stake 1, Stake 2 and so on, and a short bar lets you name it or undo it. Near your open dig, it goes into that dig. Farther away, it goes into a research dig for that place. With no dig open, <strong>press and hold</strong> the purple stake button to choose the name and the dig yourself.</p>
         <p class="text-sm text-gray-700 mb-2">Tap a stake or find to see its details. A find card has <strong>Open in Finds</strong>. Scheduled Monuments can be shown in red; tapping one opens its name and official list entry.</p>
         <p class="text-sm text-gray-700">Full screen hides the top and bottom bars. The padlock locks or unlocks the map, and the phone button is <strong>Pocket lock</strong>.</p>
       </div>
@@ -4179,14 +4179,14 @@ function renderHelpPage() {
       <!-- COPY COORDINATES -->
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-copy"></i> Copying a position</h3>
-        <p class="text-sm text-gray-700">Wherever a position is shown — a pin's card, a find, your current GPS, Explore's cross — tap the <i class="fas fa-copy"></i> chip to copy it. The first chip copies the coordinates (e.g. <em>50.338840, -5.142500</em>), which you can paste into What3words or most other map apps; the second copies the grid reference (Ordnance Survey in Great Britain, Irish Grid in Northern Ireland and Ireland; none in other countries). The blue <i class="fas fa-map-marked-alt"></i> <strong>Google Maps</strong> button opens Google Maps on that spot (the Google Maps app if you have it) — for directions, Street View or sharing. It needs a signal, and only that one position goes to Google, only when you tap it.</p>
+        <p class="text-sm text-gray-700">Wherever a position is shown — a pin's card, a find, your current GPS, the red cross — tap the <i class="fas fa-copy"></i> chip to copy it. The first chip copies the coordinates (e.g. <em>50.338840, -5.142500</em>), which you can paste into What3words or most other map apps; the second copies the grid reference (Ordnance Survey in Great Britain, Irish Grid in Northern Ireland and Ireland; none in other countries). The blue <i class="fas fa-map-marked-alt"></i> <strong>Google Maps</strong> button opens Google Maps on that spot (the Google Maps app if you have it) — for directions, Street View or sharing. It needs a signal, and only that one position goes to Google, only when you tap it.</p>
       </div>
 
       <!-- SCHEDULED MONUMENTS -->
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-ban"></i> Scheduled Monuments</h3>
-        <p class="text-sm text-gray-700 mb-2">Scheduled Monuments in England are shown as <strong style="color:#b91c1c;">red areas</strong> on the Map and in Explore, wherever you move the map to. Zoom in if you cannot see them: the red areas are hidden when the map is zoomed far out, so they do not cover the whole map. On the Map they are drawn on the map background, including Plain, so a phone that cannot show map backgrounds cannot show the red areas there, but the red warning still works. Detecting on one without consent is a criminal offence. If your position is inside one, the Map shows a red warning; in Explore, the readout tells you when the cross is on one, and you are warned if you drop a stake there. Tap a red area on the Map or in Explore for its name and the official list entry.</p>
-        <p class="text-sm text-gray-700">The boundaries come from Historic England's National Heritage List and are kept on your phone once you have viewed an area, so they still show without signal. They are for guidance only — always check the official list, and get the landowner's permission. Wales and Scotland are not covered yet. Switch them off under Map layers or with the <i class="fas fa-ban"></i> button in Explore.</p>
+        <p class="text-sm text-gray-700 mb-2">Scheduled Monuments in England are shown as <strong style="color:#b91c1c;">red areas</strong> on the Map, wherever you move it to. Zoom in if you cannot see them: the red areas are hidden when the map is zoomed far out, so they do not cover the whole map. On the Map they are drawn on the map background, including Plain, so a phone that cannot show map backgrounds cannot show the red areas there, but the red warning still works. Detecting on one without consent is a criminal offence. If your position is inside one, the Map shows a red warning; with the red cross showing, its readout tells you when the cross is on one, and you are warned if you drop a stake there. Tap a red area for its name and the official list entry.</p>
+        <p class="text-sm text-gray-700">The boundaries come from Historic England's National Heritage List and are kept on your phone once you have viewed an area, so they still show without signal. They are for guidance only — always check the official list, and get the landowner's permission. Wales and Scotland are not covered yet. Switch them off under Map layers or with the <i class="fas fa-ban"></i> button on the map.</p>
       </div>
 
       <!-- BRIGHT SUNLIGHT -->
@@ -4289,8 +4289,8 @@ function renderHelpPage() {
           <div><strong>About</strong> — the app name, version and build date, with <strong>Privacy &amp; Legal</strong>.</div>
           <div><strong>Tracking</strong> — keep the screen on while tracking; pocket lock after 30 seconds without a touch; buzz during the pocket-lock countdown; and stop tracking when you drive off.</div>
           <div><strong>Backups</strong> — back up automatically when closing a dig.</div>
-          <div><strong>Map region</strong> — fix the country or region used for Old map and LiDAR if Detekta chooses the wrong one. <strong>Check map sources</strong> tests the sources for the place Explore was last showing.</div>
-          <div><strong>Map backgrounds</strong> — add your own free MapTiler key for Satellite and Old map, and clear saved map pictures. Clearing those does not remove offline areas you saved in Explore.</div>
+          <div><strong>Map region</strong> — fix the country or region used for Old map and LiDAR if Detekta chooses the wrong one. <strong>Check map sources</strong> tests the sources for the place the whole map (no dig open) was last showing.</div>
+          <div><strong>Map backgrounds</strong> — add your own free MapTiler key for Satellite and Old map, and clear saved map pictures. Clearing those does not remove the offline areas you have saved.</div>
           <div><strong>GPS</strong> — start or stop GPS by hand if it stops responding during tracking.</div>
           <div><strong>Danger Zone</strong> — maintenance and deleting data. Maintenance permanently removes digs, finds, routes and tracks that are already deleted. It never deletes photo copies in Downloads/Detekta. <strong>Unattached photos</strong> shows photos that no longer belong to anything: look at each one, then attach it to something or delete it. <strong>Reset ALL Local Data</strong> permanently deletes every dig, find, stake, route, track and photo stored in Detekta on this device, so export everything important first.</div>
         </div>
@@ -4319,7 +4319,7 @@ function renderHelpPage() {
         <div class="space-y-3 text-sm text-gray-700">
           <div class="flex gap-3 items-start">
             <span class="flex-none w-6 h-6 rounded-full bg-blue-700 text-white text-xs font-bold flex items-center justify-center mt-0.5">1</span>
-            <div><strong>Set up your profile.</strong> Go to Settings and tap Edit Profile. Enter your name, NCMD membership number, and detector model if you want them on photo stamps and reports. <em>Optional:</em> before you go, use <strong>Explore</strong> to look over the site on LiDAR and the old maps, check for Scheduled Monuments, and drop research stakes on anything interesting.</div>
+            <div><strong>Set up your profile.</strong> Go to Settings and tap Edit Profile. Enter your name, NCMD membership number, and detector model if you want them on photo stamps and reports. <em>Optional:</em> before you go, search for the site on the <strong>Map</strong> to look it over on LiDAR and the old maps, check for Scheduled Monuments, and drop research stakes on anything interesting.</div>
           </div>
           <div class="flex gap-3 items-start">
             <span class="flex-none w-6 h-6 rounded-full bg-blue-700 text-white text-xs font-bold flex items-center justify-center mt-0.5">2</span>
@@ -4393,7 +4393,7 @@ function renderHelpPage() {
         <p class="text-sm font-bold text-gray-700 mb-1">Local storage &amp; data security</p>
         <p class="text-sm text-gray-700 mb-3">Detekta has no account and no server of its own, and it does not collect your data. All digs, finds, stakes, routes, tracks, and photos are stored only on your device using your browser's local storage and IndexedDB, and never leave it unless you choose to export or share them.</p>
          <p class="text-sm text-gray-700 mb-3">If you set up the backup folder, copies of your photos, backups and Detekta's log are kept in Downloads/Detekta on your phone. The log records what you do in Detekta, including dig names, places and find descriptions. It stays on your phone unless you send it.</p>
-        <p class="text-sm text-gray-700 mb-3"><strong>Map services.</strong> When you use them, Detekta asks these services for map pictures or information about the area you are looking at: <strong>MapTiler</strong> (Satellite and Old map backgrounds, including in Explore, with the National Library of Scotland), <strong>OpenFreeMap</strong> (Outdoor, including in Explore), the <strong>Environment Agency</strong> (LiDAR), <strong>Historic England</strong> (Scheduled Monuments) and <strong>OpenStreetMap Nominatim</strong> (place search — the words you type). Like any website, they see your device's internet address and which area is being viewed. Your digs, finds, routes and positions are never sent to them. Choose Plain and switch off Scheduled Monuments to use none of them. You are responsible for making regular backups and for the security of any exported files.</p>
+        <p class="text-sm text-gray-700 mb-3"><strong>Map services.</strong> When you use them, Detekta asks these services for map pictures or information about the area you are looking at: <strong>MapTiler</strong> (Satellite and Old map backgrounds, with the National Library of Scotland), <strong>OpenFreeMap</strong> (Outdoor), the <strong>Environment Agency</strong> (LiDAR), <strong>Historic England</strong> (Scheduled Monuments) and <strong>OpenStreetMap Nominatim</strong> (place search — the words you type). Like any website, they see your device's internet address and which area is being viewed. Your digs, finds, routes and positions are never sent to them. Choose Plain and switch off Scheduled Monuments to use none of them. You are responsible for making regular backups and for the security of any exported files.</p>
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Disclaimer</p>
@@ -10108,6 +10108,14 @@ function dkRemoveDemo() {
 
         /** Renders the current page content into the main container. */
         function render() {
+    // V3.102 (as Trekta V2.082): search, map and Explore on one screen. With a dig open, the Map is that dig's map; with none
+    // open it is the whole map with every dig on it (renderExplorePage), to search, research and put in stakes.
+    if (_dataIdbReady && !tourState) {
+        const anyOpen = !!getOpenSurveyOrNull();
+        if (currentPage === 'Explore' && anyOpen) { stopExploreGps(); currentPage = 'Compass'; }
+        else if (currentPage === 'Compass' && !anyOpen) { if (isMapFullscreen) { isMapFullscreen = false; fsBgPanelOpen = false; setTimeout(fsDisarmBack, 0); } currentPage = 'Explore'; }
+    }
+    if (currentPage !== 'Compass') { mapCross = false; mapSearchOpen = false; }
     try { if (!tourActive()) localStorage.setItem('detekta_last_tab', getNavTabForPage(currentPage)); } catch (e) {}   // V3.46
     if (typeof exploreFullscreen !== 'undefined' && exploreFullscreen && currentPage !== 'Explore') exitExploreFullscreen(false);
             const appContent = document.getElementById('app-content');
@@ -10220,7 +10228,7 @@ switch (currentPage) {
                     </div>` + contentHtml;
             }
             if (currentPage === 'PlaceMap') {
-                const back = ({ Home: 'Digs', Finds: 'Finds', Compass: 'Map', Explore: 'Explore', More: 'More' })[placeMapReturnPage] || 'Back';
+                const back = ({ Home: 'Digs', Finds: 'Finds', Compass: 'Map', Explore: 'Map', More: 'More' })[placeMapReturnPage] || 'Back';
                 contentHtml = `
                     <div class="px-4 pt-3">
                         <button type="button" onclick="leavePlaceMap()"
@@ -16631,6 +16639,7 @@ function mapCtlColumnHtml(full) {
     const col = (side, inner) => `<div class="flex flex-col" style="gap:6px;${full ? 'pointer-events:auto;' : `position:absolute;${side}:8px;top:8px;`}z-index:5;">${inner}</div>`;
     const left = col('left', `
         ${lockCtlHtml(sz)}
+        ${full ? ctlBtnHtml('mapCrossSet(!mapCross)', '<i class="fas fa-plus" style="color:#dc2626;"></i>', 'Coordinates', false, sz) : ''}
         ${mapRotateBtnHtml('')}
         ${gridAdjustBtnHtml('')}`);
     const right = col('right', `
@@ -16701,11 +16710,14 @@ function renderFullscreenMapHtml(openSurvey, pointsForPlot) {
             ${mapCtlColumnHtml(true)}
         </div>
 
+        ${mapCross ? MAP_CROSS_HTML : ''}
         <!-- Bottom: route design/following, then logging -->
         <div style="position:absolute;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:5;">
             ${routeDesign ? `<div class="rounded-xl overflow-hidden shadow-lg mb-2">${routeDesignToolbarHtml()}</div>` : routeFollowStatusHtml()}
             ${gridAdjusting
                 ? `${gridFineButtonsHtml()}${gridAdjustBarHtml()}`
+                : mapCross && !routeDesign
+                ? `<div class="fs-panel rounded-xl p-3">${mapCrossPanelHtml()}</div>`
                 : fsFindMin
                 ? `<div class="fs-panel rounded-xl px-3 py-1 flex items-center gap-2 cursor-pointer select-none" onclick="setFsFindMin(false)" title="Show the find buttons">
                        <i class="fas fa-camera"></i><span class="flex-1 text-sm font-bold">Log a find</span>
@@ -16989,6 +17001,7 @@ function buttonTipText(b) {
         [/exitMapFullscreen/, () => "Leave full screen."],
         [/resetMapView|fsFitAll/, () => "Fit everything: the dig's finds, stakes, routes and tracks, and you if your blue dot is showing."],
         [/^toggle-gps-btn$|toggleGps|toggleUserPosition/, () => "Show or hide your position, the blue dot."],
+        [/mapCrossSet/, () => "Coordinates: a red cross in the middle of the map, to read a spot's position or put a stake there."],
         [/mapGoToMe|exploreGoToMe/, () => "Go to my position."],
         [/setShowMonuments/, () => "Scheduled Monuments: show or hide them. Red means they are showing."],
         [/toggleFsBgPanel/, () => "Map background: choose the map underneath."],
@@ -19454,6 +19467,7 @@ try {
 
 /** Re-render the Compass page if it is the active page. */
 function rerenderCompassIfActive() {
+    if (document.activeElement && document.activeElement.id === 'map-search-input') return;   // V3.102: you are typing
     if (typeof stakeRenameId !== 'undefined' && stakeRenameId !== null) return;
     if (typeof stakeDeleteId !== 'undefined' && stakeDeleteId !== null) return;
     if (typeof routeRenameId !== 'undefined' && routeRenameId !== null) return;
@@ -19486,6 +19500,132 @@ function zoomMapOut(event) {
     if (event) { event.preventDefault(); event.stopPropagation(); }
     mapZoom = Math.max(getMapZoomMin(), mapZoom / 1.25);
     rerenderCompassIfActive();
+}
+
+// =====================================================================
+// V3.102, as in Trekta V2.082: search, map and Explore on one screen. Search is above the map; Coordinates (the red cross, with
+// Stake here) and Offline maps are under it. With no dig open, the Map tab is the whole map instead (see render).
+// =====================================================================
+let mapSearchOpen = false, mapSearchText = '', mapSearchBusy = false, mapSearchSay = '', mapSearchHits = null, mapSearchTurn = 0;
+let mapCross = false;
+/** The middle of the map on screen, and what it covers: the dig's map, or the whole map with no dig open. */
+function mapViewNow() {
+    try {
+        if (currentPage === 'Explore') {
+            if (!exploreMap) return null;
+            const c = exploreMap.getCenter(), b = exploreMap.getBounds();
+            return { lat: c.lat, lon: c.lng, bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] };
+        }
+        const el = document.getElementById('target-map-container');
+        if (currentPage !== 'Compass' || !el || !bgMapView || bgMapView.containerId !== 'target-map-container') return null;
+        const v = bgMapView.getCentreAndScale(el.clientWidth); if (!v || !isFinite(v.lat) || !isFinite(v.lon)) return null;
+        const dy = el.clientHeight / 2 * v.metresPerPixel / 110574, dx = el.clientWidth / 2 * v.metresPerPixel / (111320 * Math.cos(v.lat * Math.PI / 180));
+        return { lat: v.lat, lon: v.lon, bbox: [v.lon - dx, v.lat - dy, v.lon + dx, v.lat + dy] };
+    } catch (e) { return null; }
+}
+/** Moves the dig's map. across: metres from side to side; or a box [west, south, east, north] to fit. */
+function mapGoTo(lat, lon, across, box) {
+    const open = getOpenSurveyOrNull(); if (!open) return;
+    const width = Math.max(280, mapWidthEstimate());
+    if (box && box.every(isFinite)) {
+        const el = document.getElementById('target-map-container'), shape = el && el.clientWidth ? el.clientHeight / el.clientWidth : 1;
+        lat = (box[1] + box[3]) / 2; lon = (box[0] + box[2]) / 2;
+        across = Math.max((box[2] - box[0]) * 111320 * Math.cos(lat * Math.PI / 180), (box[3] - box[1]) * 110574 / shape) * 1.1;
+    }
+    pendingMapView = null;
+    mapViewAnchor = { lat, lon, metresPerPixel: Math.max(40, across || 300) / width, digId: String(open.id), fit: false, span: 0 };
+    rerenderCompassIfActive();
+}
+function mapSearchHtml() {
+    const card = 'bg-white rounded-xl shadow-sm border border-gray-200 mb-3 overflow-hidden';
+    const head = `<div class="px-4 py-3 ${mapSearchOpen ? 'border-b border-gray-100' : ''} flex items-center justify-between cursor-pointer select-none" id="map-find-head" role="button" aria-expanded="${mapSearchOpen}" onclick="mapSearchShow(${!mapSearchOpen})"><span class="text-xl font-semibold text-gray-700 flex items-center gap-2"><i class="fas fa-search text-primary"></i>Search</span><i class="fas ${mapSearchOpen ? 'fa-chevron-up' : 'fa-chevron-down'} text-gray-400"></i></div>`;
+    if (!mapSearchOpen) return `<div id="map-find" class="${card}">${head}</div>`;
+    const hits = (mapSearchHits || []).map((h, i) => `<button type="button" onclick="mapSearchGo(${i})" class="w-full text-left rounded-lg mb-2" style="border:2px solid ${h.own || h.digId ? '#92400e' : '#0369a1'};background:${h.own || h.digId ? '#fef3c7' : '#f0f9ff'};padding:8px 12px;min-height:46px;"><span class="block text-sm font-bold text-gray-900" style="overflow-wrap:anywhere;">${escapeHtml(h.name)}</span><span class="block text-xs text-gray-700">${escapeHtml(h.detail || '')}</span></button>`).join('');
+    return `<div id="map-find" class="${card}">${head}<div class="p-4">
+        <label for="map-search-input" class="block text-sm font-bold text-gray-700 mb-1">Find a place, a dig or one of your finds</label>
+        <input id="map-search-input" type="text" value="${escapeHtml(mapSearchText)}" placeholder="Such as Portreath or SW 654 453" autocomplete="off" enterkeyhint="search" oninput="mapSearchText=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();mapSearch()}" class="w-full border border-gray-300 rounded-lg p-3" style="font-size:16px;">
+        <button type="button" id="map-search-go" onclick="mapSearch()" class="w-full rounded-xl font-bold mt-3" style="min-height:50px;font-size:17px;background:#15803d;color:#fff;"><i class="fas ${mapSearchBusy ? 'fa-spinner fa-spin' : 'fa-search'} mr-2"></i>${mapSearchBusy ? 'Looking…' : 'Search'}</button>
+        ${mapSearchSay ? `<p class="text-sm font-bold mt-2" style="color:#b91c1c;">${escapeHtml(mapSearchSay)}</p>` : ''}
+        ${hits ? `<div id="map-search-hits" class="mt-3"><p class="text-sm font-bold text-gray-700 mb-1">Which one?</p>${hits}</div>` : `<p class="text-xs text-gray-500 mt-2">A town, street, postcode, grid reference or coordinates; or the name of a dig, or a find or stake in this dig.</p>`}
+    </div></div>`;
+}
+function mapSearchDraw() { const e = document.getElementById('map-find'); if (e) e.outerHTML = mapSearchHtml(); }
+function mapSearchShow(on) { mapSearchOpen = on; mapSearchSay = ''; mapSearchHits = null; mapSearchBusy = false; mapSearchTurn++; mapSearchDraw(); }
+function mapSearchOwn(q) {
+    const open = getOpenSurveyOrNull(), want = offlineNorm(q); if (!open) return [];
+    const mine = (o, what) => { const c = parseLatLonStr(o.coordinates), name = String(o.description || o.type || ''); return c && offlineNorm(name).includes(want) ? { own: true, name, detail: what + ' in this dig', lat: c.lat, lon: c.lon, across: 80 } : null; };
+    return (finds || []).filter(f => f && !f.deleted && String(f.surveyId) === String(open.id)).map(f => mine(f, 'Find')).concat(getSurveyStakesOnly(open).map(t => mine(t, 'Stake'))).filter(Boolean).slice(0, 8)
+        .concat(exploreDigList(q).filter(d => String(d.digId) !== String(open.id)).slice(0, 6).map(d => ({ digId: d.digId, name: d.name, detail: 'Open this dig' })));
+}
+async function mapSearch() {
+    const q = mapSearchText.trim(), turn = ++mapSearchTurn; mapSearchSay = ''; mapSearchHits = null;
+    if (!q) { mapSearchSay = 'Type a place, a dig, a grid reference or coordinates first.'; mapSearchDraw(); return; }
+    try { if (document.activeElement) document.activeElement.blur(); } catch (e) {}
+    const ie = OSGB.parseGridRef(q) ? null : IRISH_GRID.parseGridRef(q), g = ie || OSGB.parseGridRef(q);
+    if (g) { const ll = (ie ? IRISH_GRID : OSGB).enToWgs84(g[0], g[1]); mapSpot({ name: q.toUpperCase(), lat: ll[0], lon: ll[1], across: g[2] >= 1000 ? 3000 : g[2] >= 100 ? 600 : 200 }); return; }
+    const c = parseCoordinateText(q); if (c) { mapSpot({ name: '', lat: c.lat, lon: c.lon, across: 300 }); return; }
+    const at = mapViewNow(), out = mapSearchOwn(q), seen = new Set();
+    const add = h => { const k = offlineNorm(h.name) + '|' + h.lat.toFixed(1) + '|' + h.lon.toFixed(1); if (seen.has(k)) return; seen.add(k); out.push(h); };
+    const saved = () => offlineSearchNames(q, at).slice(0, navigator.onLine === false ? 8 : 3).forEach(h => add(Object.assign({ across: 1200 }, h)));
+    try { saved(); } catch (e) { console.warn('Saved names', e); }
+    if (navigator.onLine !== false) {
+        mapSearchHits = out.slice(); mapSearchBusy = true; mapSearchDraw();
+        try {
+            const vb = at ? '&viewbox=' + [at.bbox[0], at.bbox[3], at.bbox[2], at.bbox[1]].map(v => v.toFixed(3)).join(',') : '';
+            const res = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6' + vb + '&q=' + encodeURIComponent(q), { headers: { 'Accept': 'application/json' } }), list = res.ok ? await res.json() : [];
+            (Array.isArray(list) ? list : []).forEach(x => { const b = Array.isArray(x.boundingbox) ? x.boundingbox.map(Number) : null, h = { name: x.name || String(x.display_name || '').split(',')[0], detail: String(x.display_name || ''), lat: Number(x.lat), lon: Number(x.lon), across: 1200, box: b && b.length === 4 && b.every(isFinite) ? [b[2], b[0], b[3], b[1]] : null }; if (isFinite(h.lat) && isFinite(h.lon)) add(h); });
+        } catch (e) { if (!out.length) mapSearchSay = 'Could not look that up: it needs an internet connection. Your own digs and finds, saved names, grid references and coordinates work without one.'; }
+        if (turn !== mapSearchTurn) return;
+        mapSearchBusy = false;
+    }
+    if (out.length === 1 && !out[0].digId) { mapSpot(out[0]); return; }
+    mapSearchHits = out.length ? out : null;
+    if (!out.length && !mapSearchSay) mapSearchSay = navigator.onLine === false ? 'No saved names match. With no internet connection, search finds your own digs and finds, and places in areas you have saved or looked at.' : 'Nothing found with that name. Check the spelling, or try a grid reference.';
+    mapSearchDraw();
+}
+async function mapSearchGo(i) {
+    const h = mapSearchHits && mapSearchHits[i]; if (!h) return;
+    if (!h.digId) { mapSpot(h); return; }
+    mapSearchShow(false); mapCross = false;
+    await openSurvey(h.digId);           // offers to back up the open dig first
+    const now = getOpenSurveyOrNull(); if (now && String(now.id) === String(h.digId)) { currentPage = 'Compass'; mapSearchText = ''; render(); window.scrollTo(0, 0); }
+}
+/** Shows a spot. The cross marks it, ready for Stake here, unless it is one of your own. */
+function mapSpot(h) {
+    mapSearchTurn++; mapSearchOpen = false; mapSearchHits = null; mapSearchBusy = false; mapSearchSay = ''; offlineSheetOpen = false;
+    mapCross = !h.own;
+    if (!h.own) { exploreLastPlace = h.name || ''; exploreLastPlaceAt = { lat: h.lat, lon: h.lon }; }   // names a research dig made there
+    const b = h.box, far = b && Math.max((b[3] - b[1]) * 110574, (b[2] - b[0]) * 111320 * Math.cos(h.lat * Math.PI / 180));
+    mapGoTo(h.lat, h.lon, b && far > 200 ? Math.min(60000, far * 1.1) : h.across);   // the place itself in the middle, under the cross
+    setTimeout(() => { mapCrossReadout(); const el = document.getElementById('target-map-container'); if (el && !isMapFullscreen) window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - 12) }); }, 120);
+}
+/* ---- Coordinates: the red cross ---- */
+const MAP_CROSS_HTML = '<div id="map-cross" style="position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;pointer-events:none;z-index:4;"><div style="position:absolute;left:21px;top:0;width:2px;height:44px;background:#dc2626;box-shadow:0 0 0 1px #fff;"></div><div style="position:absolute;top:21px;left:0;height:2px;width:44px;background:#dc2626;box-shadow:0 0 0 1px #fff;"></div></div>';
+function mapCrossSet(on) { mapCross = !!on; offlineSheetOpen = false; rerenderCompassIfActive(); setTimeout(mapCrossReadout, 60); }
+function mapCrossReadout() {
+    if (!mapCross) return; const el = document.getElementById('map-cross-readout'); if (!el) return;
+    const v = mapViewNow(); if (!v) return;
+    const sm = isShowMonuments() ? monumentAt(v.lat, v.lon) : null;
+    const html = renderCopyCoordsHtml(v.lat, v.lon) + (sm ? '<span class="block font-bold" style="color:#b91c1c;margin-top:6px;"><i class="fas fa-ban mr-1"></i>Scheduled Monument</span>' : '');
+    if (el._was !== html) { el._was = html; el.innerHTML = html; mapCrossWas = html; }
+}
+let mapCrossWas = '';
+setInterval(() => { if (mapCross && currentPage === 'Compass') mapCrossReadout(); }, 300);
+function mapCrossPanelHtml() {
+    return `<div id="map-cross-panel">${mapLocked ? '<p class="text-sm font-semibold text-gray-800 mb-2">The map is locked: tap the padlock to move it.</p>' : ''}
+        <div id="map-cross-readout" class="text-sm text-gray-900 mb-2">${mapCrossWas || '—'}</div>
+        <div class="flex gap-2"><button type="button" id="map-stake-here" onclick="exploreQuickStake()" class="h-11 rounded-xl font-bold shadow bg-purple-600 text-white text-sm" style="flex:1.7 1 0;min-width:0;"><i class="fas fa-map-marker-alt mr-2"></i>Stake here</button>
+        <button type="button" onclick="mapCrossSet(false)" class="flex-1 h-11 rounded-xl font-bold shadow bg-gray-200 text-gray-800 text-sm">Close</button></div></div>`;
+}
+/** Under the map: Coordinates and Offline maps, or the cross's own panel. */
+function mapToolsHtml() {
+    if (routeDesign || gridAdjusting) return '';
+    const box = h => `<div class="bg-white rounded-xl shadow-sm border border-gray-200 mb-2 p-3">${h}</div>`;
+    if (mapCross) return box(mapCrossPanelHtml());
+    const b = 'class="flex-1 rounded-xl font-bold text-sm" style="min-height:44px;border:2px solid #0369a1;';
+    return box(`<div class="flex gap-2" id="map-tools"><button type="button" id="map-coords-btn" onclick="mapCrossSet(true)" ${b}background:#fff;color:#075985;"><i class="fas fa-plus mr-2" style="color:#dc2626;"></i>Coordinates</button>
+        <button type="button" id="map-offline-btn" aria-expanded="${offlineSheetOpen}" onclick="offlineSheetOpen=!offlineSheetOpen;rerenderCompassIfActive()" ${b}${offlineSheetOpen ? 'background:#0369a1;color:#fff;' : 'background:#fff;color:#075985;'}"><i class="fas fa-download mr-2"></i>Offline maps</button></div>
+        ${offlineSheetOpen ? `<div class="mt-3" id="map-offline">${offlineSheetHtml()}</div>` : ''}`);
 }
 
 /** V3.100, as in Trekta: moves the map to where you are, once. Works with the map locked. */
@@ -20601,7 +20741,7 @@ async function checkMapSources() {
         }
     }
     const icon = { ok: '<i class="fas fa-check-circle text-green-600"></i>', bad: '<i class="fas fa-times-circle text-red-600"></i>', none: '<i class="fas fa-minus-circle text-gray-400"></i>' };
-    out.innerHTML = `<p class="text-xs text-gray-500 mb-1">At ${v.lat.toFixed(4)}, ${v.lon.toFixed(4)} (where Explore was last) · ${escapeHtml(area ? MAP_AREA_NAMES[area] : 'no special maps for this area yet')}</p>`
+    out.innerHTML = `<p class="text-xs text-gray-500 mb-1">At ${v.lat.toFixed(4)}, ${v.lon.toFixed(4)} (where the whole map was last) · ${escapeHtml(area ? MAP_AREA_NAMES[area] : 'no special maps for this area yet')}</p>`
         + rows.map(r => `<div class="flex items-start gap-2 text-sm py-0.5">${icon[r[1]]}<span><strong>${escapeHtml(r[0])}</strong> — ${escapeHtml(r[2])}</span></div>`).join('')
         ;
 }
@@ -21180,12 +21320,12 @@ function renderMapRegionSettingsHtml() {
     return `
             <div class="mt-6 border-t border-gray-200 pt-5">
                 <h3 class="text-lg font-semibold text-gray-700 mb-2">Map region</h3>
-                <p class="text-sm text-gray-600 mb-2">LiDAR and the old map come from different services in different countries. <strong>Automatic</strong> picks them from where the map is looking (on the Map tab or in Explore). Fix a region only if the automatic choice is wrong, for example right on a border.</p>
+                <p class="text-sm text-gray-600 mb-2">LiDAR and the old map come from different services in different countries. <strong>Automatic</strong> picks them from where the map is looking (on the Map tab). Fix a region only if the automatic choice is wrong, for example right on a border.</p>
                 <select id="map-region-select" onchange="setMapRegionSetting(this.value)" class="w-full px-3 py-2 rounded-lg border border-gray-300 mb-3 bg-white">
                     ${opt('auto', 'Automatic (where the map is)')}
                     ${Object.keys(MAP_AREA_NAMES).map(k => opt(k, MAP_AREA_NAMES[k])).join('')}
                 </select>
-                <p class="text-sm text-gray-600 mb-2"><strong>Check map sources</strong> tries one map picture from each source for the place Explore was last showing, and says which work. To test another country, search for a place there in Explore, then come back here.</p>
+                <p class="text-sm text-gray-600 mb-2"><strong>Check map sources</strong> tries one map picture from each source for the place the whole map was last showing, and says which work. To test another country, close your dig, search for a place there on the Map, then come back here.</p>
                 <button type="button" onclick="checkMapSources()" class="w-full py-2 rounded-lg bg-primary text-white font-bold mb-2"><i class="fas fa-stethoscope mr-1"></i>Check map sources</button>
                 <div id="map-source-check"></div>
             </div>`;
@@ -21484,7 +21624,7 @@ function digBoundsLatLon(dig) {
 function exploreShowBounds(b, quick) {
     if (!exploreMap || !b) return;
     const pad = 0.0004;   // a bit of a margin round the dig
-    exploreMap.fitBounds([[b.w - pad, b.s - pad], [b.e + pad, b.n + pad]], { padding: 50, maxZoom: 18, duration: quick ? 0 : 900 });
+    exploreMap.fitBounds([[b.w - pad, b.s - pad], [b.e + pad, b.n + pad]], { padding: 50, maxZoom: 18, duration: 0 });
 }
 function openExplore(fromPage) {
     exploreFromPage = fromPage || currentPage || 'Home';
@@ -21965,14 +22105,14 @@ async function exploreSearch(ev) {
         const [lat, lon] = (gIE ? IRISH_GRID : OSGB).enToWgs84(g[0], g[1]);
         const zoom = g[2] >= 1000 ? 14 : g[2] >= 100 ? 16 : 18;
         exploreResults = []; exploreLastPlace = q.toUpperCase(); exploreLastPlaceAt = { lat, lon };
-        render(); if (exploreMap) exploreMap.flyTo({ center: [lon, lat], zoom });
+        render(); if (exploreMap) exploreMap.jumpTo({ center: [lon, lat], zoom });
         return;
     }
     // 2. Coordinates
     const c = parseCoordinateText(q);
     if (c) {
         exploreResults = []; exploreLastPlace = '';
-        render(); if (exploreMap) exploreMap.flyTo({ center: [c.lon, c.lat], zoom: 17 });
+        render(); if (exploreMap) exploreMap.jumpTo({ center: [c.lon, c.lat], zoom: 17 });
         return;
     }
     // 3. Place name
@@ -22015,6 +22155,7 @@ function exploreShowDigList() {
     const list = exploreDigList('');
     if (!list.length) return;
     exploreResults = list; render();
+    const again = document.getElementById('explore-search-input'); if (again) again.focus({ preventScroll: true });   // V3.102: the redraw dropped the keyboard
 }
 function exploreGoToResult(i) {
     const r = exploreResults[i]; if (!r || !exploreMap) return;
@@ -22029,8 +22170,8 @@ function exploreGoToResult(i) {
     exploreResults = [];
     render();
     if (r.bbox && r.bbox.length === 4 && r.bbox.every(isFinite)) {
-        exploreMap.fitBounds([[r.bbox[2], r.bbox[0]], [r.bbox[3], r.bbox[1]]], { padding: 40, maxZoom: 16, duration: 1200 });
-    } else exploreMap.flyTo({ center: [r.lon, r.lat], zoom: 15 });
+        exploreMap.fitBounds([[r.bbox[2], r.bbox[0]], [r.bbox[3], r.bbox[1]]], { padding: 40, maxZoom: 16, duration: 0 });
+    } else exploreMap.jumpTo({ center: [r.lon, r.lat], zoom: 15 });
 }
 
 // ---- research stakes ----
@@ -22060,7 +22201,7 @@ function newResearchDig(place) {
     const now = Date.now();
     const dig = {
         id: generateId(), name: `${place} – research`, place, isResearch: true,
-        description: 'Research stakes added from Explore.', status: 'Active',
+        description: 'Research stakes added from the map.', status: 'Active',
         creationDate: now, dateLastChanged: now,
         permissionFrom: '', permissionType: '', permissionDateGranted: '', permissionExpiry: '', permissionNotes: '',
         areaType: '', landUseCurrent: '', soilType: '', groundCondition: '', mineralisationLevel: '',
@@ -22092,7 +22233,7 @@ function exploreSaveStake() {
         if (!dig) {
             dig = {
                 id: generateId(), name: `${place} – research`, place, isResearch: true,
-                description: 'Research stakes added from Explore.', status: 'Active',
+                description: 'Research stakes added from the map.', status: 'Active',
                 creationDate: now, dateLastChanged: now,
                 permissionFrom: '', permissionType: '', permissionDateGranted: '', permissionExpiry: '', permissionNotes: '',
                 areaType: '', landUseCurrent: '', soilType: '', groundCondition: '', mineralisationLevel: '',
@@ -22150,14 +22291,14 @@ function stakeBtnUp(e) {
     if (!stakeHoldFired) exploreQuickStake();
 }
 function exploreQuickStake() {
-    if (!exploreMap) return;
-    const c0 = exploreMap.getCenter();
+    const here = mapViewNow(); if (!here) return;
+    const c0 = { lat: here.lat, lng: here.lon };
     const open = surveys.find(s => s.status === 'Open');
     // V2.85: near the open dig, into the dig; anywhere else, into a research dig for that place
     let dig = open && nearDig(open, c0.lat, c0.lng) ? open : researchDigNear(c0.lat, c0.lng);
     if (!dig) dig = newResearchDig(researchPlaceName(c0.lat, c0.lng));
     if (!Array.isArray(dig.targets)) dig.targets = [];
-    const c = exploreMap.getCenter(), now = Date.now(), id = generateId(), name = nextStakeName(dig);
+    const c = c0, now = Date.now(), id = generateId(), name = nextStakeName(dig);
     dig.targets.unshift({
         id, description: name, vdi: '-100', depth: 'Unknown', type: 'Something else', status: 'Not dug',
         time: now, coordinates: `${c.lat.toFixed(6)}, ${c.lng.toFixed(6)}`, accuracy: 0,
@@ -22176,7 +22317,7 @@ function exploreQuickStake() {
 function stakeSnack(dig, id, name, naming) {
     let el = document.getElementById('stake-snack');
     if (!el) { el = document.createElement('div'); el.id = 'stake-snack'; document.body.appendChild(el); }
-    const bottom = exploreFullscreen ? 'calc(150px + env(safe-area-inset-bottom))' : 'calc(220px + env(safe-area-inset-bottom))';
+    const bottom = exploreFullscreen || isMapFullscreen ? 'calc(150px + env(safe-area-inset-bottom))' : 'calc(220px + env(safe-area-inset-bottom))';
     el.style.cssText = `position:fixed;left:12px;right:12px;bottom:${bottom};z-index:2000;background:#4c1d95;color:#fff;border-radius:14px;padding:10px 12px;box-shadow:0 6px 20px rgba(0,0,0,.35);display:flex;align-items:center;gap:8px;font-size:15px;`;
     const b = 'background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:10px;padding:8px 12px;font-weight:700;font-size:14px;';
     clearTimeout(stakeSnackTimer);
@@ -22318,6 +22459,7 @@ function renderExplorePage() {
                 <button type="submit" title="Search" class="fs-ctl w-11 h-11 rounded-xl flex items-center justify-center flex-none ${exploreSearching ? 'fs-ctl-on' : ''}">
                     <i class="fas ${exploreSearching ? 'fa-spinner fa-spin' : 'fa-search'}"></i></button>
             </form>
+            ${exploreResults.length || exploreStakeBoxOpen || exploreFullscreen || offlineSheetOpen ? '' : `<div class="flex"><div class="fs-panel rounded-xl mt-2 px-3 py-2 text-sm text-gray-900" id="explore-no-dig" style="margin-right:64px;"><strong>No dig open.</strong> To track or log a find, open one on <button type="button" onclick="currentPage='Home';render();window.scrollTo(0,0);" class="font-bold underline">Digs</button>.</div></div>`}
             ${exploreResults.length ? `
             <div class="fs-panel rounded-xl mt-2 overflow-hidden" style="max-height:45vh;overflow-y:auto;">
                 ${exploreResults.map((r, i) => `
@@ -22352,7 +22494,7 @@ function renderExplorePage() {
 
         <!-- V2.23 bottom: credits (i) on the left, small buttons on the right, the slim LiDAR slider over the map, then the position panel -->
         <div style="position:absolute;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:5;pointer-events:none;">
-            <div class="flex items-end justify-between gap-2 mb-2">
+            <div class="flex items-end justify-between gap-2 mb-2" style="${offlineSheetOpen ? 'display:none;' : ''}">
                 <div class="flex flex-col items-start gap-2 min-w-0" style="pointer-events:auto;">
                     <div id="explore-credits" class="fs-panel rounded-xl px-2 py-1" style="display:${exploreCreditsOpen ? 'block' : 'none'};max-width:min(78vw,420px);font-size:10px;line-height:1.35;color:#374151;">
                         <span id="explore-base-credit">${exploreBaseCreditHtml()}</span><span id="explore-lidar-credit">${(t => t + (/zoom in/.test(t) ? '' : ' (zoom in to see it)'))(mapKindCreditHtml('lidar'))}</span> ·
@@ -22398,10 +22540,10 @@ ${fsCtlHtml(exploreFullscreen, 'toggleExploreFullscreen()')}
             <div style="pointer-events:auto;">
             ${sel}${findCard}${smCard}
             ${offlineSheetOpen ? `<div class="mb-2" style="max-height:55vh;overflow-y:auto;">${offlineSheetHtml()}</div>` : ''}
-            <div class="fs-panel rounded-xl p-2 flex items-start gap-2">
+            <div class="fs-panel rounded-xl p-2 flex items-start gap-2" style="${offlineSheetOpen ? 'display:none;' : ''}">
                 <div id="explore-readout" class="flex-1 min-w-0 text-sm text-gray-900 ${explorePanelMin ? 'explore-readout-min' : ''}">—</div>
                 <button type="button" onclick="offlineSheetOpen=!offlineSheetOpen;render()" title="Offline maps" aria-label="Offline maps" aria-expanded="${offlineSheetOpen}"
-                        class="h-9 px-2 rounded-lg flex items-center gap-1 flex-shrink-0 font-bold text-xs text-white shadow ${offlineSheetOpen ? 'bg-sky-900' : 'bg-sky-700'}"><i class="fas fa-download"></i>Offline maps</button>
+                        class="h-9 px-2 rounded-lg flex items-center gap-1 flex-shrink-0 font-bold text-xs text-white shadow" style="background:${offlineSheetOpen ? '#0c4a6e' : '#0369a1'};color:#fff;"><i class="fas fa-download"></i>Offline maps</button>
                 <button type="button" onclick="setExplorePanelMin(${explorePanelMin ? 'false' : 'true'})" title="${explorePanelMin ? 'Show the grid reference and Google Maps' : 'Shrink to one line'}"
                         class="fs-ctl w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0"><i class="fas fa-chevron-${explorePanelMin ? 'up' : 'down'}"></i></button>
             </div>
@@ -22410,7 +22552,14 @@ ${fsCtlHtml(exploreFullscreen, 'toggleExploreFullscreen()')}
     </div>`;
 }
 
-// Research stakes for the open dig's place (from Explore) are shown on the Map too
+/** V3.102: every other research stake, so one you put in far from the dig can be seen on the Map. */
+function getOtherResearchStakes(dig, already) {
+    const have = new Set((already || []).map(t => String(t.id)));
+    return (surveys || []).filter(s => s && s.isResearch && !s.deleted && String(s.id) !== String(dig && dig.id)).flatMap(s => getSurveyStakesOnly(s))
+        .filter(t => t && !have.has(String(t.id)) && parseLatLonStr(t.coordinates));
+}
+let mapElsewhereIds = new Set();
+// Research stakes for the open dig's place are shown on the Map too
 function getResearchStakesFor(dig) {
     const place = String((dig && dig.place) || '').trim().toLowerCase();
     if (!place) return [];
@@ -22442,7 +22591,7 @@ let offlineSeenDirty = false, offlineSeenTimer = null;
 function offlineAreas() { try { const a = JSON.parse(localStorage.getItem('detekta_offline_areas') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
 function offlineSetAreas(a) { try { localStorage.setItem('detekta_offline_areas', JSON.stringify(a)); } catch (e) {} }
 function offlineAutoOn() { try { return localStorage.getItem('detekta_offline_auto') !== '0'; } catch (e) { return true; } }
-function offlineSetAuto(on) { try { localStorage.setItem('detekta_offline_auto', on ? '1' : '0'); } catch (e) {} if (currentPage === 'Explore') render(); }
+function offlineSetAuto(on) { try { localStorage.setItem('detekta_offline_auto', on ? '1' : '0'); } catch (e) {} if (currentPage === 'Explore') render(); else rerenderCompassIfActive(); }
 function offlineNorm(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
 function offlineAddName(name, lat, lon, kind, src) {
     if (!name || name.length < 2 || !isFinite(lat) || !isFinite(lon)) return;
@@ -22635,7 +22784,7 @@ async function offlineSaveArea(area, quiet) {
         offlineSetAreas(list);
         offlineIndex = null;   // new tiles are in the cache
         if (!quiet) showMessage(`${area.name} saved for offline use (${rec.mb} MB${names.length ? ', ' + names.length + ' names to search' : ''}).`, 'success');
-        if (currentPage === 'Explore') render();
+        if (currentPage === 'Explore') render(); else rerenderCompassIfActive();
         return true;
     } catch (e) {
         if (!quiet) showMessage('Could not save the area. Check the signal and try again.', 'error');
@@ -22657,24 +22806,24 @@ async function offlineDeleteArea(id) {
     offlineIndex = null;
     offlineLoadNames();
     showMessage(`${a.name} removed from offline maps.`, 'info');
-    if (currentPage === 'Explore') render();
+    if (currentPage === 'Explore') render(); else rerenderCompassIfActive();
 }
 function offlineSaveExploreView() {
-    if (typeof exploreMap === 'undefined' || !exploreMap) return;
-    const b = exploreMap.getBounds();
-    const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
-    const c = exploreMap.getCenter();
-    const name = (exploreLastPlace && exploreLastPlaceAt && metresBetween(exploreLastPlaceAt, { lat: c.lat, lon: c.lng }) < 8000)
-        ? exploreLastPlace : ('Area at ' + c.lat.toFixed(3) + ', ' + c.lng.toFixed(3));
-    offlineSaveArea({ name, bbox });
+    const v = mapViewNow(); if (!v) return;   // the area on screen
+    const name = (exploreLastPlace && exploreLastPlaceAt && metresBetween(exploreLastPlaceAt, { lat: v.lat, lon: v.lon }) < 8000)
+        ? exploreLastPlace : ('Area at ' + v.lat.toFixed(3) + ', ' + v.lon.toFixed(3));
+    offlineSaveArea({ name, bbox: v.bbox });
 }
-function offlineEstimate() {
-    if (typeof exploreMap === 'undefined' || !exploreMap) return 0;
-    const b = exploreMap.getBounds(); return offlineTilesFor([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], 8, 14).length;
-}
+function offlineEstimate() { const v = mapViewNow(); return v ? offlineTilesFor(v.bbox, 8, 14).length : 0; }
 function offlineOpenGoogle() {
-    const c = (typeof exploreMap !== 'undefined' && exploreMap) ? exploreMap.getCenter() : null; if (!c) return;
-    window.open(`https://www.google.com/maps/@${c.lat.toFixed(5)},${c.lng.toFixed(5)},13z`, '_blank', 'noopener');
+    const v = mapViewNow(); if (!v) return;
+    window.open(`https://www.google.com/maps/@${v.lat.toFixed(5)},${v.lon.toFixed(5)},13z`, '_blank', 'noopener');
+}
+function offlineShowArea(id) {
+    const a = offlineAreas().find(x => String(x.id) === String(id)); if (!a) return;
+    offlineSheetOpen = false;
+    if (currentPage === 'Explore') { if (exploreMap) exploreMap.fitBounds([[a.bbox[0], a.bbox[1]], [a.bbox[2], a.bbox[3]]], { padding: 30 }); render(); }
+    else mapGoTo(0, 0, 0, a.bbox);
 }
 // --- the area around you, saved quietly when there's signal ---
 let offlineAutoLast = 0;
@@ -22700,8 +22849,8 @@ function offlineSheetHtml() {
             <button type="button" onclick="offlineSheetOpen=false;render()" class="w-9 h-9 -my-1 flex items-center justify-center rounded-lg text-gray-700" title="Close"><i class="fas fa-times"></i></button>
         </div>
         <button type="button" onclick="offlineSaveExploreView()" ${offlineBusy ? 'disabled' : ''}
-            class="w-full py-2 rounded-lg font-bold text-sm text-white shadow bg-sky-700">${offlineBusy ? '<i class="fas fa-spinner fa-spin mr-1"></i> Saving…' : '<i class="fas fa-download mr-1"></i> Save the area on screen'}</button>
-        <p class="text-xs text-gray-600 mt-1">${est > OFFLINE_MAX_TILES ? 'Too big to save: zoom in a little.' : 'About ' + Math.max(1, Math.round(est * 0.03)) + ' MB. The Outdoor map, street names and place names then work with no signal, here and on the Map.'}</p>
+            class="w-full py-2 rounded-lg font-bold text-sm text-white shadow" style="background:#0369a1;color:#fff;">${offlineBusy ? '<i class="fas fa-spinner fa-spin mr-1"></i> Saving…' : '<i class="fas fa-download mr-1"></i> Save the area on screen'}</button>
+        <p class="text-xs text-gray-600 mt-1">${est > OFFLINE_MAX_TILES ? 'Too big to save: zoom in a little.' : 'About ' + Math.max(1, Math.round(est * 0.03)) + ' MB. The Outdoor map, street names and place names then work with no signal.'}</p>
         <p class="text-xs text-gray-600 mt-1">Only the <strong>Outdoor</strong> map is saved. Satellite, LiDAR and Old map are not bulk-downloaded, so for ground you have not saved they still need signal. Scheduled Monument red areas you have already viewed are kept as before; new ground needs signal the first time.</p>
         <label class="flex items-start gap-2 mt-3 text-sm text-gray-800"><input type="checkbox" class="mt-1 h-4 w-4" ${offlineAutoOn() ? 'checked' : ''} onchange="offlineSetAuto(this.checked)">
             <span>Save the area around me automatically when there's signal (about 6 × 6 km)</span></label>
@@ -22710,7 +22859,7 @@ function offlineSheetHtml() {
             <div class="flex items-center gap-2 py-2">
                 <div class="flex-1 min-w-0"><div class="text-sm font-semibold text-gray-900 truncate">${escapeHtml(a.name)}</div>
                     <div class="text-xs text-gray-600">${fmtD(a.saved)} · ${a.mb} MB${a.names ? ' · ' + a.names + ' names' : ''}${a.auto ? ' · automatic' : ''}</div></div>
-                <button type="button" onclick="offlineSheetOpen=false;exploreMap&&exploreMap.fitBounds([[${a.bbox[0]},${a.bbox[1]}],[${a.bbox[2]},${a.bbox[3]}]],{padding:30});render()" class="px-2 py-1 rounded-md border border-sky-700 text-sky-800 text-xs font-bold">Show</button>
+                <button type="button" onclick="offlineShowArea('${a.id}')" class="px-2 py-1 rounded-md border border-sky-700 text-sky-800 text-xs font-bold">Show</button>
                 <button type="button" onclick="offlineDeleteArea('${a.id}')" class="px-2 py-1 rounded-md border border-red-600 text-red-700 text-xs font-bold" title="Remove"><i class="fas fa-trash"></i></button>
             </div>`).join('')}</div>` : ''}
         <button type="button" onclick="offlineOpenGoogle()" class="w-full mt-3 py-2 rounded-lg font-semibold text-sm bg-white text-gray-800 border-2 border-gray-300">
@@ -23226,7 +23375,8 @@ const drawTracks = showMapTracks ? visibleTracks : [];
     // Your position only counts when there is nothing else to show.
     // V3.100.1: tapping Fit everything includes you, once, while your blue dot is showing.
     const fitMeToo = mapFitMeToo && hasUserGPS; mapFitMeToo = false;
-    const fitCoords = !fitMeToo && allCoords.some(c => !c.isUser) ? allCoords.filter(c => !c.isUser) : allCoords;
+    const inDig = c => !c.isUser && !mapElsewhereIds.has(String(c.id));
+    const fitCoords = allCoords.some(inDig) ? allCoords.filter(c => inDig(c) || (fitMeToo && c.isUser)) : allCoords.some(c => c.isUser) ? allCoords.filter(c => c.isUser) : allCoords;
     // 2. Convert lat/lon to metres for local mapping
     const centerLat = fitCoords.reduce((sum, c) => sum + c.lat, 0) / fitCoords.length;
     const mPerDegLon = M_PER_DEG_LON_AT_EQUATOR * Math.cos(centerLat * Math.PI / 180);
@@ -23315,7 +23465,7 @@ const toPercent = (x, y) => {
     // Hold the view from the last drawing (the map stays still as you, your accuracy and the grid change)
     try {
         const dig = getCompassOpenSurvey();
-        if (mapViewAnchor && dig && mapViewAnchor.digId !== String(dig.id)) mapViewAnchor = null;   // another dig: fit it
+        if (mapViewAnchor && dig && mapViewAnchor.digId !== String(dig.id)) { mapViewAnchor = null; pendingMapView = null; mapZoom = 1; mapOffsetX = 0; mapOffsetY = 0; }   // another dig: fit it
         // still the automatic view, and the things to show have grown or shrunk a lot: fit them again
         const span = Math.max(mapWidthMeters, mapHeightMeters);
         if (!routeDesign && mapViewAnchor && mapViewAnchor.fit && mapViewAnchor.span > 0 && (span > mapViewAnchor.span * 1.3 || span < mapViewAnchor.span / 1.3)) {
@@ -24450,7 +24600,9 @@ if (!openSurvey) {
         .map(findToMapPoint);
 
     // ✅ Combined points for plotting (plus research stakes for this place, from Explore)
-    const pointsForPlot = [...targets, ...getResearchStakesFor(openSurvey), ...findsForMap];
+    const placeStakes = getResearchStakesFor(openSurvey), elsewhere = getOtherResearchStakes(openSurvey, placeStakes);
+    mapElsewhereIds = new Set(elsewhere.map(t => String(t.id)));
+    const pointsForPlot = [...targets, ...placeStakes, ...findsForMap, ...elsewhere];
 
     // Recording status line (optional nice feedback)
     const activeTrack = Array.isArray(openSurvey.tracks)
@@ -24516,6 +24668,7 @@ if (!openSurvey) {
             </div>`;
             })()}
 
+            ${mapSearchHtml()}
             <!-- Tracking: one row -->
             ${(() => {
                 const on = isAnyTrackRecording();
@@ -24542,9 +24695,11 @@ if (!openSurvey) {
             <div class="relative bg-white rounded-xl shadow-sm border border-gray-200 mb-2 overflow-hidden">
                 ${renderTargetPlot(pointsForPlot, showUserPosition ? (smoothedUserCoords || currentUserCoords) : null)}
                 ${mapCtlColumnHtml(false)}
+                ${mapCross ? MAP_CROSS_HTML : ''}
                 ${routeDesign ? routeDesignToolbarHtml() : ''}
             </div>
             ${fsBgPanelOpen ? renderBgMapControlsHtml(getDigMapBg(openSurvey), 'setDigMapBg', getDigOverlay(openSurvey), 'dig', isMapFullscreen) : ''}
+            ${mapToolsHtml()}
 
 
 
@@ -26879,7 +27034,7 @@ function attachNavDelegationOnce() {
 
         const targetPage = btn.dataset.page;
         if (targetPage && targetPage !== currentPage) {
-            if (targetPage === 'Explore') { openExplore(currentPage); return; }   // V2.85: Explore starts where the Map is
+            if (targetPage === 'Compass' && !getOpenSurveyOrNull()) { if (currentPage !== 'Explore') openExplore(currentPage); return; }   // V3.102: no dig open - the whole map, to search and research
             currentPage = targetPage;
             render();
         }
@@ -28487,10 +28642,6 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
       <button class="nav-btn flex-1 flex flex-col items-center py-2 text-gray-500 hover:text-primary" data-page="Finds">
         <i class="fas fa-trophy text-2xl"></i>
         <span class="text-xs font-semibold mt-0.5">Finds</span>
-      </button>
-      <button class="nav-btn flex-1 flex flex-col items-center py-2 text-gray-500 hover:text-primary" data-page="Explore">
-        <i class="fas fa-binoculars text-2xl"></i>
-        <span class="text-xs font-semibold mt-0.5">Explore</span>
       </button>
       <button class="nav-btn flex-1 flex flex-col items-center py-2 text-gray-500 hover:text-primary" data-page="More">
         <i class="fas fa-ellipsis-h text-2xl"></i>
