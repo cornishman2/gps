@@ -227,9 +227,6 @@ return maplibregl$1;
     font-size: 1rem;
   }
   /* V1.97: the Stop button flashes slowly while a track is being recorded */
-  @keyframes track-stop-flash { 0%,100% { background-color:#dc2626; } 50% { background-color:#7f1d1d; } }
-  .track-stop-flash { animation: track-stop-flash 1.6s ease-in-out infinite; }
-  @media (prefers-reduced-motion: reduce) { .track-stop-flash { animation:none; } }
   @keyframes detekta-pin-blink {
     0%, 100% { opacity: 1; }
     50%       { opacity: 0.15; }
@@ -345,7 +342,6 @@ return maplibregl$1;
   #fs-map .fs-panel p { display: none; }
   .fs-stake-box > div { margin: 0 !important; }
   .fs-stake-box .bg-purple-50 { background: #faf5ff !important; }      /* explanations take too much room over the map */
-  .fs-track { opacity: 0.92; box-shadow: 0 2px 6px rgba(0,0,0,0.25); }
   html.hc .fs-ctl, html.hc .fs-panel { background: #fff !important; color: #000 !important;
             border: 2px solid #000 !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
   html.hc .fs-ctl-on { background: #000 !important; color: #fff !important; }
@@ -357,11 +353,16 @@ return maplibregl$1;
   .map-big > .ico { width: 26px; flex: none; text-align: center; font-size: 18px; display: inline-flex; justify-content: center; }
   html.hc .map-big { border: 2px solid #000; }
   .map-big.fs-ctl-on { background: rgb(29,78,216) !important; } html.hc .map-big.fs-ctl-on { background: #000 !important; }
+  /* tracking: green play, or a slowly flashing red stop (V3.104) */
+  .trk-go, .fs-ctl.trk-go, html.hc .fs-ctl.trk-go { background: #16a34a !important; color: #fff !important; }
+  .trk-stop, .fs-ctl.trk-stop, html.hc .fs-ctl.trk-stop { background: #dc2626 !important; color: #fff !important; position: relative; overflow: hidden; }
+  .trk-stop::before { content: ''; position: absolute; inset: 0; background: #7f1d1d; opacity: 0; animation: trk-flash 1.6s ease-in-out infinite; }
+  .trk-stop > * { position: relative; }
+  @keyframes trk-flash { 0%,100% { opacity: 0; } 50% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .trk-stop::before { animation: none; } }
   .map-big.sm-ctl-on, html.hc .map-big.sm-ctl-on { background: #dc2626 !important; color: #fff !important; }
-  #fs-map .gps-wait-badge { top: calc(70px + env(safe-area-inset-top)) !important; }   /* below the tracking button */
   #fs-map:has(.map-bg-controls) .gps-wait-badge { display: none; }
   .fs-ctl.sm-ctl-on, html.hc .fs-ctl.sm-ctl-on { background: #dc2626 !important; color: #fff !important; }
-  html.hc .fs-track { opacity: 1; border: 2px solid #000 !important; }
 
   html.hc .copy-chip { background: #fff !important; border: 2px solid #000 !important; color: #000 !important; }
 
@@ -1562,7 +1563,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.103.0';         // change whenever you publish
+const APP_VERSION = '3.104.0';         // change whenever you publish
 const APP_BUILD = '2026-12-31';      // optional, you can keep as a date string
 
         
@@ -3439,10 +3440,10 @@ const TOURS = {
           text: "This turns the map so the grid's arrow points up the screen, so walking up the screen means walking along your grid lines. Tap it again to put north back at the top." },
         { page: 'Compass', setup: () => { fsBgPanelOpen = true; }, target: () => tourVisible('.map-bg-controls'),
           text: "The background choices are Plain, Satellite, Outdoor, Old map and LiDAR. LiDAR shows lumps and bumps in the ground. Old maps and LiDAR can show where old buildings and paths were.", say: "The background choices are Plain, Satellite, Outdoor, Old map and lidar. Lidar shows lumps and bumps in the ground. Old maps and lidar can show where old buildings and paths were." },
-        { page: 'Compass', setup: () => { try { if (!isMapFullscreen) enterMapFullscreen(); } catch (e) {} }, target: () => tourVisible('#fs-map [onclick="handleStartTrackClick()"]'),
-          text: "This is the full-screen map. Start tracking is at the top, and turns into Stop while you are tracking. Log a find is at the bottom until you hide it with the trophy, and the map buttons are down each side." },
+        { page: 'Compass', setup: () => { try { if (!isMapFullscreen) enterMapFullscreen(); } catch (e) {} }, target: () => tourVisible('#fs-map [onclick="exitMapFullscreen()"]'),
+          text: "This is the full-screen map. Tap this to leave it. Log a find is at the bottom until you hide it with the trophy, and the map buttons are down each side." },
         { page: 'Compass', target: () => tourVisible('#fs-map [onclick="handleStartTrackClick()"]'),
-          text: "Start tracking is here too, so you can start and stop without leaving full screen." },
+          text: "The green button starts tracking, and turns into a flashing red Stop. It is in the same place here as on the normal map." },
         { page: 'Compass', setup: () => { try { if (isMapFullscreen) exitMapFullscreen(); } catch (e) {} }, target: () => tourVisible('#target-map-container'),
           text: "Tap a find's pin on the map, and a small card shows its photo, name, type and status. Tap Photo to add another photo, or Edit to open the find, where you can change anything. Tap the pin again to close the card." },
         { page: 'Compass', target: () => tourVisible('#target-map-container'),
@@ -3458,7 +3459,7 @@ const TOURS = {
           text: "Tap Follow route when you are ready to search it. Detekta starts ordinary tracking and creates a Track linked to the route. The dashed route stays for another day. Reverse follows it from the other end." },
         { text: "A track is a line on the map showing where you walked. Over time, your tracks show which parts of a field you've searched, and which you haven't." },
         { page: 'Compass', target: () => document.getElementById('track-toggle-btn'),
-          text: "Tap Start tracking when you start detecting, and Stop when you finish. Each track is one session." },
+          text: "Tap the green button to start tracking when you start detecting. It turns into a flashing red Stop, to tap when you finish. Each track is one session." },
         { page: 'Compass', setup: () => { tracksPanelExpanded = true; }, target: () => { const c = document.querySelector('input[onchange="setAutoTrackOn(this.checked)"]'); return c ? c.closest('label') : null; },
           text: "With this ticked, tracking can start by itself when Detekta sees clear detecting movement with good GPS. Indoor GPS drift should not start it. It stops when you drive off, or after twenty minutes without moving. If you move extremely slowly in a tiny area, tap Start tracking yourself." },
         { page: 'Compass', target: () => tourVisible('#target-map-container'),
@@ -3472,7 +3473,7 @@ const TOURS = {
     ] },
     pocket: { title: 'Pocket lock', mins: 2, icon: 'fa-lock', steps: [
         { text: "Pocket lock stops your phone pressing buttons by itself in a pocket or on a lanyard, while Detekta keeps tracking. It also keeps the screen awake, so the phone can't pause Detekta." },
-        { page: 'Compass', target: () => { const b = document.getElementById('track-toggle-btn'); return b ? b.parentElement : null; },
+        { page: 'Compass', target: () => document.getElementById('pocket-ctl-btn'),
           text: "While you are tracking, tap the phone with a padlock, on the left of the map. Tap it before you put the phone away." },
         { page: 'Compass', setup: () => { try { pocketLock(true); } catch (e) {} }, target: () => document.getElementById('pocket-lock-info'),
           text: "It shows the live map with your track being drawn. If you are following a route, the dashed planned route and following status show too, while your actual track stays solid. The time and date are the same size, and it clearly says whether you are tracking. It ignores every touch except its Photo, Finish tracking and padlock buttons." },
@@ -4081,7 +4082,7 @@ function renderHelpPage() {
       <div class="bg-white rounded-xl shadow border border-gray-100 p-4">
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-compass"></i> Map Page — Dig Map</h3>
         <p class="text-sm text-gray-700 mb-3">The main field screen. Shows a north-up plot of all finds, stakes, dashed planned routes and solid recorded tracks for the open dig. The dig name and its find, stake, route and track counts are shown above the map. If no dig is open, the page shows a prompt directing you to the Digs page to open or create one.</p>
-        <p class="text-sm text-gray-700 mb-3">Above the map are <strong>Start tracking</strong>, or <strong>Stop</strong> while tracking. Below the map are <strong>Log a find</strong>, <strong>Map buttons</strong> and the <strong>Grid</strong> panel. Map buttons has every button that is on the map, larger and with its name, in the same order; tap its heading to close or open it. Then come <strong>Tracks for this dig</strong>, <strong>Routes for this dig</strong>, <strong>Stakes</strong> and <strong>Map layers</strong>; tap a heading to open it. The map opens on everything in the dig and stays still when the GPS finds you. It only follows you while you are tracking. Tap the <i class="fas fa-expand"></i> button in the corner for <strong>full screen</strong>: the map fills the screen, Start tracking or Stop stays at the top, Pocket lock is on the left, and Log a find is at the bottom. Drag to move the map and pinch to zoom. The trophy button on the map hides Log a find, or brings it back. Tap <i class="fas fa-compress"></i>, or use Back, to return.</p>
+        <p class="text-sm text-gray-700 mb-3">At the top left of the map, the green <i class="fas fa-play"></i> is <strong>Start tracking</strong>; while tracking it is a flashing red <i class="fas fa-stop"></i> <strong>Stop</strong>. Below the map are <strong>Log a find</strong>, <strong>Map buttons</strong> and the <strong>Grid</strong> panel. Map buttons has every button that is on the map, larger and with its name, in the same order; tap its heading to close or open it. Then come <strong>Tracks for this dig</strong>, <strong>Routes for this dig</strong>, <strong>Stakes</strong> and <strong>Map layers</strong>; tap a heading to open it. The map opens on everything in the dig and stays still when the GPS finds you. It only follows you while you are tracking. Tap the <i class="fas fa-expand"></i> button in the corner for <strong>full screen</strong>: the map fills the screen with the same buttons down each side, and Log a find is at the bottom. Drag to move the map and pinch to zoom. The trophy button on the map hides Log a find, or brings it back. Tap <i class="fas fa-compress"></i>, or use Back, to return.</p>
 
         <p class="text-sm font-bold text-gray-700 mb-1">Find pin colours, by find type</p>
         <div class="flex flex-wrap gap-1 text-xs mb-1">
@@ -4125,11 +4126,11 @@ function renderHelpPage() {
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Tracking</p>
-        <p class="text-sm text-gray-700 mb-2">The green <strong>Start tracking</strong> button sits above the map. While a track is being recorded, it becomes a slowly flashing red <strong>Stop</strong> button.</p>
+        <p class="text-sm text-gray-700 mb-2">The green <i class="fas fa-play"></i> <strong>Start tracking</strong> button is at the top left of the map, and in <strong>Map buttons</strong> under it. While a track is being recorded, both become a slowly flashing red <strong>Stop</strong> button.</p>
         <p class="text-sm text-gray-700 mb-2"><i class="fas fa-lock"></i> <strong>Pocket lock</strong> — tap the phone with a padlock, on the left of the map. The pocket lock shows the live map with your track being drawn. If you are following a route, its dashed line and following status show too, while your actual Track stays solid. It shows the time and date at the same size, and clearly says whether you are tracking. The screen ignores touches except for its own buttons, so a phone in a pocket cannot press anything. <strong>Photo</strong> is always shown and photographs a kept find without unlocking. While tracking, hold <strong>Finish tracking</strong> for 3 seconds to finish and save the track and unlock. To unlock without finishing, <strong>hold the padlock for 3 seconds</strong>. While tracking, Detekta can lock itself again after 30 seconds without a touch. It counts down first, with <strong>Not now</strong> and <strong>Not this session</strong>. You can turn this off, and choose the countdown buzz, in Settings.</p>
         <div class="text-sm text-gray-700 space-y-1 mb-3">
           <div>Tap <strong>Start tracking</strong> to begin recording your walk as a coloured line on the map.</div>
-          <div>You often do not need to. With a dig open, Detekta can start a track by itself when it sees clear detecting movement with good GPS. Indoor GPS drift should not start it. The Stop button then says <strong>auto tracking</strong>. It stops by itself after 20 minutes without moving, or when you drive off. If Detekta closes while tracking, open it again within 20 minutes and the same track carries on. If you move extremely slowly in a tiny area, tap <strong>Start tracking</strong> yourself. Switch automatic tracking off under <strong>Tracks for this dig</strong>.</div>
+          <div>You often do not need to. With a dig open, Detekta can start a track by itself when it sees clear detecting movement with good GPS. Indoor GPS drift should not start it. Stop tracking in Map buttons then says <strong>(auto)</strong>. It stops by itself after 20 minutes without moving, or when you drive off. If Detekta closes while tracking, open it again within 20 minutes and the same track carries on. If you move extremely slowly in a tiny area, tap <strong>Start tracking</strong> yourself. Switch automatic tracking off under <strong>Tracks for this dig</strong>.</div>
           <div>The first track on a dig is automatically named <strong>Perimeter</strong>; subsequent tracks are Track 2, Track 3, and so on.</div>
           <div>Track names are hidden on the map while recording and reappear when you stop.</div>
           <div>Tap <strong>Stop</strong> before going home so your return journey is not recorded.</div>
@@ -16651,7 +16652,10 @@ document.addEventListener('fullscreenchange', () => {
 function mapCtlColumnHtml(full) {
     const sz = 'w-11 h-11';
     const col = (side, inner) => `<div class="flex flex-col" style="gap:6px;${full ? 'pointer-events:auto;' : `position:absolute;${side}:8px;top:8px;`}z-index:5;">${inner}</div>`;
+    const trk = isAnyTrackRecording();
     const left = col('left', `
+        <button type="button" id="track-toggle-btn" onclick="${trk ? 'handleStopTrackClick()' : 'handleStartTrackClick()'}" title="${trk ? 'Stop' : 'Start'} tracking" aria-label="${trk ? 'Stop' : 'Start'} tracking"
+            class="fs-ctl ${sz} rounded-xl flex items-center justify-center flex-none ${trk ? 'trk-stop' : 'trk-go'}"><i class="fas ${trk ? 'fa-stop' : 'fa-play'}"></i></button>
         ${lockCtlHtml(sz)}
         ${full && gridAdjusting ? '' : ctlBtnHtml('toggleFindBox()', '<i class="fas fa-trophy"></i>', findBoxOn() ? 'Hide Log a find' : 'Log a find', findBoxOn(), sz, ` id="map-find-btn" aria-pressed="${findBoxOn()}"`)}
         ${routeDesign || gridAdjusting ? '' : ctlBtnHtml('mapCrossSet(!mapCross)', MAP_PLUS_ICO(mapCross), 'Coordinates', mapCross, sz, ` id="map-coords-btn" aria-pressed="${mapCross}"`)
@@ -16666,7 +16670,7 @@ function mapCtlColumnHtml(full) {
             class="fs-ctl ${sz} rounded-xl flex items-center justify-center flex-none ${showUserPosition ? 'fs-ctl-on' : ''}"><i class="fas fa-location-arrow"></i></button>
         ${ctlBtnHtml('resetMapView(event)', '<i class="fas fa-expand-arrows-alt"></i>', 'Fit everything', false, sz)}
         ${monumentsCtlHtml(sz)}`);
-    return full ? `<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-top:8px;pointer-events:none;">${left}${right}</div>` : left + right;
+    return full ? `<div style="display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;">${left}${right}</div>` : left + right;
 }
 // V3.103: Log a find is a button on the map that shows or hides Junk, Photo and Stake. Full screen and the normal map each remember their own.
 const MAP_PLUS_ICO = on => `<i class="fas fa-plus" style="color:${on ? '#ff8080' : '#dc2626'};"></i>`;
@@ -16685,7 +16689,9 @@ function mapBtnsPanelHtml() {
     if (routeDesign || gridAdjusting) return '';
     const big = (onclick, ico, name, on, cls) => `<button type="button" onclick="${onclick}" aria-pressed="${!!on}" class="map-big ${on ? cls || 'fs-ctl-on' : ''}"><span class="ico">${ico}</span><span>${name}</span></button>`;
     const fa = n => `<i class="fas ${n}"></i>`, rot = mapScreenRotationDeg(), sv = getCompassOpenSurvey(), t = sv && sv.gridTile;
+    const trk = isAnyTrackRecording(), act = trk && getActiveTrack();
     const left = [
+        trk ? big('handleStopTrackClick()', fa('fa-stop'), 'Stop tracking' + (act && act.track.auto ? ' (auto)' : ''), true, 'trk-stop') : big('handleStartTrackClick()', fa('fa-play'), 'Start tracking', true, 'trk-go').replace('aria-pressed="true"', ''),
         big('toggleMapLock()', fa(mapLocked ? 'fa-lock' : 'fa-lock-open'), mapLocked ? 'Map locked' : 'Lock map', mapLocked),
         big('pocketLock(true)', POCKET_ICO, 'Pocket lock'),
         big('toggleFindBox()', fa('fa-trophy'), 'Log a find', findBoxOn()),
@@ -16725,7 +16731,6 @@ let fsFindMin = (() => { try { return localStorage.getItem('detekta_fs_find_min'
 function setFsFindMin(on) { fsFindMin = !!on; try { localStorage.setItem('detekta_fs_find_min', fsFindMin ? '1' : '0'); } catch (e) {} render(); }
 function renderFullscreenMapHtml(openSurvey, pointsForPlot) {
     const rec = Array.isArray(openSurvey.tracks) ? openSurvey.tracks.find(t => t && t.isRecording) : null;
-    const tracking = isAnyTrackRecording();
     const sideBtn = (onclick, inner, title, extra = '') => `
         <button type="button" onclick="${onclick}" title="${title}" ${extra}
                 class="fs-ctl w-12 h-12 rounded-xl font-bold text-lg flex items-center justify-center">${inner}</button>`;
@@ -16734,16 +16739,11 @@ function renderFullscreenMapHtml(openSurvey, pointsForPlot) {
     <div id="fs-map" style="position:fixed;inset:0;z-index:45;background:#e5e7eb;">
         ${renderTargetPlot(pointsForPlot, showUserPosition ? (smoothedUserCoords || currentUserCoords) : null)}
 
-        <!-- Top: one full-width tracking button, then the backgrounds when open (V3.102.2) -->
+        <!-- Top: the backgrounds when open, then the map's buttons (V3.104) -->
         <div style="position:absolute;top:calc(8px + env(safe-area-inset-top));left:8px;right:8px;z-index:5;display:flex;flex-direction:column;pointer-events:none;">
             <div style="pointer-events:auto;">
-            ${tracking
-                ? `<button type="button" onclick="handleStopTrackClick()" title="Stop tracking" class="fs-track track-stop-flash w-full h-12 rounded-xl bg-red-600 text-white font-bold text-base whitespace-nowrap">
-                       <i class="fas fa-stop mr-1"></i>Stop${(() => { const a = getActiveTrack(); return a && a.track.auto ? ' (auto)' : ''; })()}</button>`
-                : `<button type="button" onclick="handleStartTrackClick()" title="Start tracking" class="fs-track w-full h-12 rounded-xl bg-green-600 text-white font-bold text-base whitespace-nowrap">
-                       <i class="fas fa-play mr-1"></i>Start tracking</button>`}
-            ${fsBgPanelOpen ? `<div class="fs-panel rounded-xl p-2 mt-2">${renderBgMapControlsHtml(bg, 'setDigMapBg', getDigOverlay(openSurvey), 'dig')}</div>` : ''}
-            ${(() => { const u = smoothedUserCoords || currentUserCoords; const w = u ? renderMonumentWarningHtml(u.lat, u.lon, true) : ''; return w ? `<div class="mt-2">${w}</div>` : ''; })()}
+            ${fsBgPanelOpen ? `<div class="fs-panel rounded-xl p-2 mb-2">${renderBgMapControlsHtml(bg, 'setDigMapBg', getDigOverlay(openSurvey), 'dig')}</div>` : ''}
+            ${(() => { const u = smoothedUserCoords || currentUserCoords; const w = u ? renderMonumentWarningHtml(u.lat, u.lon, true) : ''; return w ? `<div class="mb-2">${w}</div>` : ''; })()}
             </div>
             <!-- Right: standard map buttons, below the top panel so LiDAR tile is fully shown (V3.77; Routes added V3.78) -->
             ${mapCtlColumnHtml(true)}
@@ -17049,7 +17049,7 @@ function buttonTipText(b) {
         [/startGridAdjust/, () => "Move or turn the Grid with your finger."],
         [/toggleExploreCredits/, () => "Map credits: who made these maps."],
         [/toggleFsBgPanel/, () => "Choose the map background."],
-        [/handleStartTrackClick/, () => "Start or stop tracking, which draws where you walk."]
+        [/handleStartTrackClick|handleStopTrackClick/, () => "Start or stop tracking, which draws where you walk."]
     ];
     for (const [re, f] of T) if (re.test(oc) || re.test(id)) return f();
     return b.getAttribute('title') || b.getAttribute('aria-label') || '';
@@ -24701,20 +24701,6 @@ if (!openSurvey) {
             })()}
 
             ${mapSearchHtml()}
-            <!-- Tracking: one row -->
-            ${(() => {
-                const on = isAnyTrackRecording();
-                const rec = Array.isArray(openSurvey.tracks) ? openSurvey.tracks.find(t => t && t.isRecording) : null;
-                const trackBtn = on
-                    ? `<button type="button" id="track-toggle-btn" onclick="handleStopTrackClick()"
-                            title="Stop tracking · ${escapeHtml(rec ? (rec.name || 'Track') : 'recording')}${screenWakeLock ? ' (screen stays on while tracking)' : ''}"
-                            class="track-stop-flash flex-1 min-w-0 h-12 rounded-xl bg-red-600 text-white font-bold shadow flex flex-col items-center justify-center leading-tight">
-                            <span class="text-base whitespace-nowrap"><i class="fas fa-stop mr-1"></i>Stop</span>${rec && rec.auto ? '<span class="text-[10px] font-semibold opacity-90 whitespace-nowrap">auto tracking</span>' : ''}</button>`
-                    : `<button type="button" id="track-toggle-btn" onclick="handleStartTrackClick()" title="Start tracking"
-                            class="flex-1 min-w-0 h-12 rounded-xl bg-green-600 hover:bg-green-700 text-white font-bold shadow flex flex-col items-center justify-center leading-tight">
-                            <span class="text-base whitespace-nowrap"><i class="fas fa-play mr-1"></i>Start tracking</span></button>`;
-                return `<div class="flex gap-2 mb-2">${trackBtn}</div>`;
-            })()}
             ${routeFollowStatusHtml()}
             ${(() => { const u = smoothedUserCoords || currentUserCoords; return u ? renderMonumentWarningHtml(u.lat, u.lon) : ''; })()}
 
