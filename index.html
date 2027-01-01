@@ -1461,10 +1461,53 @@ function gpsDiaryAdd(t) {
 <script>
 
 if ('serviceWorker' in navigator) {
+  // V3.99 (as Trekta V2.032 and V2.080): look for a new version without using the saved copy, look again when Detekta
+  // comes back to the front, and reload once the new one is ready. Never in the middle of something.
+  const hadController = !!navigator.serviceWorker.controller;
+  let updateReloading = false, updateMessageShown = false;
+  function detektaBusyForUpdate() {
+    try {
+      const el = document.activeElement;
+      return !!(isAnyTrackRecording() || trackResume || routeDesign || gridAdjusting || pocketLocked || photoCam || appCam || galleryAdding
+        || bkBusy || bkAsking || tourState || newSurveyPanelOpen || editSurveyPanelOpen || photoTestRunning || bkRepairing
+        || (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
+        || [...document.querySelectorAll('#edit-track-form, #edit-target-form')].some(f => f.offsetParent)   // only if showing: they are always in the page
+        || document.querySelector('#backup-prompt, [data-photo-ask]'));
+    } catch (e) { return true; }       // not finished loading yet
+  }
+  function reloadForUpdate() {
+    if (updateReloading) return;
+    if (detektaBusyForUpdate()) {
+      if (!updateMessageShown) { updateMessageShown = true; try { showMessage('Detekta update ready. It will load when you finish.', 'info'); } catch (e) {} }
+      setTimeout(reloadForUpdate, 15000);
+      return;
+    }
+    updateReloading = true;
+    flushDataSave().finally(() => window.location.reload());
+  }
+  // Reload only if the version on the screen differs from the one just installed.
+  async function reloadIfOlder() {
+    try {
+      const num = k => Number((/^detekta-cache-v(\d+)$/.exec(k) || [])[1] || 0);
+      const newest = (await caches.keys()).sort((a, b) => num(b) - num(a))[0];
+      const saved = await (await caches.open(newest)).match('./index.html'), v = saved && /const APP_VERSION = '([\d.]+)'/.exec(await saved.text());
+      if (v && v[1] === APP_VERSION) return;
+    } catch (e) {}
+    reloadForUpdate();
+  }
+  if (hadController) navigator.serviceWorker.addEventListener('controllerchange', reloadIfOlder);
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js')
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
       .then(reg => {
         console.log('Service Worker registered:', reg.scope);
+        let lastUpdateCheck = 0;
+        const checkForUpdate = () => {
+          const now = Date.now(); if (now - lastUpdateCheck < 60000) return;
+          lastUpdateCheck = now; reg.update().catch(() => {});
+        };
+        checkForUpdate();
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+        window.addEventListener('focus', checkForUpdate);
       })
       .catch(err => {
         console.warn('SW registration failed:', err);
@@ -1510,7 +1553,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.98.5';         // change whenever you publish
+const APP_VERSION = '3.99.0';         // change whenever you publish
 const APP_BUILD = '2026-12-31';      // optional, you can keep as a date string
 
         
@@ -4036,7 +4079,7 @@ function renderHelpPage() {
         <p class="text-sm text-gray-700 mb-2"><i class="fas fa-lock"></i> <strong>Pocket lock</strong> — while tracking, tap <strong>Pocket</strong> beside Stop. In full screen, tap <strong>Pocket lock</strong> beside Stop. You can also tap the padlock on the map and choose Pocket lock. The pocket lock shows the live map with your track being drawn. If you are following a route, its dashed line and following status show too, while your actual Track stays solid. It shows the time and date at the same size, and clearly says whether you are tracking. The screen ignores touches except for its own buttons, so a phone in a pocket cannot press anything. <strong>Photo</strong> is always shown and photographs a kept find without unlocking. While tracking, hold <strong>Finish tracking</strong> for 3 seconds to finish and save the track and unlock. To unlock without finishing, <strong>hold the padlock for 3 seconds</strong>. While tracking, Detekta can lock itself again after 30 seconds without a touch. It counts down first, with <strong>Not now</strong> and <strong>Not this session</strong>. You can turn this off, and choose the countdown buzz, in Settings.</p>
         <div class="text-sm text-gray-700 space-y-1 mb-3">
           <div>Tap <strong>Start tracking</strong> to begin recording your walk as a coloured line on the map.</div>
-          <div>You often do not need to. With a dig open, Detekta can start a track by itself when it sees clear detecting movement with good GPS. Indoor GPS drift should not start it. The Stop button then says <strong>auto tracking</strong>. It stops by itself after 20 minutes without moving, or when you drive off. If you move extremely slowly in a tiny area, tap <strong>Start tracking</strong> yourself. Switch automatic tracking off under <strong>Tracks for this dig</strong>.</div>
+          <div>You often do not need to. With a dig open, Detekta can start a track by itself when it sees clear detecting movement with good GPS. Indoor GPS drift should not start it. The Stop button then says <strong>auto tracking</strong>. It stops by itself after 20 minutes without moving, or when you drive off. If Detekta closes while tracking, open it again within 20 minutes and the same track carries on. If you move extremely slowly in a tiny area, tap <strong>Start tracking</strong> yourself. Switch automatic tracking off under <strong>Tracks for this dig</strong>.</div>
           <div>The first track on a dig is automatically named <strong>Perimeter</strong>; subsequent tracks are Track 2, Track 3, and so on.</div>
           <div>Track names are hidden on the map while recording and reappear when you stop.</div>
           <div>Tap <strong>Stop</strong> before going home so your return journey is not recorded.</div>
@@ -4276,7 +4319,7 @@ function renderHelpPage() {
           </div>
           <div class="flex gap-3 items-start">
             <span class="flex-none w-6 h-6 rounded-full bg-blue-700 text-white text-xs font-bold flex items-center justify-center mt-0.5">9</span>
-            <div><strong>Back up your data.</strong> Allow the backup folder in Settings so copies of photos are kept in <strong>Downloads/Detekta/Photos</strong>. Go to Export and tap <strong>Export Open Dig as ZIP</strong> after every session. Copy the ZIP to cloud storage or email it to yourself. Detekta reminds you: it offers a backup when you stop tracking or close a dig, and the Digs page warns you about any dig that has changed since its last backup. It is your responsibility to make regular backups — Detekta stores data only on your device.</div>
+            <div><strong>Back up your data.</strong> Allow the backup folder in Settings so copies of photos are kept in <strong>Downloads/Detekta/Photos</strong>. Go to Export and tap <strong>Export Open Dig as ZIP</strong> after every session. Copy the ZIP to cloud storage or email it to yourself. Detekta reminds you: it offers a backup when you stop tracking, close a dig or open another one, and the Digs page warns you about any dig that has changed since its last backup. It is your responsibility to make regular backups — Detekta stores data only on your device.</div>
           </div>
         </div>
       </div>
@@ -6340,6 +6383,57 @@ function pickTrackColor(index) {
 
 
         
+/* V3.99: if Detekta closes or refreshes while tracking, and is opened again within 20 minutes, the same track carries on
+   (as Trekta's journeys do). While tracking, the time and the track are noted, so it knows how long it was away. */
+const TRACK_RESUME_MS = 20 * 60000;      // the same 20 minutes that end an automatic track
+let trackResume = null, trackAliveAt = 0, trackLockFree = null, trackLockBusy = false;
+function trackNoteAlive() {
+    if (!activeTrackId || Date.now() - trackAliveAt < 10000) return;
+    trackAliveAt = Date.now();
+    try { localStorage.setItem('detekta_track_alive', JSON.stringify({ id: String(activeTrackId), t: trackAliveAt })); } catch (e) {}
+}
+/** Held while this copy of Detekta is tracking, so a second copy opened beside it never takes over its track. */
+function trackHoldLock() {
+    if (!navigator.locks) return;
+    if (!isAnyTrackRecording()) { if (trackLockFree) { trackLockFree(); trackLockFree = null; } return; }
+    if (trackLockFree || trackLockBusy) return;
+    trackLockBusy = true;
+    navigator.locks.request('detekta-tracking', { ifAvailable: true }, l => {
+        trackLockBusy = false;
+        return l ? new Promise(done => { trackLockFree = done; }) : undefined;
+    }).catch(() => { trackLockBusy = false; });
+}
+setInterval(() => { trackNoteAlive(); trackHoldLock(); }, 3000);
+function trackResumable(survey, t) {
+    if (survey.status !== 'Open' || survey.deleted) return false;
+    let a = null; try { a = JSON.parse(localStorage.getItem('detekta_track_alive') || 'null'); } catch (e) {}
+    return !!(a && a.id === String(t.id) && Date.now() - a.t < TRACK_RESUME_MS && Date.now() >= a.t);
+}
+async function trackResumeNow() {
+    const w = trackResume; if (!w) return;
+    try {
+        if (navigator.locks && ((await navigator.locks.query()).held || []).some(l => l.name === 'detekta-tracking')) return;   // another copy is tracking
+        const survey = (surveys || []).find(s => s && s.id === w.surveyId && s.status === 'Open'), track = survey && (survey.tracks || []).find(t => t && t.id === w.trackId);
+        if (!track || isAnyTrackRecording()) return;
+        isTrackingActive = true;
+        startLiveMapLocationWatch();
+        startCompassAutoRefresh();
+        track.isRecording = true;
+        activeTrackSurveyId = survey.id; activeTrackId = track.id;
+        resetDriveDetect();
+        // from the last point: if you've driven away meanwhile, tracking ends there as usual
+        const last = (track.points || [])[(track.points || []).length - 1];
+        if (last && isFinite(last.lat)) driveDetect.lastFix = { lat: last.lat, lon: last.lon, t: Number(last.time) || w.at };
+        if (track.isLeavingTrack && track.splitFromTrackId) driveDetect.split = { origId: track.splitFromTrackId, leavingId: track.id };
+        autoTrackLastMoveT = Date.now();
+        pocketLastTouch = Date.now();
+        saveSurveysToLocalStorage(); trackAliveAt = 0; trackNoteAlive(); trackHoldLock(); syncScreenWakeLock();
+        bkLog('Tracking', '', track.name || 'track', survey.name || '', '', 'carried on after a restart');
+        rerenderCompassIfActive();
+        showMessage(`Detekta restarted, so tracking has carried on in "${track.name || 'your track'}".`, 'info');
+    } catch (e) { console.warn('Track not carried on', e); }
+    finally { trackResume = null; }
+}
     function clearStaleRecordingTracksOnLoad() {
     let changed = false;
 
@@ -6350,6 +6444,7 @@ function pickTrackColor(index) {
 
         for (const t of survey.tracks) {
             if (t && t.isRecording) {
+                if (trackResumable(survey, t)) trackResume = { surveyId: survey.id, trackId: t.id, at: Date.now() };
                 t.isRecording = false;
                 changed = true;
             }
@@ -6429,9 +6524,11 @@ function resetAllAppData() {
     try {
         // V3.95: remove Detekta's own keys only. Other apps share this web
         // address, so localStorage.clear() reached into their data too.
+        const lastPhoto = photoLastNumber();
         Object.keys(localStorage)
             .filter(k => k.startsWith('detekta') || k.startsWith('geoFind'))
             .forEach(k => localStorage.removeItem(k));
+        photoKeepLast(lastPhoto);        // V3.99: old copies stay in the backup folder, so their numbers stay used
 
         // Clear IndexedDB photo database
         indexedDB.deleteDatabase('geoFindDB');
@@ -6480,20 +6577,32 @@ function openPhotoDB() {
  * Save a Blob (photo) into IndexedDB.
  * Resolves to the numeric ID.
  */
+/* V3.99: a photo number is never used twice. The phone starts counting at 1 again if it loses the photos, and a new
+   photo then turned up in place of a lost one, or was thought to be copied already. */
+const PHOTO_LAST_KEY = 'detekta_photo_last';
+function photoLastNumber() {
+    let n = 0; const up = v => { const k = Number(v); if (Number.isSafeInteger(k) && k > n) n = k; };
+    try { up(localStorage.getItem(PHOTO_LAST_KEY)); } catch (e) {}
+    try { collectAllPhotoIdsInUse().forEach(up); photoDeletedSet().forEach(up); bkCopiedSet().forEach(up); } catch (e) {}
+    const rem = o => { if (o && Array.isArray(o.removedPhotoIds)) o.removedPhotoIds.forEach(up); };
+    try { (surveys || []).forEach(d => { rem(d); ((d && d.targets) || []).forEach(rem); }); (finds || []).forEach(rem); } catch (e) {}
+    return n;
+}
+function photoKeepLast(n) { try { if (Number.isSafeInteger(n) && n > (Number(localStorage.getItem(PHOTO_LAST_KEY)) || 0)) localStorage.setItem(PHOTO_LAST_KEY, String(n)); } catch (e) {} }
 async function savePhotoBlob(blob) {
-    const db = await openPhotoDB();
+    const db = await openPhotoDB(), last = photoLastNumber();
     return new Promise((resolve, reject) => {
         const tx    = db.transaction(PHOTO_STORE_NAME, 'readwrite');
         const store = tx.objectStore(PHOTO_STORE_NAME);
 
-        const request = store.add({
-            blob,
-            createdAt: Date.now()
-        });
         let newId = null;
-        request.onsuccess = () => { newId = request.result; };
+        const request = store.openKeyCursor(IDBKeyRange.upperBound(Number.MAX_SAFE_INTEGER), 'prev');   // the highest number stored now
+        request.onsuccess = () => {
+            newId = Math.max(last, request.result ? Math.floor(request.result.key) : 0) + 1;
+            store.add({ id: newId, blob, createdAt: Date.now() });
+        };
         // Only report success once the photo is really written to storage
-        tx.oncomplete = () => { resolve(newId); try { bkCopySoon(); } catch (e) {} };   // V3.18: and a copy in Downloads/Detekta
+        tx.oncomplete = () => { photoKeepLast(newId); resolve(newId); try { bkCopySoon(); } catch (e) {} };   // V3.18: and a copy in Downloads/Detekta
         tx.onerror    = () => reject(tx.error || request.error);
         tx.onabort    = () => reject(tx.error || new Error('Photo save aborted'));
     });
@@ -6609,17 +6718,47 @@ async function bkChooseFolder() {
     } catch (e) { if (e && e.name !== 'AbortError') showMessage('Could not use that folder: ' + (e.message || e.name), 'error'); }
     render();
 }
-/** After a restart Android may want the folder allowed again: one tap. */
+/* V3.99, as in Trekta: after a restart the phone wants the folder allowed again, and only asks after a tap. So Detekta asks
+   at your next tap when photos are waiting to be copied, and whenever you back up or repair. */
+let bkAsking = null, bkAskedThisSession = false, bkAllowArmed = false;
+async function bkEnsureAllowed() {
+    if (bkState === 'ok' && bkDir) return true;
+    if (bkAsking) return bkAsking;
+    bkAsking = (async () => {
+        if (!bkDir || bkState === 'unknown') await bkRefreshState();
+        if (bkState === 'ok') return true;
+        if (bkState !== 'prompt' || !bkDir) return false;
+        bkAskedThisSession = true;
+        try { bkState = (await bkDir.requestPermission({ mode: 'readwrite' })) === 'granted' ? 'ok' : 'prompt'; } catch (e) { bkState = 'prompt'; }
+        bkLog('Backup folder', '', '', '', '', bkState === 'ok' ? 'asked, now ok' : 'asked, not allowed');
+        return bkState === 'ok';
+    })();
+    try { return await bkAsking; } finally { bkAsking = null; }
+}
+function bkArmAllowOnNextTap() {
+    if (bkAllowArmed || bkAskedThisSession || bkState !== 'prompt' || !bkPending) return;
+    bkAllowArmed = true;
+    const ask = () => {
+        // after the tap has done its work: if it opened the camera or a file box, or the screen is locked, a later tap asks
+        setTimeout(() => {
+            if (!bkAllowArmed || photoCam || appCam || pocketLocked || tourState || Date.now() - lastFileTap < 1500) return;
+            document.removeEventListener('click', ask, true);
+            bkAllowArmed = false;
+            if (bkState !== 'prompt' || bkAskedThisSession) return;
+            bkEnsureAllowed().then(ok => { if (ok) bkCopyPending(); });
+        }, 0);
+    };
+    document.addEventListener('click', ask, true);
+}
 async function bkAllow() {
     if (!bkDir) return bkChooseFolder();
-    try { const p = await bkDir.requestPermission({ mode: 'readwrite' }); bkState = p === 'granted' ? 'ok' : 'prompt'; } catch (e) { bkState = 'prompt'; }
-    if (bkState === 'ok') { showMessage('Backup folder allowed. Copying any waiting photos now.', 'success'); bkCopyPending(); }
+    if (await bkEnsureAllowed()) { showMessage('Backup folder allowed. Copying any waiting photos now.', 'success'); bkCopyPending(); }
     render();
 }
 /** Photos counted as copied whose copy is not in this folder (a new folder, or copies deleted from it) are copied again. */
 async function bkRecheckCopies() {
     const d = await bkDir.getDirectoryHandle('Photos', { create: true }), here = new Set();
-    for await (const [name, h] of d.entries()) { const m = h.kind === 'file' && name.match(/\[([^\]]+)\]\.[a-z0-9]+$/i); if (m) here.add(m[1]); }
+    for await (const [name, h] of d.entries()) { const m = h.kind === 'file' && name.match(/\[([^\]]+)\]\.[a-z0-9]+$/i); if (m) { here.add(m[1]); photoKeepLast(Number(m[1])); } }
     bkSaveCopiedSet(new Set([...bkCopiedSet()].filter(id => here.has(bkFileId(id))))); bkCountPending();
 }
 /** Write a file, then read it back and check its size. A copy that silently failed is a loss postponed. */
@@ -6781,7 +6920,6 @@ function lgSetupHooks() {
     lgWrap('savePhotoSettingsToLocalStorage', () => { try { bkLog('Settings', '', 'Photo settings', '', '', lgShow(localStorage.getItem('geoFindPhotoSettings') || '')); } catch (e) {} });
     lgWrap('saveUserMapTilerKey', () => bkLog('Settings', '', 'Map key', '', '', 'changed'));
     lgWrap('bkRepairDig', (a, v) => bkLog('Repair', '', '', ((surveys || []).find(d => d && String(d.id) === String(a[0])) || {}).name || '', '', (a[1] ? 'lost and deleted photos' : 'lost photos') + (v != null ? ' · result ' + lgShow(v) : '')));
-    lgWrap('bkAllow', () => bkLog('Backup folder', '', '', '', '', 'allow tapped, now ' + bkState));
     let st = 'browser'; try { if (matchMedia('(display-mode: standalone)').matches) st = 'installed app'; } catch (e) {}
     bkLog('App started', '', 'V' + APP_VERSION, '', '', st + ' · ' + (navigator.userAgent.match(/Android [\d.]+|iPhone OS [\d_]+|Windows NT [\d.]+|Mac OS X [\d_]+/) || [''])[0] + ' · ' + (navigator.userAgent.match(/Chrome\/\d+/) || [''])[0]);
     try { if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then(p => { if (!p) bkLog('Storage', '', '', '', '', 'NOT protected - the phone could clear it'); }); } catch (e) {}
@@ -6931,7 +7069,7 @@ async function bkCopyPending() {
     const was = bkState; try { await bkRefreshState(); } catch (e) {}
     if (was === 'unknown' && bkState !== 'ok') bkLog('Backup folder', '', '', '', '', bkState === 'prompt' ? 'needs allowing' : bkState === 'none' ? (bkWas() ? 'FORGOTTEN by the phone (it was set up before)' : 'not set up') : bkState);
     if (!bkPending) { try { if (currentPage === 'Home' || currentPage === 'Settings') bkSoftRender(); } catch (e) {} return; }
-    if ((await bkRefreshState()) !== 'ok') { try { if (currentPage === 'Home' || currentPage === 'Settings') bkSoftRender(); } catch (e) {} return; }
+    if ((await bkRefreshState()) !== 'ok') { bkArmAllowOnNextTap(); try { if (currentPage === 'Home' || currentPage === 'Settings') bkSoftRender(); } catch (e) {} return; }
     bkBusy = true; bkLastError = '';
     const owners = bkPhotoOwners(), done = bkCopiedSet(); let named = false;
     for (const [id, o] of owners) {
@@ -7038,7 +7176,7 @@ async function bkPutBlobWithId(id, blob) {
 let bkRepairing = false;
 async function bkRepairDig(digId, alsoDeleted) {
     if (bkRepairing) return;
-    if ((await bkRefreshState()) === 'prompt' && bkDir) { try { bkState = (await bkDir.requestPermission({ mode: 'readwrite' })) === 'granted' ? 'ok' : 'prompt'; } catch (e) {} if (bkState === 'ok') bkLog('Backup folder', '', '', '', '', 'allowed from Repair'); }
+    await bkEnsureAllowed();
     if (bkState !== 'ok') { bkLog('Repair', '', '', '', '', 'stopped: backup folder ' + (bkState === 'prompt' ? 'not allowed' : 'not set up')); showMessage(bkState === 'prompt' ? 'Repair needs the backup folder allowed. Tap Allow when the phone asks.' : 'Choose the backup folder first (Settings → Backup folder).', 'error'); return; }
     bkRepairing = true; render();
     const dig = (surveys || []).find(s => String(s.id) === String(digId));
@@ -7151,7 +7289,7 @@ function bkBannerHtml() {
     if (bkState === 'prompt') return `
         <div class="mb-4 p-3 rounded-xl border-2 border-amber-500 bg-amber-50">
             <p class="font-bold text-amber-800 mb-1"><i class="fas fa-hand-pointer mr-1"></i>${ph} waiting to be copied</p>
-            <p class="text-sm text-gray-800 mb-2">The phone wants you to allow the backup folder again (it asks after a restart).</p>
+            <p class="text-sm text-gray-800 mb-2">The phone wants you to allow the backup folder again after a restart. Detekta asks at your next tap, or tap here.</p>
             <button type="button" onclick="bkAllow()" class="w-full py-3 rounded-xl bg-amber-600 text-white font-bold shadow"><i class="fas fa-check mr-1"></i>Allow Downloads/Detekta</button>
         </div>`;
     if (bkLastError) return `
@@ -7559,6 +7697,8 @@ async function checkPhotoSafety() {
             if (!gone.size && photoLocked() && / missing$/.test(localStorage.getItem('detekta_photo_lock_why') || '')) setPhotoLock(false);
             try { bkSoftRender(); } catch (e) {}
         }
+        // V3.99: nothing is missing any more, and that was the only reason photos were off: switch them on again
+        if (!gone.size && photoLocked() && / missing$/.test(localStorage.getItem('detekta_photo_lock_why') || '')) setPhotoLock(false);
         // which digs lost photos
         const digs = new Map();
         const note = (digId, ids) => { const n = [...(ids || [])].filter(x => gone.has(String(x))).length; if (n) digs.set(String(digId), (digs.get(String(digId)) || 0) + n); };
@@ -7626,6 +7766,14 @@ function collectAllPhotoIdsInUse({ visibleOnly = false } = {}) {
     walk(surveys, 0);
     walk(finds, 0);
     return ids;
+}
+
+/** V3.99, as in Trekta: removes a deleted photo from the app's storage, unless something else still uses it. */
+async function deletePhotoRefIfUnused(ref) {
+    if (!isIndexedDbPhotoRef(ref)) return false;
+    const id = parsePhotoRef(ref);
+    if (id == null || collectAllPhotoIdsInUse().has(id)) return false;
+    try { await deletePhotoBlob(id); return true; } catch (e) { console.warn('Photo delete failed', e); return false; }
 }
 
 /**
@@ -9684,6 +9832,7 @@ async function loadDataFromDataDbAtStartup() {
         _dataDirty = true;
     }
     _dataIdbReady = true;
+    photoKeepLast(photoLastNumber());
     let deadLinks = []; try { deadLinks = clearDeadPhotoLinks(); } catch (e) { console.warn('Dead photo links', e); }
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().then(() => checkPhotoSafety()); } catch (_) {}
     await flushDataSave();
@@ -9691,6 +9840,7 @@ async function loadDataFromDataDbAtStartup() {
     try { migrateSignalFindsToStakes(); } catch (e) { console.warn('Signal migration', e); }   // V3.39
     try { lgSetupHooks(); lgDiff(); } catch (e) { console.warn('Log setup', e); }   // V3.23
     try { render(); updateActiveNavButtons(); } catch (_) {}
+    trackResumeNow();   // V3.99
     if (deadLinks.length) setTimeout(() => sayDeadPhotoLinks(deadLinks), 2500);
 }
 
@@ -11492,6 +11642,7 @@ async function handleGpxImport(event) {
                 }
 
                 // Close any open dig
+                if (!(await leaveOpenDigOk(null))) { appendLog('Import cancelled. Nothing was changed.'); return; }   // V3.99
                 surveys.forEach(s => {
                     if (s.status === 'Open') {
                         s.status = 'Active';
@@ -12138,9 +12289,6 @@ async function handleNewSurveySubmit(event) {
         return;
     }
 
-    // ✅ CRITICAL: new dig must start "clean" (no leftover tracking/recording)
-    resetLiveTrackingAndRecordingState();
-
     // --- Photos: parse JSON array (or single string) from hidden field ---
     let photosDataUrls = [];
     const rawPhotoField = form['surveyPhotoData']?.value;
@@ -12173,15 +12321,7 @@ async function handleNewSurveySubmit(event) {
     const primaryDataUrl = photosDataUrls[0] || '';
     const primaryRef     = photoRefs[0] || '';
 
-    // 1. Close any currently open dig
-    surveys.forEach(s => {
-        if (s.status === 'Open') {
-            s.status = 'Active';
-            s.dateLastChanged = now;
-        }
-    });
-
-    // 2. Create the new dig object
+    // 1. Create the new dig object
     
     // NEW: optional survey metadata fields (Sections 1–7)
     const permissionFrom = (document.getElementById('survey-permission-from')?.value || '').trim();
@@ -12274,6 +12414,16 @@ const permissionNotes = (document.getElementById('survey-permission-notes')?.val
         surveyPhotoRef: primaryRef,
         surveyPhotoData: photoRefs.length > 0 ? '' : primaryDataUrl
     };
+
+    // 2. Close any currently open dig, offering its backup first (V3.99). The form is already read, so nothing typed can be lost
+    if (!(await leaveOpenDigOk(null))) { for (const ref of photoRefs) await deletePhotoRefIfUnused(ref); return; }
+    resetLiveTrackingAndRecordingState();   // a new dig must start "clean" (no leftover tracking)
+    surveys.forEach(s => {
+        if (s.status === 'Open') {
+            s.status = 'Active';
+            s.dateLastChanged = now;
+        }
+    });
 
     // 3. Add the new dig to the start of the list
     surveys.unshift(newSurvey);
@@ -12655,10 +12805,11 @@ function photoOwnerDelete(key, i) {
     o.photos = (o.photos || []).filter(p => p !== ref);
     ['findPhotoData', 'targetPhotoData', 'photoData', 'surveyPhotoData'].forEach(k => { if (o[k] === ref) o[k] = ''; });
     const first = o.photos.find(p => isIndexedDbPhotoRef(p)) || '';
-    ['findPhotoRef', 'surveyPhotoRef'].forEach(k => { if (o[k] === ref) o[k] = first; });
+    ['findPhotoRef', 'surveyPhotoRef', 'targetPhotoRef', 'photoRef'].forEach(k => { if (o[k] === ref) o[k] = first; });
     if (key[0] === 'f') { o.updatedAt = Date.now(); saveFindsToLocalStorage(); } else { o.dateLastChanged = Date.now(); saveSurveysToLocalStorage(); }
-    saveDataNow();                       // at once, in case the app is closed straight away
-    showMessage(isIndexedDbPhotoRef(ref) && bkCopiedSet().has(String(parsePhotoRef(ref))) ? 'Photo deleted. Its copy in Downloads/Detekta is kept, so Repair can bring it back.' : 'Photo deleted.', 'success');
+    // saved at once, in case the app is closed straight away; then the picture itself goes, and the missing photos are counted again (V3.99)
+    saveDataNow().then(ok => { if (ok) return deletePhotoRefIfUnused(ref); }).then(() => checkPhotoSafety());
+    showMessage(isIndexedDbPhotoRef(ref) && bkCopiedSet().has(String(parsePhotoRef(ref))) ? 'Photo deleted. Its copy in Downloads/Detekta is kept.' : 'Photo deleted.', 'success');
     try { render(); } catch (e) {}
 }
 async function openOwnerPhotoGallery(key, start) {
@@ -13679,6 +13830,7 @@ async function closeSurvey(id) {
 
 async function editSurvey(id) {
     await openSurvey(id);
+    if (!surveys.some(s => s && String(s.id) === String(id) && s.status === 'Open')) return;
     setTimeout(() => {
         if (typeof showEditSurveyModal === 'function') showEditSurveyModal();
     }, 50);
@@ -13858,6 +14010,8 @@ async function handleSurveyAction(button) {
 
         switch (action) {
             case 'open':
+                if (!(await leaveOpenDigOk(id))) return;                       // V3.99
+                if (!surveys.includes(survey)) return handleSurveyAction(button);   // read again meanwhile
                 // ── Demo survey: populate coordinates from live GPS on first open ──
                 if (survey.isDemo && survey.demoPending) {
                     const demoGps = (typeof getBestLiveGpsCoordsOrNull === 'function')
@@ -14074,6 +14228,7 @@ case 'edit': {
     await handleSurveyAction({
         dataset: { id: String(id), action: 'open', name: name || '' }
     });
+    if (!surveys.some(s => s && s.id === id && s.status === 'Open')) return;   // V3.99: you cancelled
     setTimeout(() => {
         if (typeof showEditSurveyModal === 'function') showEditSurveyModal();
     }, 50);
@@ -17089,8 +17244,30 @@ async function backupOpenDigNow() {
     return ok === true;
 }
 
+/** V3.99: opening, making or importing another dig closes the open one, so it offers the same backup as Close does.
+ *  Resolves false if you cancel, or the backup is not saved: then nothing changes. */
+async function leaveOpenDigOk(nextId) {
+    const cur = (surveys || []).find(s => s && s.status === 'Open');
+    if (!cur || String(cur.id) === String(nextId) || !digNeedsBackup(cur)) return true;
+    const backUp = async () => {
+        let ok = false; try { ok = await backupOpenDigNow(); } catch (e) { console.warn('Backup failed', e); }
+        if (!ok) showMessage(`The backup of '${cur.name || 'the open dig'}' was not saved, so it is still open.`, 'warning');
+        return ok;
+    };
+    if (isAutoBackupOnCloseEnabled()) { showMessage(`Backing up '${cur.name || 'the open dig'}'…`, 'info'); return backUp(); }
+    return new Promise(done => showBackupPrompt({
+        title: 'Back up before closing?',
+        message: `This will close <strong>${escapeHtml(cur.name || 'the open dig')}</strong>, which has not been backed up since its last changes.`,
+        mainLabel: 'Back up, then close it',
+        onMain: async () => done(await backUp()),
+        otherLabel: 'Close it without backing up',
+        onOther: () => done(true),
+        onCancel: () => done(false)
+    }));
+}
+
 /** A simple prompt with a main action, an optional second action and cancel. */
-function showBackupPrompt({ title, message, mainLabel, onMain, otherLabel, onOther, cancelLabel = 'Cancel', titleIcon = 'fa-save', mainIcon = 'fa-file-archive', mainColour = 'bg-green-600' }) {
+function showBackupPrompt({ title, message, mainLabel, onMain, otherLabel, onOther, onCancel, cancelLabel = 'Cancel', titleIcon = 'fa-save', mainIcon = 'fa-file-archive', mainColour = 'bg-green-600' }) {
     const old = document.getElementById('backup-prompt');
     if (old) old.remove();
     const wrap = document.createElement('div');
@@ -17109,8 +17286,9 @@ function showBackupPrompt({ title, message, mainLabel, onMain, otherLabel, onOth
     const close = () => wrap.remove();
     wrap.addEventListener('click', async (e) => {
         const b = e.target.closest('button[data-k]');
-        if (!b) { if (e.target === wrap) close(); return; }
+        if (!b) { if (e.target === wrap) { close(); if (onCancel) onCancel(); } return; }
         close();
+        if (b.dataset.k === 'cancel' && onCancel) onCancel();
         if (b.dataset.k === 'main' && onMain) await onMain();
         if (b.dataset.k === 'other' && onOther) await onOther();
     });
@@ -17433,13 +17611,14 @@ function digSetArchived(id, on) {
     showMessage(on ? `'${d.name}' archived. Find it under Archived at the bottom of Digs. Its finds stay in your Finds list.` : `'${d.name}' is back with your digs.`, 'success'); render();
 }
 async function digSaveAsZip(id) {
+    try { await bkEnsureAllowed(); } catch (e) {}   // V3.99: before the dig is opened for a moment below
     const d = surveys.find(x => x.id === id); if (!d) return;
     const open = surveys.find(x => x.status === 'Open');
     if (open && open.id !== id && isAnyTrackRecording()) { showMessage('Stop tracking first.', 'error'); return; }
     const was = d.status;
     if (open && open.id !== id) open.status = 'Active';
     d.status = 'Open';
-    try { await actuallyExportOpenSurvey({}); }
+    try { await actuallyExportOpenSurvey({ asked: true }); }
     finally {
         d.status = was;
         if (open && open.id !== id) open.status = 'Open';
@@ -26029,6 +26208,7 @@ async function actuallyExportOpenSurvey(opts = {}) {
         return;
     }
 
+    if (!opts.returnBlob && !opts.asked) { try { await bkEnsureAllowed(); } catch (e) {} }   // V3.99: ask while the tap still counts
     const btn    = document.getElementById('export-open-survey-with-photos-btn');
     const logBox = document.getElementById('export-open-survey-log');
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = "detekta-cache-v230"; // <-- bump this on every deployment
+const CACHE_NAME = "detekta-cache-v231"; // <-- bump this on every deployment
 const MAP_PICTURE_CACHE = "detekta-map-pictures-v1";  // map pictures you have viewed
 const OFFLINE_CACHE = "detekta-offline-areas-v1";      // V3.94: areas saved in Explore - never trimmed
 // Since V1.31 every library is built into index.html, so this list is
@@ -20,7 +20,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then((cache) => Promise.all(
-        APP_SHELL.map((url) => cache.add(url).catch((err) => {
+        APP_SHELL.map((url) => cache.add(new Request(url, { cache: "reload" })).catch((err) => {
           console.warn("SW: could not pre-cache", url, err);
         }))
       ))
@@ -43,20 +43,28 @@ self.addEventListener("activate", (event) => {
   );
 });
 // Helper: network-first (good for HTML so updates land)
+// V3.99 (as Trekta V2.032): fetch by address, never adding options to the navigation request. Chrome refuses those,
+// and the old code then fell back to the saved page, so phones could stay on, or go back to, an older version.
 async function networkFirst(request) {
   const cache = await caches.open(CACHE_NAME);
+  const savedCopy = async () => (await cache.match(request, { ignoreSearch: true }))
+    || (await cache.match("./index.html"))
+    || (await cache.match("./"));
   try {
-    const fresh = await fetch(request, { cache: "no-store" });
-    // Only cache successful basic (same-origin) responses
+    const fresh = await fetch(request.url, { cache: "no-store", credentials: "same-origin" });
     if (fresh && fresh.ok && fresh.type === "basic") {
-      cache.put(request, fresh.clone());
+      const scope = new URL(self.registration.scope).pathname, path = new URL(request.url).pathname;
+      if (path === scope || path === scope + "index.html") {
+        await cache.put("./index.html", fresh.clone());
+        await cache.put("./", fresh.clone());
+      } else {
+        await cache.put(request.url, fresh.clone());
+      }
+      return fresh;
     }
-    return fresh;
+    return (await savedCopy()) || fresh;
   } catch (err) {
-    // Offline: the saved copy of this address, or failing that the saved app page
-    const cached = (await cache.match(request, { ignoreSearch: true }))
-      || (await cache.match("./index.html"))
-      || (await cache.match("./"));
+    const cached = await savedCopy();
     return cached || Promise.reject(err);
   }
 }
