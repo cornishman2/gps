@@ -1553,7 +1553,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.100.1';         // change whenever you publish
+const APP_VERSION = '3.101.0';         // change whenever you publish
 const APP_BUILD = '2026-12-31';      // optional, you can keep as a date string
 
         
@@ -3502,7 +3502,7 @@ const TOURS = {
     reports: { title: 'Reports & backups', mins: 3, icon: 'fa-shield-alt', steps: [
         { text: "This tour shows how to make a report of a dig, keep a backup, and share digs with other people." },
         { page: 'Export', target: () => TOUR_H('h4', /Dig Report \(PDF\)/),
-          text: "Tap Export Dig Report to make a PDF of the open dig: its finds with their photos and positions, and its tracks. It's ideal for the landowner, your club, or your Finds Liaison Officer." },
+          text: "Tap Export Dig Report to make a PDF of the open dig: a map with its finds, stakes and tracks, then a list of the finds with their photos and positions. It's ideal for the landowner, your club, or your Finds Liaison Officer." },
         { page: 'Export', target: () => TOUR_H('h4', /Export Open Dig \(ZIP\)/),
           text: "Export as ZIP saves everything about the dig, including its planned Routes and photos, in one file. Keep it on a computer or in cloud storage as a backup, or open it in Detekta on another phone.", say: "Export as zip saves everything about the dig, including its planned routes and photos, in one file. Keep it on a computer or in cloud storage as a backup, or open it in Detekta on another phone." },
         { page: 'Export', target: () => TOUR_H('h4', /Export Photo Gallery/),
@@ -4115,7 +4115,7 @@ function renderHelpPage() {
           <div>The first track on a dig is automatically named <strong>Perimeter</strong>; subsequent tracks are Track 2, Track 3, and so on.</div>
           <div>Track names are hidden on the map while recording and reappear when you stop.</div>
           <div>Tap <strong>Stop</strong> before going home so your return journey is not recorded.</div>
-          <div>Saved tracks appear under <strong>Tracks for this dig</strong>, below the map. Tick a track to show it on the map. Each track can be renamed, recoloured or deleted there.</div>
+          <div>Saved tracks appear under <strong>Tracks for this dig</strong>, below the map. Tick a track to show it on the map. Each track can be renamed, recoloured or deleted there. Tap a track's pencil, then <strong>Tidy GPS jumps</strong>, to take out places where the GPS leapt away and back; <strong>Undo tidy</strong> puts it back as recorded.</div>
         </div>
 
         <hr class="border-t border-gray-100 my-3">
@@ -4241,7 +4241,7 @@ function renderHelpPage() {
         <h3 class="text-lg font-bold text-primary mb-2 flex items-center gap-2"><i class="fas fa-file-export"></i> Export &amp; Import Page</h3>
 
         <p class="text-sm font-bold text-gray-700 mb-1">Dig Report (PDF)</p>
-        <p class="text-sm text-gray-700 mb-3">Generates a printable report for the open dig. Tap the button, then use your browser's Print dialog and choose <em>Save as PDF</em>.</p>
+        <p class="text-sm text-gray-700 mb-3">Generates a printable report for the open dig, with a map of its finds, stakes, tracks, planned routes and grid. The finds are numbered, on the map and in the list. Tap the button, and <strong>Open the report</strong> if it asks, then use your browser's Print dialog and choose <em>Save as PDF</em>.</p>
 
         <hr class="border-t border-gray-100 my-3">
         <p class="text-sm font-bold text-gray-700 mb-1">Export Open Dig as ZIP</p>
@@ -13878,6 +13878,55 @@ function toggleMapSummary() {
     rerenderCompassIfActive();
 }
 
+
+/* V3.101, as in Trekta: TIDY A TRACK. Takes out GPS jumps: very poor readings, a point far off to one side and straight back,
+   and moves too fast to be you. The points as recorded are kept, so it can be undone. */
+const TIDY_MAX_ACCURACY_M = 40, TIDY_MAX_SPEED_MS = 7;      // 7 m/s is about 25 km/h: faster than walking out, slower than most jumps
+function tidyTrackPoints(points) {
+    const src = (points || []).filter(p => p && isFinite(p.lat) && isFinite(p.lon));
+    const d = (a, b) => distanceMeters(a.lat, a.lon, b.lat, b.lon), timed = p => Number(p.time) > 0;
+    let a = src.filter(p => !(typeof p.accuracy === 'number' && p.accuracy > TIDY_MAX_ACCURACY_M));
+    if (a.length < 2) a = src.slice();
+    for (let pass = 0, changed = true; changed && pass < 30; pass++) {
+        changed = false;
+        for (let i = 1; i < a.length - 1; i++) {
+            const d1 = d(a[i - 1], a[i]), d2 = d(a[i], a[i + 1]), d0 = d(a[i - 1], a[i + 1]);
+            // a recorded track has a point every few metres; an imported one may not, so it needs a much bigger jump
+            const far = timed(a[i - 1]) && timed(a[i]) && timed(a[i + 1]) ? 20 : 80;
+            if (Math.min(d1, d2) > far && d1 + d2 > 3 * d0 + far) { a.splice(i, 1); changed = true; i--; }
+        }
+    }
+    const out = [];
+    a.forEach((p, i) => {
+        const prev = out[out.length - 1];
+        if (prev && timed(p) && timed(prev)) {
+            const dt = (Number(p.time) - Number(prev.time)) / 1000, m = d(prev, p);
+            if (m > 15 && m / Math.max(dt, 0.5) > TIDY_MAX_SPEED_MS) {
+                // the earlier point was the jump if everything after agrees with this one
+                if (out.length === 1 && a[i + 1] && d(p, a[i + 1]) < 15) out.pop(); else return;
+            }
+        }
+        out.push(p);
+    });
+    return { points: out, removed: src.length - out.length };
+}
+function tidyTrack(trackId) {
+    const found = findTrackById(trackId); if (!found) return;
+    if (found.track.isRecording) { showMessage('Stop tracking first, then tidy it.', 'warning'); return; }
+    const t = found.track, r = tidyTrackPoints(t.points);
+    if (!r.removed || r.points.length < 2) { showMessage('This track looks tidy already: no jumps found.', 'info'); return; }
+    t.untidyPoints = t.points; t.points = r.points;
+    found.survey.dateLastChanged = Date.now(); saveSurveysToLocalStorage();
+    showMessage(`Tidied: ${r.removed} jumpy point${r.removed === 1 ? '' : 's'} removed. Undo is in the same place.`, 'success');
+    rerenderCompassIfActive();
+}
+function undoTidyTrack(trackId) {
+    const found = findTrackById(trackId); if (!found || !Array.isArray(found.track.untidyPoints)) return;
+    found.track.points = found.track.untidyPoints; delete found.track.untidyPoints;
+    found.survey.dateLastChanged = Date.now(); saveSurveysToLocalStorage();
+    showMessage('Track put back as it was recorded.', 'info');
+    rerenderCompassIfActive();
+}
 
 /** Save an inline track edit from the track list panel. */
 function saveInlineTrackEdit(trackId) {
@@ -24173,6 +24222,9 @@ function renderTracksPanel(openSurvey) {
                             </div>
                             <input type="hidden" id="inline-edit-track-colour-${track.id}" value="${track.color || 'rgba(59,130,246,0.9)'}">
                         </div>
+                        ${track.isRecording ? '' : Array.isArray(track.untidyPoints)
+                            ? `<button type="button" onclick="undoTidyTrack('${track.id}')" class="w-full py-2 mb-3 rounded-lg bg-white border-2 border-gray-400 text-gray-800 font-semibold text-sm"><i class="fas fa-undo mr-1"></i>Undo tidy</button>`
+                            : `<button type="button" onclick="tidyTrack('${track.id}')" class="w-full py-2 mb-3 rounded-lg bg-white border-2 border-gray-400 text-gray-800 font-semibold text-sm"><i class="fas fa-broom mr-1"></i>Tidy GPS jumps</button>`}
                         <div class="flex gap-3">
                             <button type="button"
                                     onclick="cancelInlineTrackEdit()"
@@ -25633,7 +25685,7 @@ function getSurveyPhotoRefs(survey) {
 }
 
 /** Build the report HTML string (images are injected separately once available). */
-function buildSurveyReportHtml({detectoristName, surveyName, generatedStr, appVersionStr, detailsRowsHtml, summaryRowHtml, targetsRowsHtml, findsRowsHtml, surveyPhotosHtml, findsPerFindPagesHtml, notesText }) {
+function buildSurveyReportHtml({detectoristName, surveyName, generatedStr, appVersionStr, detailsRowsHtml, summaryRowHtml, targetsRowsHtml, findsRowsHtml, surveyPhotosHtml, findsPerFindPagesHtml, notesText, mapHtml }) {
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -25714,10 +25766,15 @@ function buildSurveyReportHtml({detectoristName, surveyName, generatedStr, appVe
     </div>
 
     <div class="section">
+        <div class="section-title">Map</div>
+        ${mapHtml || ''}
+    </div>
+
+    <div class="section">
         <div class="section-title">Finds Recorded</div>
         <table>
             <thead>
-                <tr><th style="width:22%">Type</th><th style="width:12%">VDI</th><th style="width:18%">Logged</th><th>Description</th></tr>
+                <tr><th style="width:7%">No.</th><th style="width:20%">Type</th><th style="width:10%">VDI</th><th style="width:18%">Logged</th><th>Description</th></tr>
             </thead>
             <tbody>
                 ${findsRowsHtml}
@@ -25747,10 +25804,81 @@ function buildSurveyReportHtml({detectoristName, surveyName, generatedStr, appVe
 </html>`;
 }
 
+/* V3.101, as in Trekta: THE MAP IN THE REPORT. The dig's own map background underneath when it can be fetched, otherwise a plain
+   one; then the grid, planned routes, tracks, stakes, and the finds, numbered as in the report's list. */
+async function reportMapImage(survey, surveyFinds) {
+    const ok = c => c && realLatLon(c.lat, c.lon), pts = [];
+    const pins = surveyFinds.map((f, i) => ({ n: i + 1, c: parseLatLonStr(f.coordinates), junk: getFindStage(f) === 'Junk' })).filter(p => ok(p.c));
+    const stakes = getSurveyStakesOnly(survey).map(t => parseLatLonStr(t.coordinates)).filter(ok);
+    const line = (o, col, dash) => ({ p: (o.points || []).filter(ok), col, dash });
+    const lines = (survey.routes || []).filter(x => x && !x.deleted).map(x => line(x, x.color || '#ea580c', true))
+        .concat((survey.tracks || []).filter(x => x && !x.deleted && x.isVisible !== false).map(x => line(x, x.color || '#2563eb', false))).filter(l => l.p.length > 1);
+    const grid = []; const t = survey.gridTile;
+    if (t && t.enabled && realLatLon(t.centerLat, t.centerLon)) {
+        const h = (Number(t.sizeM) || 15) / 2, a = -(Number(t.rotationDeg) || 0) * Math.PI / 180, lat = Number(t.centerLat), lon = Number(t.centerLon);
+        [[-h, -h], [h, -h], [h, h], [-h, h]].forEach(([x, y]) => grid.push({ lat: lat + (x * Math.sin(a) + y * Math.cos(a)) / 110574, lon: lon + (x * Math.cos(a) - y * Math.sin(a)) / (111320 * Math.cos(lat * Math.PI / 180)) }));
+    }
+    pins.forEach(p => pts.push(p.c)); pts.push(...stakes, ...grid); lines.forEach(l => pts.push(...l.p));
+    if (!pts.length) return null;
+    let w = 180, so = 90, e = -180, n = -90;
+    pts.forEach(q => { const la = Number(q.lat), lo = Number(q.lon); w = Math.min(w, lo); e = Math.max(e, lo); so = Math.min(so, la); n = Math.max(n, la); });
+    const mLon = 111320 * Math.cos((so + n) / 2 * Math.PI / 180), least = 60;    // never closer than about 60 m across
+    if ((e - w) * mLon < least) { const c = (w + e) / 2; w = c - least / 2 / mLon; e = c + least / 2 / mLon; }
+    if ((n - so) * 110574 < least * 0.75) { const c = (so + n) / 2; so = c - least * 0.375 / 110574; n = c + least * 0.375 / 110574; }
+    const W = 1000, H = 750, out = document.createElement('canvas'); out.width = W * 2; out.height = H * 2;
+    const g = out.getContext('2d'); g.fillStyle = '#f8fafc'; g.fillRect(0, 0, out.width, out.height);
+    const bg = getDigMapBg(survey), ov = OVERLAY_BASES.includes(bg) ? getDigOverlay(survey) : 0;
+    let map = null, holder = null, project = null, drawn = false;
+    if (bg !== 'none' && MAP_BG_STYLES[bg] && typeof maplibregl !== 'undefined' && isWebGLAvailable()) {
+        try {
+            ensureBgMapProtocol();
+            let style = await Promise.race([loadBgStyle(bg), new Promise((_, no) => setTimeout(() => no(new Error('too slow')), 8000))]);
+            if (ov > 0) style = addOverlayToStyle(style, ov);
+            holder = document.createElement('div'); holder.style.cssText = `position:fixed;left:-${W + 50}px;top:0;width:${W}px;height:${H}px;`; document.body.appendChild(holder);
+            map = new maplibregl.Map({ container: holder, style, interactive: false, attributionControl: false, preserveDrawingBuffer: true, pixelRatio: 2, fadeDuration: 0, maxZoom: 22,
+                bounds: [[w, so], [e, n]], fitBoundsOptions: { padding: 60, maxZoom: 20 }, transformRequest: url => ({ url: isCachedMapUrl(url) ? url.replace(/^https:\/\//, 'detektamap://') : url }) });
+            map.on('error', () => {});
+            await new Promise(res => { map.once('idle', res); setTimeout(res, 12000); });
+            g.drawImage(map.getCanvas(), 0, 0, out.width, out.height);
+            const dot = g.getImageData(0, 0, out.width, out.height).data; let first = -1;
+            for (let i = 0; i < dot.length && !drawn; i += 4 * 997) { const v = dot[i] << 16 | dot[i + 1] << 8 | dot[i + 2]; if (first < 0) first = v; else if (v !== first) drawn = true; }   // not just one flat colour
+            const m = map; project = q => { const v = m.project([Number(q.lon), Number(q.lat)]); return [v.x * 2, v.y * 2]; };
+        } catch (x) { console.warn('Report map background', x); g.fillStyle = '#f8fafc'; g.fillRect(0, 0, out.width, out.height); }
+    }
+    if (!project) {
+        const k = Math.min((out.width - 240) / ((e - w) * mLon), (out.height - 240) / ((n - so) * 110574)), cx = (w + e) / 2, cy = (so + n) / 2;
+        project = q => [out.width / 2 + (Number(q.lon) - cx) * mLon * k, out.height / 2 - (Number(q.lat) - cy) * 110574 * k];
+    }
+    try {
+        const path = (p, shut) => { g.beginPath(); p.forEach((q, i) => { const [x, y] = project(q); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); if (shut) g.closePath(); };
+        g.lineJoin = 'round'; g.lineCap = 'round';
+        if (grid.length) { path(grid, true); g.fillStyle = 'rgba(239,68,68,.15)'; g.fill(); g.strokeStyle = '#ef4444'; g.lineWidth = 6; g.stroke(); }
+        lines.forEach(l => { path(l.p); g.setLineDash([]); g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 13; g.stroke(); g.setLineDash(l.dash ? [22, 18] : []); g.strokeStyle = l.col; g.lineWidth = 7; g.stroke(); });
+        g.setLineDash([]);
+        stakes.forEach(c => { const [x, y] = project(c); g.beginPath(); g.moveTo(x, y - 24); g.lineTo(x + 22, y); g.lineTo(x, y + 24); g.lineTo(x - 22, y); g.closePath(); g.fillStyle = '#7e22ce'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke(); });
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        pins.slice().sort((a, b) => b.junk - a.junk).forEach(p => { const [x, y] = project(p.c); g.beginPath(); g.arc(x, y, 27, 0, Math.PI * 2); g.fillStyle = p.junk ? '#6b7280' : '#b45309'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 5; g.stroke();
+            g.fillStyle = '#fff'; g.font = `bold ${p.n > 99 ? 24 : 30}px Arial, sans-serif`; g.fillText(String(p.n), x, y + 2); });
+        // scale bar
+        const a = project({ lat: (so + n) / 2, lon: w }), b = project({ lat: (so + n) / 2, lon: e }), perM = (b[0] - a[0]) / ((e - w) * mLon), m = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000].filter(v => v * perM < 420).pop() || 5;
+        g.fillStyle = 'rgba(255,255,255,.88)'; g.fillRect(24, out.height - 92, m * perM + 40, 68); g.fillStyle = '#111'; g.fillRect(44, out.height - 42, m * perM, 7);
+        g.font = 'bold 28px Arial, sans-serif'; g.textAlign = 'left'; g.fillText(m >= 1000 ? m / 1000 + ' km' : m + ' m', 44, out.height - 65);
+        return { url: out.toDataURL('image/jpeg', 0.88), plain: !drawn, wanted: bg !== 'none', credit: drawn ? (bgMapAttribution || MAP_BG_STYLES[bg].credit || MAP_FALLBACK_ATTRIBUTION) + overlayCreditHtml(ov) : '',
+            finds: pins.length, junk: pins.some(p => p.junk), stakes: stakes.length, tracks: lines.some(l => !l.dash), routes: lines.some(l => l.dash), grid: !!grid.length, missed: surveyFinds.length - pins.length };
+    } finally { try { if (map) map.remove(); } catch (x) {} if (holder) holder.remove(); }
+}
+function reportMapHtml(m) {
+    if (!m) return '<div class="muted">Nothing in this dig has a position yet.</div>';
+    const key = [m.finds ? '<b style="color:#b45309">●</b> Finds, numbered as in the list below' : '', m.junk ? '<b style="color:#6b7280">●</b> Junk' : '', m.stakes ? '<b style="color:#7e22ce">◆</b> Stakes' : '', m.tracks ? '<b>—</b> Tracks' : '', m.routes ? '<b>- -</b> Planned routes' : '', m.grid ? '<b style="color:#ef4444">□</b> Grid' : ''].filter(Boolean).join(' &nbsp; ');
+    return `<img src="${m.url}" alt="Map of the dig" style="width:100%;height:auto;display:block;border:1px solid #ddd;margin-top:8px;">
+        <div class="muted" style="margin-top:4px;">${key}</div>${m.missed ? `<div class="muted">${m.missed} find${m.missed === 1 ? ' has' : 's have'} no position, so ${m.missed === 1 ? 'is' : 'are'} not on the map.</div>` : ''}
+        ${m.plain && m.wanted ? '<div class="muted">The map background could not be fetched, so this one is plain.</div>' : ''}${m.credit ? `<div class="muted" style="font-size:9px;">${m.credit}</div>` : ''}`;
+}
+
 /** Export a printable Dig Report using the browser's Print dialog (Save as PDF). */
 async function exportSurveyReportPdf() {
     const logEl = document.getElementById('export-survey-report-log');
-    const log = (msg) => { if (logEl) { logEl.value += msg + "\\n"; logEl.scrollTop = logEl.scrollHeight; } };
+    const log = (msg) => { if (logEl) { logEl.value += msg + "\n"; logEl.scrollTop = logEl.scrollHeight; } };
 
     try {
         if (logEl) logEl.value = '';
@@ -25822,8 +25950,8 @@ async function exportSurveyReportPdf() {
 
 // Finds rows
         const findsRowsHtml = (surveyFinds.length === 0)
-            ? `<tr><td colspan="4" class="muted">No finds recorded.</td></tr>`
-            : surveyFinds.map(f => {
+            ? `<tr><td colspan="5" class="muted">No finds recorded.</td></tr>`
+            : surveyFinds.map((f, i) => {
                 const type = f.findType || f.type || f.category || 'Find';
                 const vdi  = (f.vdi !== undefined && f.vdi !== null && String(f.vdi).trim() !== '') ? String(f.vdi) : (f.targetId || '');
                 const desc = [f.description, f.notes].filter(Boolean).join(' - ');
@@ -25844,7 +25972,7 @@ async function exportSurveyReportPdf() {
 
                 const logged = formatReportLoggedDateTime(f, 'find');
 
-                return `<tr><td>${String(type).replace(/</g,'&lt;')}</td><td>${String(vdi).replace(/</g,'&lt;')}</td><td>${String(logged).replace(/</g,'&lt;')}</td><td>${descHtml}</td></tr>`;
+                return `<tr><td>${i + 1}</td><td>${String(type).replace(/</g,'&lt;')}</td><td>${String(vdi).replace(/</g,'&lt;')}</td><td>${String(logged).replace(/</g,'&lt;')}</td><td>${descHtml}</td></tr>`;
             }).join('');
 
         // Photos: load and embed as data URLs (safer for printing)
@@ -26021,7 +26149,7 @@ async function exportSurveyReportPdf() {
                     photosHtml = `<div class="muted">${refs.length} photo(s) recorded for this find (not available to embed).</div>`;
                 }
 
-                const header = `${escapeHtml(type)}${(f.identification && String(f.identification).trim()) ? ' – ' + escapeHtml(String(f.identification).trim()) : ''}`;
+                const header = `${i + 1}. ${escapeHtml(type)}${(f.identification && String(f.identification).trim()) ? ' – ' + escapeHtml(String(f.identification).trim()) : ''}`;
 
                 pages.push(
                     `<div class="find-page ${i === 0 ? 'first' : ''}">` +
@@ -26034,6 +26162,11 @@ async function exportSurveyReportPdf() {
 
             findsPerFindPagesHtml = pages.join('');
         }
+
+        log('Drawing the map...');
+        showMessage('Making the report. The map can take a few seconds…', 'info');
+        let mapHtml = '<div class="muted">The map could not be drawn.</div>';
+        try { mapHtml = reportMapHtml(await reportMapImage(survey, surveyFinds)); } catch (e) { console.warn('Report map', e); log('The map could not be drawn (skipped).'); }
 
         const notesText = survey.description || survey.location || '';
 
@@ -26048,33 +26181,26 @@ async function exportSurveyReportPdf() {
             findsRowsHtml,
             surveyPhotosHtml,
             findsPerFindPagesHtml,
-            notesText
+            notesText,
+            mapHtml
         });
 
         log('Opening report...');
-        const w = window.open('', '_blank');
-        if (!w) {
-            log('Popup blocked. Please allow popups for this site and try again.');
-            showMessage('Popup blocked. Allow popups then try again.', 'warning');
-            return;
-        }
-
-        w.document.open();
-        w.document.write(reportHtml);
-        w.document.close();
-
-        // Wait a moment for images to render, then print
-        w.onload = () => {
-            try {
-                w.focus();
-                w.print();
-                log('Print dialog opened (choose “Save as PDF”).');
-            } catch (e) {
-                log('Could not open print dialog.');
-            }
+        const openIt = () => {
+            const w = window.open('', '_blank'); if (!w) return false;
+            w.document.open(); w.document.write(reportHtml); w.document.close();
+            // Wait for the pictures, then print
+            let done = false; const print = () => { if (done) return; done = true; try { w.focus(); w.print(); log('Print dialog opened (choose “Save as PDF”).'); } catch (e) { log('Could not open print dialog.'); } };
+            w.onload = print; setTimeout(print, 2500);
+            showMessage('Dig report opened. Use Print → Save as PDF.', 'success');
+            return true;
         };
-
-        showMessage('Dig report opened. Use Print → Save as PDF.', 'success');
+        // The phone only lets a page open soon after a tap, and the map takes longer than that: then one more tap opens it
+        if (!openIt()) {
+            log('Report ready: tap Open the report.');
+            showBackupPrompt({ title: 'Your report is ready', message: 'Open it, then choose <strong>Save as PDF</strong> in the Print box.', titleIcon: 'fa-file-pdf',
+                mainLabel: 'Open the report', mainIcon: 'fa-file-pdf', mainColour: 'bg-blue-600', onMain: () => { if (!openIt()) { log('Popup blocked. Please allow popups for this site and try again.'); showMessage('Popup blocked. Allow popups then try again.', 'warning'); } } });
+        }
     } catch (err) {
         console.error(err);
         if (document.getElementById('export-survey-report-log')) {
