@@ -1553,7 +1553,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.100.0';         // change whenever you publish
+const APP_VERSION = '3.100.1';         // change whenever you publish
 const APP_BUILD = '2026-12-31';      // optional, you can keep as a date string
 
         
@@ -3406,7 +3406,7 @@ const TOURS = {
         { page: 'Compass', target: () => tourVisible('[onclick="toggleFsBgPanel()"]'),
           text: "The layers button opens the map backgrounds: Plain, Satellite, Outdoor, Old map and LiDAR. With Satellite, Outdoor or LiDAR, the Old map slider fades the old map over the top." },
         { page: 'Compass', target: () => tourVisible('[onclick="resetMapView(event)"]'),
-          text: "Tap this to show everything: the map zooms out to fit all the dig's finds, stakes, routes and tracks on the screen. Useful when you've zoomed in and lost your bearings." },
+          text: "Tap this to show everything: the map zooms out to fit all the dig's finds, stakes, routes and tracks on the screen, and you too if your blue dot is showing. Useful when you've zoomed in and lost your bearings." },
         { page: 'Compass', target: () => tourVisible('[onclick="mapGoToMe()"]'),
           text: "Tap this to go to your position. The map opens on the whole dig and stays still, so this is how you find yourself. It only follows you while you are tracking." },
         { page: 'Compass', target: () => document.getElementById('toggle-gps-btn'),
@@ -4089,7 +4089,7 @@ function renderHelpPage() {
           <div><i class="fas fa-lock"></i> <strong>Map lock</strong> — one tap locks or unlocks the map. A locked map cannot be moved or zoomed by touch, but tapping a pin still opens its card. The map locks itself when you start tracking.</div>
           <div><i class="fas fa-mobile-alt"></i> <strong>Pocket lock</strong> — one tap locks the whole screen. Hold its padlock for 3 seconds to unlock.</div>
           <div><strong>Scheduled Monuments</strong> — show or hide Scheduled Monument boundaries.</div>
-          <div><i class="fas fa-vector-square"></i> <strong>Fit everything</strong> — return to the view fitting the dig’s finds, stakes, routes and tracks.</div>
+          <div><i class="fas fa-expand-arrows-alt"></i> <strong>Fit everything</strong> — shows all the dig’s finds, stakes, routes and tracks, and you too if your blue dot is showing.</div>
           <div>When a grid is placed, its two buttons appear below the locks.</div>
         </div>
 
@@ -15016,7 +15016,7 @@ function renderPlaceMapPage() {
                 <div class="flex flex-col gap-1.5" style="position:absolute;right:8px;top:8px;z-index:4;">
                     ${ctlBtnHtml('placeBgOpen=!placeBgOpen;render()', '<i class="fas fa-layer-group"></i>', 'Map background', placeBgOpen, 'w-11 h-11')}
                     ${lockCtlHtml('w-11 h-11')}
-                    ${ctlBtnHtml('placeMapZoom=1;placeMapPan={x:0,y:0};render()', '<i class="fas fa-vector-square"></i>', 'Fit everything', false, 'w-11 h-11')}
+                    ${ctlBtnHtml('placeMapZoom=1;placeMapPan={x:0,y:0};render()', '<i class="fas fa-expand-arrows-alt"></i>', 'Fit everything', false, 'w-11 h-11')}
                 </div>
                 <div class="absolute left-2 bottom-2 text-xs text-gray-600" style="position:absolute;left:8px;bottom:8px;width:60%;z-index:2;">
                     <div id="place-scale-bar" style="width:${(barM / viewM * 100).toFixed(1)}%;min-width:20px;height:4px;background:#374151;box-shadow:0 0 0 2px rgba(255,255,255,.85);"></div><span id="place-scale-text" style="background:rgba(255,255,255,.85);padding:0 4px;border-radius:4px;">${barM} m</span>
@@ -16590,7 +16590,7 @@ function mapCtlColumnHtml(full) {
         ${ctlBtnHtml('mapGoToMe()', '<i class="fas fa-crosshairs"></i>', 'Go to my position', false, sz)}
         <button id="toggle-gps-btn" type="button" title="${showUserPosition ? 'Hide' : 'Show'} my position" aria-label="${showUserPosition ? 'Hide' : 'Show'} my position"
             class="fs-ctl ${sz} rounded-xl flex items-center justify-center flex-none ${showUserPosition ? 'fs-ctl-on' : ''}"><i class="fas fa-location-arrow"></i></button>
-        ${ctlBtnHtml('resetMapView(event)', '<i class="fas fa-vector-square"></i>', 'Fit everything', false, sz)}
+        ${ctlBtnHtml('resetMapView(event)', '<i class="fas fa-expand-arrows-alt"></i>', 'Fit everything', false, sz)}
         ${monumentsCtlHtml(sz)}`);
     return full ? `<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-top:8px;pointer-events:none;">${left}${right}</div>` : left + right;
 }
@@ -16938,7 +16938,7 @@ function buttonTipText(b) {
         [/toggleExploreFullscreen/, () => (typeof exploreFullscreen !== 'undefined' && exploreFullscreen) ? "Leave full screen." : "Full screen: hide the bars, to see more of the map."],
         [/enterMapFullscreen|^map-fs-btn$/, () => "Full screen: the map fills the whole screen."],
         [/exitMapFullscreen/, () => "Leave full screen."],
-        [/resetMapView|fsFitAll/, () => "Show everything: zoom out to fit the dig's finds, stakes, routes and tracks."],
+        [/resetMapView|fsFitAll/, () => "Fit everything: the dig's finds, stakes, routes and tracks, and you if your blue dot is showing."],
         [/^toggle-gps-btn$|toggleGps|toggleUserPosition/, () => "Show or hide your position, the blue dot."],
         [/mapGoToMe|exploreGoToMe/, () => "Go to my position."],
         [/setShowMonuments/, () => "Scheduled Monuments: show or hide them. Red means they are showing."],
@@ -19456,6 +19456,7 @@ function mapGoToMe() {
     navigator.geolocation.getCurrentPosition(p => go(p.coords.latitude, p.coords.longitude),
         () => showMessage('Could not get your position.', 'error'), { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
 }
+let mapFitMeToo = false;
 function resetMapView(event, quiet) {
     if (event) { event.preventDefault(); event.stopPropagation(); }
 
@@ -19465,7 +19466,7 @@ function resetMapView(event, quiet) {
     mapZoom = 1;
     mapOffsetX = 0;
     mapOffsetY = 0;
-
+    mapFitMeToo = !quiet;
 
     // Clear any "centre on map" target flag (open dig only)
     const openSurvey = surveys.find(s => s.status === 'Open');
@@ -19475,7 +19476,7 @@ function resetMapView(event, quiet) {
     }
 
     render();
-    if (!quiet) showMessage('Map view reset.', 'success');
+    if (!quiet) showMessage('Showing everything.', 'success');
 }
 
 // ─── Map pan (directional buttons) ───────────────────────────────────────────
@@ -23174,7 +23175,9 @@ const drawTracks = showMapTracks ? visibleTracks : [];
 
     // V3.100 (as Trekta V2.080): the map opens on what is in the dig and stays still when the GPS finds you.
     // Your position only counts when there is nothing else to show.
-    const fitCoords = allCoords.some(c => !c.isUser) ? allCoords.filter(c => !c.isUser) : allCoords;
+    // V3.100.1: tapping Fit everything includes you, once, while your blue dot is showing.
+    const fitMeToo = mapFitMeToo && hasUserGPS; mapFitMeToo = false;
+    const fitCoords = !fitMeToo && allCoords.some(c => !c.isUser) ? allCoords.filter(c => !c.isUser) : allCoords;
     // 2. Convert lat/lon to metres for local mapping
     const centerLat = fitCoords.reduce((sum, c) => sum + c.lat, 0) / fitCoords.length;
     const mPerDegLon = M_PER_DEG_LON_AT_EQUATOR * Math.cos(centerLat * Math.PI / 180);
@@ -23345,6 +23348,7 @@ const toPercent = (x, y) => {
     } catch (e) {}
     // hold this view for the next drawing (the size of what was fitted is remembered from the fit itself)
     anchorMapView(mapViewAnchor ? mapViewAnchor.fit : true, (mapViewAnchor && mapViewAnchor.span) || Math.max(mapWidthMeters, mapHeightMeters));
+    if (fitMeToo && mapViewAnchor) mapViewAnchor.fit = false;   // then it stays still, as if you had moved it there
 
     // Size of the plot layer for this drawing (see mapLayerBaseFor)
     const layerBase = mapLayerBaseFor(mapZoom);
