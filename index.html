@@ -1510,7 +1510,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.98.4';         // change whenever you publish
+const APP_VERSION = '3.98.5';         // change whenever you publish
 const APP_BUILD = '2026-12-31';      // optional, you can keep as a date string
 
         
@@ -3368,7 +3368,7 @@ const TOURS = {
         { page: 'Home', target: () => document.querySelector('[onclick="bkAllow()"]') || document.querySelector('h2'),
           text: "Next time you open Detekta, the phone may ask again. If photos are waiting, an amber box on the Digs page has an Allow button: one tap, and the copying carries on." },
         { page: 'Home', target: () => document.getElementById('active-surveys-list'),
-          text: "If photos ever go missing, open the dig: a red Repair photos button puts them back from the copies. Deleted photos only come back if you tick the box. That's the tour. Happy hunting!" }
+          text: "If photos ever go missing, open the dig: a red Repair photos button puts them back from the copies. The button shows only while photos are missing. That's the tour. Happy hunting!" }
     ] },
     mapbtns: { title: 'The map buttons', mins: 3, icon: 'fa-map-marked-alt', steps: [
         { text: "This tour explains the buttons on the map itself, down its right-hand side, and the buttons you get when the map fills the screen." },
@@ -4209,7 +4209,7 @@ function renderHelpPage() {
           <div><strong>Your Profile</strong> — your name, detector and other details used on photo stamps, reports and shared finds. Leave a field blank if you do not want it shown.</div>
           <div><strong>Log a find</strong> — explains the three Map buttons: Junk, Photo and Stake. Neither Junk nor Photo saves a VDI number. Add a VDI later on the find card.</div>
           <div><strong>Photo Settings</strong> — set the maximum photo width, 200 to 4000 (1000 is usual). Photos are never kept at full size. The photo stamp can show your name, detector, date and time, and GPS coordinates; blank profile fields are left out.</div>
-          <div><strong>Backup folder</strong> — allow Detekta to keep copies of photos in <strong>Downloads/Detekta/Photos</strong>, outside the app storage. Deleting a photo in Detekta never deletes its copy there. <strong>Saved files</strong> lists what is in Downloads/Detekta, newest first. If photos ever go missing, open the dig and tap the red <strong>Repair photos</strong> button to put them back from those copies. Any it cannot be sure about are left alone.</div>
+          <div><strong>Backup folder</strong> — allow Detekta to keep copies of photos in <strong>Downloads/Detekta/Photos</strong>, outside the app storage. Deleting a photo in Detekta never deletes its copy there. <strong>Saved files</strong> lists what is in Downloads/Detekta, newest first. If photos ever go missing, open the dig and tap the red <strong>Repair photos</strong> button to put them back from those copies. Any it cannot be sure about are left alone. Delete those, and the button goes.</div>
           <div><strong>Totals</strong> — counts of digs, kept finds, finds, tracks, stakes and photos. It also shows storage used and whether photo storage is protected. It does not claim to show storage free.</div>
           <div><strong>About</strong> — the app name, version and build date, with <strong>Privacy &amp; Legal</strong>.</div>
           <div><strong>Tracking</strong> — keep the screen on while tracking; pocket lock after 30 seconds without a touch; buzz during the pocket-lock countdown; and stop tracking when you drive off.</div>
@@ -6551,7 +6551,7 @@ async function deletePhotoBlob(id) {
         const store = tx.objectStore(PHOTO_STORE_NAME);
 
         store.delete(id);
-        tx.oncomplete = () => { photoDeletedAdd(id); resolve(true); };
+        tx.oncomplete = () => { photoDeletedAdd(id); resolve(true); if (photoSafety.missing) setTimeout(checkPhotoSafety, 300); };
         tx.onerror    = () => reject(tx.error);
         tx.onabort    = () => reject(tx.error);
     });
@@ -17535,15 +17535,14 @@ function digMatches(d, q) {
 function digMenuHtml(d) {
     // V2.94: no ••• button; these choices sit inside the opened dig
     const mode = digMenuOpenId === d.id ? digMenuMode : '';
-    if (mode === 'repair') {
-        const lostN = bkMissingInDig(d.id).length, delN = bkDigPhotoSets(d.id).removed.length;
+    const lostN = bkMissingInDig(d.id).length;   // V3.98.5: Repair shows only while photos are lost
+    if (mode === 'repair' && lostN) {
         return `<div class="mt-3 p-3 rounded-xl border-2 border-red-300 bg-red-50">
             <p class="font-bold text-red-700 mb-1"><i class="fas fa-tools mr-1"></i>Repair photos</p>
-            <p class="text-sm text-gray-800 mb-2">${lostN ? `${lostN} photo${lostN === 1 ? ' is' : 's are'} lost from this dig. Detekta will put ${lostN === 1 ? 'it' : 'them'} back from Downloads/Detekta/Photos.` : 'No photos in this dig are lost.'}</p>
-            ${delN ? `<label class="flex items-center gap-2 text-sm text-gray-800 mb-3"><input type="checkbox" id="repair-deleted-${d.id}" class="h-5 w-5"> Also bring back photos I deleted (${delN})</label>` : ''}
+            <p class="text-sm text-gray-800 mb-2">${lostN} photo${lostN === 1 ? ' is' : 's are'} lost from this dig. Detekta will put ${lostN === 1 ? 'it' : 'them'} back from Downloads/Detekta/Photos.</p>
             <div class="grid grid-cols-2 gap-2">
                 <button type="button" onclick="digMenuMode='';render()" class="py-2 rounded-lg bg-gray-200 font-bold text-sm">Cancel</button>
-                <button type="button" ${bkRepairing ? 'disabled' : ''} onclick="bkRepairDig('${d.id}', !!(document.getElementById('repair-deleted-${d.id}')||{}).checked)" class="py-2 rounded-lg bg-red-600 text-white font-bold text-sm">${bkRepairing ? 'Repairing…' : 'Repair'}</button>
+                <button type="button" ${bkRepairing ? 'disabled' : ''} onclick="bkRepairDig('${d.id}', false)" class="py-2 rounded-lg bg-red-600 text-white font-bold text-sm">${bkRepairing ? 'Repairing…' : 'Repair'}</button>
             </div></div>`;
     }
     const isOpen = d.status === 'Open';
@@ -17583,8 +17582,7 @@ function digMenuHtml(d) {
             ${isOpen ? '' : (d.status === 'Archived' ? btn(`digSetArchived('${d.id}', false)`, 'fa-box-open', 'Restore', '#0f766e') : btn(`digSetArchived('${d.id}', true)`, 'fa-archive', 'Archive', '#0f766e'))}
             ${isOpen ? '' : btn(`digSaveAsZip('${d.id}')`, 'fa-file-archive', 'Back up', '#15803d')}
             ${isOpen ? '' : btn(`digMenuOpenId='${d.id}';digMenuMode='delete';render()`, 'fa-trash', 'Delete', '#dc2626')}
-            ${(() => { const lostN = bkMissingInDig(d.id).length, delN = bkDigPhotoSets(d.id).removed.length;
-                return lostN || delN ? btn(`digMenuOpenId='${d.id}';digMenuMode='repair';render()`, 'fa-tools', lostN ? `Repair photos (${lostN} lost)` : 'Repair photos', '#b91c1c') : ''; })()}
+            ${lostN ? btn(`digMenuOpenId='${d.id}';digMenuMode='repair';render()`, 'fa-tools', `Repair photos (${lostN} lost)`, '#b91c1c') : ''}
             </div>
             ${isOpen ? '<p style="font-size:12px;color:#6b7280;margin-top:6px;">Close the dig to archive or delete it.</p>' : ''}
             <p style="font-size:12px;color:#6b7280;margin-top:6px;"><strong>To free up space:</strong> Back up (keep the ZIP on a computer or cloud drive), then Delete. The ZIP can be imported again any time.</p>`;
