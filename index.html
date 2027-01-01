@@ -1553,7 +1553,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.99.0';         // change whenever you publish
+const APP_VERSION = '3.99.1';         // change whenever you publish
 const APP_BUILD = '2026-12-31';      // optional, you can keep as a date string
 
         
@@ -7056,12 +7056,14 @@ function bkPhotoOwners() {
 }
 function bkCountPending() {
     const owners = bkPhotoOwners(), done = bkCopiedSet();
-    bkPending = [...owners.keys()].filter(id => !done.has(id)).length;
+    const gone = new Set(); try { (photoSafety.goneIds || []).forEach(id => gone.add(String(id))); } catch (e) {}
+    bkPending = [...owners.keys()].filter(id => !done.has(id) && !gone.has(id)).length;   // V3.99.1: a missing photo has nothing to copy
     return bkPending;
 }
 /** Copy every photo not yet copied: verified, logged, remembered. Runs after photos are taken, at start, and on return. */
 async function bkCopyPending() {
     await _dataFresh;
+    if (!photoSafety.checked) await checkPhotoSafety();   // so missing photos are not counted as waiting
     try { lgFlush(); } catch (e) {}
     if (bkBusy) return;
     try { await bkTrackRemovals(); } catch (e) { console.warn(e); }
@@ -7309,15 +7311,15 @@ function bkSettingsHtml() {
         <h3 class="text-lg font-bold text-emerald-700 mb-1">Backup folder</h3>
         <p class="text-sm text-gray-700 mb-3">A copy of every photo is kept in <strong>Downloads/Detekta/Photos</strong>, outside the browser, so it survives even if the phone clears Detekta's storage. Deleting a photo in Detekta never deletes its copy.</p>
         <div class="grid grid-cols-2 gap-2 mb-3 text-center">
-            <div class="p-2 rounded-lg bg-gray-50 border border-gray-200"><div class="text-xs uppercase text-gray-500">Folder</div><div class="text-sm font-bold" style="color:${status[1]}">${status[0]}</div></div>
+            <div class="p-2 rounded-lg bg-gray-50 border border-gray-200"><div class="text-xs uppercase text-gray-500">Folder</div><div class="text-sm font-bold" style="color:${status[1]};overflow-wrap:anywhere;">${status[0].replace('Downloads/', 'Downloads/<wbr>')}</div></div>
             <div class="p-2 rounded-lg bg-gray-50 border border-gray-200"><div class="text-xs uppercase text-gray-500">Waiting to copy</div><div class="text-sm font-bold ${bkPending ? 'text-amber-700' : 'text-green-700'}">${bkPending ? bkPending + ' photo' + (bkPending === 1 ? '' : 's') : 'None ✓'}</div></div>
             <div class="p-2 rounded-lg bg-gray-50 border border-gray-200 col-span-2"><div class="text-xs uppercase text-gray-500">The copies use</div><div class="text-sm font-bold">${bkState === 'ok' ? `${bkCopiesCount == null ? '…' : bkCopiesCount} photo${bkCopiesCount === 1 ? '' : 's'} · ${bkMB(bkCopiesBytes)}` : '—'}</div></div>
         </div>
         ${bkState === 'unsupported' ? '' : bkState === 'prompt'
             ? `<button type="button" onclick="bkAllow()" class="w-full py-3 rounded-xl bg-amber-600 text-white font-bold shadow mb-2"><i class="fas fa-check mr-1"></i>Allow Downloads/Detekta</button>`
             : `<button type="button" onclick="bkChooseFolder()" class="w-full py-3 rounded-xl ${bkState === 'ok' ? 'bg-gray-200 text-gray-800' : 'bg-emerald-600 text-white'} font-bold shadow mb-2"><i class="fas fa-folder-open mr-1"></i>${bkState === 'ok' ? 'Choose a different folder' : 'Choose backup folder'}</button>`}
-        ${bkState === 'ok' ? `<button type="button" onclick="currentPage='SavedFiles';render();" class="w-full py-3 rounded-xl bg-emerald-600 text-white font-bold shadow"><i class="fas fa-list mr-1"></i>Saved files</button>` : ''}
-        <button type="button" onclick="lgShareLog()" class="w-full py-3 rounded-xl bg-slate-600 text-white font-bold shadow"><i class="fas fa-paper-plane mr-1"></i>Send log to Detekta support</button>
+        ${bkState === 'ok' ? `<button type="button" onclick="currentPage='SavedFiles';render();" class="w-full py-3 rounded-xl bg-emerald-600 text-white font-bold shadow mb-2"><i class="fas fa-list mr-1"></i>Saved files</button>` : ''}
+        <button type="button" onclick="lgShareLog()" class="w-full py-3 rounded-xl bg-slate-600 text-white font-bold shadow mb-2"><i class="fas fa-paper-plane mr-1"></i>Send log to Detekta support</button>
         <p class="text-xs text-gray-500">The log records every change to digs, finds and photos, plus exports, backups and errors. If something goes wrong, sending it helps find out why. Send it to <strong>support.detekta@gmail.com</strong>: tap the button, choose your email app, and put that address in To. It stays on your phone unless you send it.</p>
         <div class="text-sm text-gray-700 mt-3 p-3 rounded-lg bg-emerald-50 border border-emerald-200">
             <p class="font-bold mb-1">Choosing the folder, step by step</p>
@@ -7709,6 +7711,7 @@ async function checkPhotoSafety() {
         const prev = photoSafety;
         photoSafety = { checked: true, persisted, missing: gone.size, total: inUse.size, goneIds: [...gone],
             digs: [...digs.entries()].map(([id, n]) => ({ id, name: ((surveys || []).find(d => String(d.id) === id) || {}).name || 'A dig', n })) };
+        try { bkCountPending(); } catch (e) {}
         if (prev.missing !== photoSafety.missing || prev.persisted !== photoSafety.persisted || !prev.checked) { try { if (currentPage === 'Home' || currentPage === 'Settings') bkSoftRender(); } catch (e) {} }
     } catch (e) { console.warn('Photo safety check failed', e); }
 }
@@ -17169,7 +17172,7 @@ function hashString(str) {
 }
 function digBackupFingerprint(survey) {
     if (!survey) return '';
-    const skip = new Set(['dateLastChanged', 'status', 'lastExportedAt', 'lastExportedSig', 'isRecording']);
+    const skip = new Set(['dateLastChanged', 'status', 'lastOpenedAt', 'removedPhotoIds', 'lastExportedAt', 'lastExportedSig', 'isRecording']);   // V3.99.1: only looking at a dig is not a change
     const replacer = (k, v) => {
         if (skip.has(k)) return undefined;
         // Photo data can be large: its length is enough to notice a change
