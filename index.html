@@ -349,6 +349,8 @@ return maplibregl$1;
   html.hc .fs-ctl, html.hc .fs-panel { background: #fff !important; color: #000 !important;
             border: 2px solid #000 !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
   html.hc .fs-ctl-on { background: #000 !important; color: #fff !important; }
+  #explore-top > * { pointer-events: auto; }
+  .fs-ctl.sm-ctl-on, html.hc .fs-ctl.sm-ctl-on { background: #dc2626 !important; color: #fff !important; }
   html.hc .fs-track { opacity: 1; border: 2px solid #000 !important; }
 
   html.hc .copy-chip { background: #fff !important; border: 2px solid #000 !important; color: #000 !important; }
@@ -1550,7 +1552,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.102.0';         // change whenever you publish
+const APP_VERSION = '3.102.1';         // change whenever you publish
 const APP_BUILD = '2026-12-31';      // optional, you can keep as a date string
 
         
@@ -16973,7 +16975,7 @@ function fsCtlHtml(isFull, onclick, sz) { return ctlBtnHtml(onclick, `<i class="
 function monumentsCtlHtml(sz) {
     const on = isShowMonuments();
     return `<button type="button" onclick="setShowMonuments(!isShowMonuments())" title="Scheduled Monuments ${on ? 'showing (tap to hide)' : 'hidden (tap to show)'}" aria-label="Scheduled Monuments ${on ? 'on' : 'off'}"
-        class="fs-ctl ${sz || 'w-12 h-12'} rounded-xl flex items-center justify-center flex-none" style="${on ? 'color:#fff;background:rgba(220,38,38,.9);' : ''}"><i class="fas fa-ban"></i></button>`;
+        class="fs-ctl ${sz || 'w-12 h-12'} rounded-xl flex items-center justify-center flex-none ${on ? 'sm-ctl-on' : ''}"><i class="fas fa-ban"></i></button>`;
 }
 /** V3.100, as in Trekta: two buttons, one tap each. The padlock locks or unlocks the map; the phone locks the whole screen. */
 function lockCtlHtml(sz) {
@@ -19606,7 +19608,7 @@ function mapCrossReadout() {
     if (!mapCross) return; const el = document.getElementById('map-cross-readout'); if (!el) return;
     const v = mapViewNow(); if (!v) return;
     const sm = isShowMonuments() ? monumentAt(v.lat, v.lon) : null;
-    const html = renderCopyCoordsHtml(v.lat, v.lon) + (sm ? '<span class="block font-bold" style="color:#b91c1c;margin-top:6px;"><i class="fas fa-ban mr-1"></i>Scheduled Monument</span>' : '');
+    const html = renderCopyCoordsHtml(v.lat, v.lon, { full: true }) + (sm ? '<span class="block font-bold" style="color:#b91c1c;margin-top:6px;"><i class="fas fa-ban mr-1"></i>Scheduled Monument</span>' : '');
     if (el._was !== html) { el._was = html; el.innerHTML = html; mapCrossWas = html; }
 }
 let mapCrossWas = '';
@@ -22451,7 +22453,7 @@ function renderExplorePage() {
         </div>
 
         <!-- top: search -->
-        <div style="position:absolute;top:calc(8px + env(safe-area-inset-top));left:8px;right:8px;z-index:6;">
+        <div id="explore-top" style="pointer-events:none;position:absolute;top:calc(8px + env(safe-area-inset-top));left:8px;right:8px;z-index:6;">
             <form onsubmit="exploreSearch(event)" class="flex gap-2">
                 <input id="explore-search-input" type="search" enterkeyhint="search" autocomplete="off" value="${escapeHtml(exploreSearchText)}"
                        placeholder="Dig, place, grid ref or lat, lon" onfocus="exploreShowDigList()"
@@ -22459,7 +22461,7 @@ function renderExplorePage() {
                 <button type="submit" title="Search" class="fs-ctl w-11 h-11 rounded-xl flex items-center justify-center flex-none ${exploreSearching ? 'fs-ctl-on' : ''}">
                     <i class="fas ${exploreSearching ? 'fa-spinner fa-spin' : 'fa-search'}"></i></button>
             </form>
-            ${exploreResults.length || exploreStakeBoxOpen || exploreFullscreen || offlineSheetOpen ? '' : `<div class="flex"><div class="fs-panel rounded-xl mt-2 px-3 py-2 text-sm text-gray-900" id="explore-no-dig" style="margin-right:64px;"><strong>No dig open.</strong> To track or log a find, open one on <button type="button" onclick="currentPage='Home';render();window.scrollTo(0,0);" class="font-bold underline">Digs</button>.</div></div>`}
+            ${exploreResults.length || exploreStakeBoxOpen || exploreFullscreen || offlineSheetOpen ? '' : `<div class="flex" style="pointer-events:none;"><div class="fs-panel rounded-xl mt-2 px-3 py-2 text-sm text-gray-900" id="explore-no-dig" style="margin-right:64px;pointer-events:auto;"><strong>No dig open.</strong> To track or log a find, open one on <button type="button" onclick="currentPage='Home';render();window.scrollTo(0,0);" class="font-bold underline">Digs</button>.</div></div>`}
             ${exploreResults.length ? `
             <div class="fs-panel rounded-xl mt-2 overflow-hidden" style="max-height:45vh;overflow-y:auto;">
                 ${exploreResults.map((r, i) => `
@@ -22540,10 +22542,10 @@ ${fsCtlHtml(exploreFullscreen, 'toggleExploreFullscreen()')}
             <div style="pointer-events:auto;">
             ${sel}${findCard}${smCard}
             ${offlineSheetOpen ? `<div class="mb-2" style="max-height:55vh;overflow-y:auto;">${offlineSheetHtml()}</div>` : ''}
-            <div class="fs-panel rounded-xl p-2 flex items-start gap-2" style="${offlineSheetOpen ? 'display:none;' : ''}">
-                <div id="explore-readout" class="flex-1 min-w-0 text-sm text-gray-900 ${explorePanelMin ? 'explore-readout-min' : ''}">—</div>
+            <div class="fs-panel rounded-xl p-2 flex items-start gap-2 ${explorePanelMin ? '' : 'flex-wrap'}" style="${offlineSheetOpen ? 'display:none;' : ''}">
+                <div id="explore-readout" class="flex-1 min-w-0 text-sm text-gray-900 ${explorePanelMin ? 'explore-readout-min' : ''}"${explorePanelMin ? '' : ' style="order:2;flex:0 0 100%;"'}>—</div>
                 <button type="button" onclick="offlineSheetOpen=!offlineSheetOpen;render()" title="Offline maps" aria-label="Offline maps" aria-expanded="${offlineSheetOpen}"
-                        class="h-9 px-2 rounded-lg flex items-center gap-1 flex-shrink-0 font-bold text-xs text-white shadow" style="background:${offlineSheetOpen ? '#0c4a6e' : '#0369a1'};color:#fff;"><i class="fas fa-download"></i>Offline maps</button>
+                        class="h-9 px-2 rounded-lg flex items-center justify-center gap-1 ${explorePanelMin ? 'flex-shrink-0' : 'flex-1'} font-bold text-xs text-white shadow" style="background:${offlineSheetOpen ? '#0c4a6e' : '#0369a1'};color:#fff;"><i class="fas fa-download"></i>Offline maps</button>
                 <button type="button" onclick="setExplorePanelMin(${explorePanelMin ? 'false' : 'true'})" title="${explorePanelMin ? 'Show the grid reference and Google Maps' : 'Shrink to one line'}"
                         class="fs-ctl w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0"><i class="fas fa-chevron-${explorePanelMin ? 'up' : 'down'}"></i></button>
             </div>
