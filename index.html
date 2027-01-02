@@ -1586,7 +1586,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.105.2';         // change whenever you publish
+const APP_VERSION = '3.105.3';         // change whenever you publish
 const APP_BUILD = '2026-12-31';      // optional, you can keep as a date string
 
         
@@ -1810,6 +1810,7 @@ function setGridTileToCurrentGps(sizeM) {
     saveSurveysToLocalStorage();
 
     showMessage(`Grid (${survey.gridTile.sizeM} m) placed with you in the middle.`, 'success');
+    if (gridTileIsAdjustable()) { startGridAdjust(true); return; }   // V3.105.3: a new grid is ready to move and turn (not while tracking)
     mapBack();
     zoomMapToGrid();   // show the new grid big enough to see (on a big dig it could hide under your position dot)
     if (typeof rerenderCompassIfActive === 'function') rerenderCompassIfActive();
@@ -3512,9 +3513,9 @@ const TOURS = {
         { page: 'Compass', map: 'grid', target: () => { const b = document.querySelector('[onclick*="setGridTileToCurrentGps(10)"]'); return b ? b.parentElement : null; },
           text: "Tap Grid, on the right of the map. Stand in the middle of the hotspot and tap 10, 15 or 20 metres. The grid is placed with you in the middle. Push a flag into the ground at your feet, so you know where the middle is.", say: "Stand in the middle of the hotspot and tap 10, 15 or 20 metres. The grid is placed with you in the middle. Push a flag into the ground at your feet, so you know where the middle is." },
         { page: 'Compass', target: () => tourVisible('#target-map-container'),
-          text: "You go back to the map, and the grid shows with a red edge and a red arrow in the middle. The arrow points up the grid, north to begin with." },
+          text: "You go back to the map, and the grid shows with a red edge and a red arrow in the middle. The arrow points up the grid, north to begin with. It is ready to move and turn straight away." },
         { page: 'Compass', map: 'grid', target: () => tourVisible('#map-page [onclick="startGridAdjust()"]'),
-          text: "In the Grid panel, tap Move or turn it. Back on the map, drag the grid with your finger to move it, and drag the ring on the arrow's tip to turn it. Point the arrow at a gate or a tree, then walk your lines towards it." },
+          text: "To adjust it again later, tap Move or turn it in the Grid panel. On the map, drag the grid with your finger to move it, and drag the ring on the arrow's tip to turn it. Point the arrow at a gate or a tree, then walk your lines towards it." },
         { page: 'Compass', setup: () => { startGridAdjust(); }, target: () => { const b = document.querySelector('[onclick="centreGridOnMe()"]'); return b ? b.parentElement : null; },
           text: "While you are moving it, these buttons below the map move the grid one metre west, north, south or east, turn it five degrees either way, or square it to north. The red button puts its middle where you're standing now. Tap Done to keep the change." },
         { page: 'Compass', map: 'grid', setup: () => { if (gridAdjusting) finishGridAdjust(true); }, target: () => document.getElementById('tile-grid-inline-details'),
@@ -4184,7 +4185,7 @@ function renderHelpPage() {
           <div><strong>10m / 15m / 20m</strong> — place a grid of that size <strong>centred on your current GPS position</strong> — you stand in the middle, by the red arrow. Stand where you want the middle of the grid, tap the button, and push a flag into the ground at your feet — that's the centre, and the grid turns about it. Rotation is reset to north-aligned on each fresh placement. These buttons are disabled while tracking is active (stop tracking first to reposition a grid).</div>
           <div><strong>Show / Hide</strong> — toggle the grid overlay. Completed grids remain visible as green areas on the dig map even when the grid is hidden.</div>
           <div><i class="fas fa-arrow-up" style="color:#ef4444"></i> <strong>Arrow up</strong> — the button below the locks on the left of the map (its red arrow shows which way the grid's arrow points) turns the map so the grid's arrow points straight up the screen and the grid's edges line up with the screen, so "up the screen" is along your grid lines. The button then becomes a <strong>north arrow</strong> showing which way north is; tap it to put north back at the top. The angle comes from the grid, not the phone's compass, so it never wobbles. The W N S E buttons still move the grid by real compass directions. You can adjust the grid on a turned map: the map holds its angle while you adjust, and squares up to the grid again when you tap Done.</div>
-          <div><i class="fas fa-vector-square"></i> <strong>Move or turn it</strong> — in the Grid panel. You go back to the map, and a strip below it shows the grid's angle and how far its centre (your flag) has moved. <strong>Drag the grid</strong> to move it, and drag the <strong>ring on the arrow's tip</strong> to <strong>aim the arrow</strong> — the grid turns with it about its centre, where you stand. <strong>Done</strong> keeps the change; <strong>Cancel</strong> puts the grid back. Zoom in first: a small grid is hard to grab.</div>
+          <div><i class="fas fa-vector-square"></i> <strong>Move or turn it</strong> — in the Grid panel, for a grid you placed earlier. A new grid is ready to move and turn as soon as you place it. You go back to the map, and a strip below it shows the grid's angle and how far its centre (your flag) has moved. <strong>Drag the grid</strong> to move it, and drag the <strong>ring on the arrow's tip</strong> to <strong>aim the arrow</strong> — the grid turns with it about its centre, where you stand. <strong>Done</strong> keeps the change; <strong>Cancel</strong> puts the grid back. Zoom in first: a small grid is hard to grab.</div>
           <div><i class="fas fa-street-view"></i> <strong>Centre on me</strong> (the red button at the end of that row) — moves the grid, keeping its angle, so its middle is where you're standing now. Use it after you've walked away from the middle.</div>
           <div><strong>W N S E</strong> (below the map while you are moving the grid, with the rotate buttons) — nudge the entire grid one metre in any direction. Only available when the grid is placed, shown, and tracking is off.</div>
           <div><strong>↺ / ↻ rotate buttons</strong> — rotate the grid 5° anti-clockwise or clockwise around its <strong>centre</strong>, so the middle of the grid stays where it is. <strong>0°</strong> resets to north-aligned (also around the centre). Same availability rules as W N S E.</div>
@@ -16812,14 +16813,14 @@ function gridTileScreenPx() {
     const o = document.getElementById('active-tile-overlay');
     return o ? o.getBoundingClientRect().width : 0;
 }
-function startGridAdjust() {
+function startGridAdjust(fresh) {
     if (!gridTileIsAdjustable()) { showMessage(isAnyTrackRecording() ? 'Stop tracking to adjust the grid.' : 'Place the grid first (10m / 15m / 20m).', 'warning'); return; }
     const t = getCompassOpenSurvey().gridTile;
     if (t.swLat == null) { const sw = gridTileSw(t); t.swLat = sw.lat; t.swLon = sw.lon; }
     mapRotationHeld = mapGridUp ? mapScreenRotationDeg() : null;   // hold the map's angle while adjusting
     gridAdjustSaved = JSON.parse(JSON.stringify(t));
     gridAdjusting = true; mapCross = false; mapFade = false; mapBack();
-    if (gridTileScreenPx() < 80) zoomMapToGrid(); else keepMapViewThroughResize();   // too small to grab: zoom to it
+    if (fresh || gridTileScreenPx() < 80) zoomMapToGrid(); else keepMapViewThroughResize();   // too small to grab: zoom to it
     render();
 }
 function finishGridAdjust(cancel) {
