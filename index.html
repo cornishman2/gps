@@ -1594,7 +1594,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.106.1';         // change whenever you publish
+const APP_VERSION = '3.106.2';         // change whenever you publish
 const APP_BUILD = '2026-12-31';      // optional, you can keep as a date string
 
         
@@ -2391,9 +2391,9 @@ function drawTileGrid() {
 
     // ── 5. SURVEY DATA (world frame) ─────────────────────────────────────
     if (isFinite(lat0) && isFinite(lon0)) {
-        if (showMapTracks) {
+        {
             const tracks = Array.isArray(survey.tracks)
-                ? survey.tracks.filter(t => t && t.isVisible !== false && Array.isArray(t.points))
+                ? survey.tracks.filter(t => t && (t.isRecording || showMapTracks && t.isVisible !== false) && Array.isArray(t.points))
                 : [];
             for (const track of tracks) {
                 const pts = track.points.filter(p => p && isFinite(p.lat) && isFinite(p.lon));
@@ -23370,7 +23370,7 @@ function renderTargetPlot(targets, userCoordsOrNull = null) {
     const openSurveyForMap = surveys.find(s => s.status === 'Open');
     if (openSurveyForMap && Array.isArray(openSurveyForMap.tracks)) {
         visibleTracks = openSurveyForMap.tracks.filter(t =>
-            t && t.isVisible !== false && Array.isArray(t.points) && t.points.length > 1
+            t && (t.isVisible !== false || t.isRecording) && Array.isArray(t.points) && t.points.length > 1
         );
 
         // Add track points into bounding box calculation
@@ -23481,7 +23481,7 @@ function renderTargetPlot(targets, userCoordsOrNull = null) {
 
 
 // Apply user toggle for drawing tracks only (bounds still calculated from visibleTracks)
-const drawTracks = showMapTracks ? visibleTracks : [];
+const drawTracks = showMapTracks ? visibleTracks : visibleTracks.filter(t => t.isRecording);   // V3.106.2: the one being recorded now always shows
 
 
     // V3.100 (as Trekta V2.080): the map opens on what is in the dig and stays still when the GPS finds you.
