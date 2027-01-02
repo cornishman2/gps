@@ -362,13 +362,21 @@ return maplibregl$1;
   #map-credit { position: absolute; left: 62px; right: 62px; bottom: 4px; z-index: 4; text-align: center; font-size: 9px; line-height: 1.2; color: #111827; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff; pointer-events: none; }
   #map-credit p { font-size: 9px !important; line-height: 1.2 !important; margin: 0 !important; color: #111827 !important; } #map-credit a { pointer-events: auto; }
   #map-page { padding: 0 12px 12px; }
-  #map-page .bar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; min-height: 52px; font-size: 20px; font-weight: 700; color: #111827; }
+  /* the same bar on every screen, as on the map; it stays put when you scroll (V3.106) */
+  #map-page { margin-top: calc(-.75rem - env(safe-area-inset-top)); }
+  #map-page .bar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; margin: 0 -12px 10px; padding: calc(.75rem + env(safe-area-inset-top)) 12px 8px; background: #fff; border-bottom: 1px solid #d1d5db; text-align: center; }
+  html.hc #map-page .bar { border-bottom: 2px solid #000; }
+  #map-page .bar .mid { flex: 1 1 0; min-width: 0; line-height: 1.25; }
+  #map-page .bar .gap { flex: none; width: 58px; height: 52px; }
+  .map-why { border-top: 2px solid #9ca3af; margin: 16px 0 8px; padding: 12px 4px 0; font-size: 14px; line-height: 1.45; color: #374151; }
+  html.hc .map-why { border-top-color: #000; color: #000; }
+  .map-why p { margin-bottom: 8px; }
+  .map-why strong, html.hc .map-why strong { color: rgb(var(--color-primary)) !important; }
+  #tile-grid-complete-btn { flex-grow: 1.25; }
   /* the map's own bar: its arrows sit exactly where the other two screens have theirs */
   #map-strip { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 12px; text-align: center; }
   #map-strip.arrows { min-height: 0; padding: .75rem 12px 8px; }
   #map-strip .mid { flex: 1 1 0; min-width: 0; line-height: 1.25; }
-  #map-page .hide-head > div:first-child { display: none; }
-  #map-page .hide-head, #map-page .hide-head + * { margin-top: 0; }
   .ico-junk, html.hc .fs-ctl.ico-junk { background: #fff !important; }
   .ico-photo, .fs-ctl.ico-photo, html.hc .fs-ctl.ico-photo { background: #059669 !important; color: #fff !important; }
   .ico-stake, .fs-ctl.ico-stake, html.hc .fs-ctl.ico-stake { background: #9333ea !important; color: #fff !important; }
@@ -1586,7 +1594,7 @@ document.addEventListener('visibilitychange', function() {
 //  APP META
 // =====================
 const APP_NAME = 'Detekta – A Metal Detecting App';
-const APP_VERSION = '3.105.3';         // change whenever you publish
+const APP_VERSION = '3.106.0';         // change whenever you publish
 const APP_BUILD = '2026-12-31';      // optional, you can keep as a date string
 
         
@@ -1626,7 +1634,8 @@ let expandedFindDeleteId    = null;    // find ID currently open for inline dele
 const isMapFullscreen = true;     // V3.105: the dig's map always fills the screen above the tabs
 // V3.105: three screens side by side - 'big' (the large buttons), 'map', and 'panel' (the one named in mapPanel)
 let mapScreen = 'map';
-const MAP_PANELS = { search: 'Search', layers: 'Layers', tracks: 'Tracks for this dig', routes: 'Routes for this dig', stakes: 'Stakes', grid: 'Grid' };
+const MAP_PANELS = { search: 'Search', layers: 'Layers', tracks: 'Tracks', routes: 'Routes', stakes: 'Stakes', grid: 'Grid' };
+const MAP_PANEL_ICONS = { search: 'fa-search', layers: 'fa-layer-group', tracks: 'fa-route', routes: 'fa-draw-polygon', stakes: 'fa-map-marker-alt', grid: 'fa-th' };
 let mapPanel = (() => { try { const v = localStorage.getItem('detekta_map_panel'); return ['search', 'layers', 'tracks', 'routes', 'stakes', 'grid'].includes(v) ? v : ''; } catch (e) { return ''; } })();
 let mapFade = false;              // the old map slider is in the strip below the map
 let targetWatchId = null;
@@ -15308,16 +15317,11 @@ function renderStakesPanelHtml(openSurvey) {
 
     return `
             <!-- Stakes list: bottom of the Map screen (V3.70, tidied V3.71, date shown once V3.72, rename full width + highlighted V3.73, Finds-style rows V3.74, full-width buttons + inline delete V3.76) -->
-            <div class="bg-white rounded-xl shadow-sm border border-gray-200 mt-3 overflow-hidden">
-                <div class="px-4 py-3 flex items-center justify-between cursor-pointer select-none"
-                     onclick="toggleStakesPanel();">
-                    <span class="text-lg font-semibold text-gray-700"><i class="fas fa-map-marker-alt mr-2 text-purple-700"></i>Stakes (${stakes.length})</span>
-                    <i class="fas ${stakesPanelExpanded ? 'fa-chevron-up' : 'fa-chevron-down'} text-gray-400"></i>
-                </div>
+            <div id="stakes-panel" class="bg-white rounded-xl shadow-sm border border-gray-200 pt-3 overflow-hidden">
                 ${stakesPanelExpanded ? `
                 <div class="px-3 pb-3">
                     ${stakes.length
-                        ? `<p class="text-sm text-gray-500 mb-2">Tap a stake to centre it on the map.</p><div class="space-y-2">${rows}</div>`
+                        ? `<div class="space-y-2">${rows}</div>`
                         : '<p class="text-sm text-gray-500 py-2">No stakes in this dig yet. Use the purple Stake button on the map to mark a spot.</p>'}
                 </div>` : ''}
             </div>`;
@@ -15839,14 +15843,7 @@ function renderRoutesPanelHtml(openSurvey) {
     }
 
     return `
-        <div id="routes-panel" class="bg-white p-3 rounded-xl shadow-sm border border-gray-200 mt-3">
-  <div class="flex items-center justify-between cursor-pointer select-none"
-       onclick="toggleRoutesPanel()">
-    <span class="text-xl font-semibold text-gray-700 flex items-center gap-2">
-      <i class="fas fa-draw-polygon text-primary"></i>Routes for this dig${routeDesign ? '<span class="text-[10px] text-orange-700 font-semibold">Designing</span>' : ''}
-    </span>
-    <i class="fas ${routesPanelExpanded ? 'fa-chevron-up' : 'fa-chevron-down'} text-gray-400 ml-2"></i>
-  </div>
+        <div id="routes-panel" class="bg-white p-3 rounded-xl shadow-sm border border-gray-200">
   ${routesPanelExpanded ? `
   <div class="mt-2 border-b border-gray-100 pb-3">
     <div class="flex items-center justify-between cursor-pointer select-none" onclick="togglePlanRoutePanel()">
@@ -15859,7 +15856,6 @@ function renderRoutesPanelHtml(openSurvey) {
         <label for="plan-route-name" class="block text-sm font-medium text-gray-700 mb-1">Route Name <span class="font-normal text-gray-500">(optional)</span></label>
         <input id="plan-route-name" type="text" maxlength="60" placeholder="${escapeHtml(nextRouteName(openSurvey))}"
                class="block w-full border border-gray-300 rounded-md shadow-sm p-2 text-sm">
-        <p class="text-xs text-gray-500 mt-1">Leave it blank and Detekta will call it ${escapeHtml(nextRouteName(openSurvey))}.</p>
       </div>
       <div class="mb-3">
         <label class="block text-sm font-medium text-gray-700 mb-2">Route Colour</label>
@@ -15872,9 +15868,6 @@ function renderRoutesPanelHtml(openSurvey) {
       ${tracking ? '<p class="text-xs text-amber-800 font-semibold mt-2">Stop tracking before designing a route.</p>' : ''}
     </div>` : ''}
   </div>
-  <p class="text-xs text-gray-500 mt-2">
-    A Route is planned and has no date or time. Following it starts tracking and creates a Track. Tick a route to show it on the map. Tap its name to centre it.
-  </p>
   ${openSurvey.isDemo && openSurvey.demoPending ? '<p class="text-sm text-amber-800 bg-amber-50 border border-amber-300 rounded-lg p-2 mt-2">The Demo Route is waiting for a GPS fix. Take the phone outside, then open the Demo Dig from the Digs page: “Demo search lanes” will be placed around you and will appear here.</p>' : ''}
   <div class="mt-2">
     ${routesListHtml}
@@ -16632,6 +16625,7 @@ function mapLeaving() {
     c.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:var(--navh,66px);z-index:31;overflow:hidden;background:' + getComputedStyle(document.body).backgroundColor + ';pointer-events:none;';
     const k = pg.cloneNode(true); k.removeAttribute('id'); k.style.cssText = `position:absolute;left:${r.left}px;top:${r.top}px;width:${r.width}px;box-sizing:border-box;padding:0 12px 12px;`;
     k.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
+    const kb = k.querySelector('.bar'); if (kb) { kb.style.position = 'relative'; kb.style.top = Math.max(0, -r.top) + 'px'; }
     c.className = 'map-leaving'; c.appendChild(k); document.body.appendChild(c); return c;
 }
 function mapStill() { try { return !!tourState || matchMedia('(prefers-reduced-motion: reduce)').matches || !Element.prototype.animate; } catch (e) { return true; } }
@@ -16744,25 +16738,55 @@ function mapScreenHtml(open, points) {
     </div>`;
 }
 /** The large buttons: the map's buttons again, big enough for gloves, with their names, in the same places. */
+function mapHeadHtml(icon, title, under, side) {
+    const back = `<button type="button" id="map-arrow-back" class="map-arrow" onclick="mapShow('map')" title="Back to the map" aria-label="Back to the map"><i class="fas fa-arrow-${side}"></i></button>`, gap = '<span class="gap"></span>';
+    return `<div class="bar">${side === 'left' ? back : gap}<div class="mid"><div class="text-lg font-bold text-primary truncate"><i class="fas ${icon} mr-2"></i>${title}</div><div class="text-sm font-bold text-gray-700 truncate">${under}</div></div>${side === 'left' ? gap : back}</div>`;
+}
+/** What each panel is for, in a few lines under its controls. The full detail is in Help. */
+const MAP_WHY = {
+    search: () => ['Type a town, street, postcode, grid reference or coordinates, or the name of a dig, find or stake.',
+        'A place shows on the map under a red cross, so you can read its position or put a stake there. Choosing another dig opens it in place of this one.',
+        'Towns and streets need a signal, or an offline map saved for the area.'],
+    layers: () => ['<strong>Plain</strong> has no map, just your own finds and tracks. <strong>Satellite</strong> shows hedges, gates and cropmarks. <strong>Outdoor</strong> shows footpaths and field edges. <strong>Old map</strong> shows lost buildings and paths. <strong>LiDAR</strong> shows humps and hollows hidden under the grass.',
+        'With Satellite, Outdoor or LiDAR, <strong>Fade the old map over it</strong> puts a slider below the map.',
+        '<strong>Scheduled Monuments</strong> show in red. Detecting on one without consent is against the law.',
+        '<strong>Labels</strong> are the names beside things on the map.',
+        '<strong>Offline maps</strong> save only the Outdoor map. Satellite, LiDAR and Old map need a signal for ground you have not saved. So do Scheduled Monuments the first time you look at an area.',
+        "For Google's offline map, tap your picture in Google Maps, then Offline maps, Select your own map, and Download."],
+    tracks: () => ['Tick a track to show it on the map. The pen changes its name and colour, and can tidy GPS jumps.',
+        '<strong>Start tracking by itself</strong> also stops after 20 minutes without moving, or when you drive off.',
+        `<strong>Show tracks as coverage</strong> draws shaded bands about ${TRACK_COVERAGE_M} m wide. The gaps are ground you haven't searched.`],
+    routes: () => ['A route is a line you plan before you search. It shows as dashes. If you leave its name blank, Detekta numbers it for you.',
+        'Tick a route to show it, or tap its name to see it on the map.',
+        '<strong>Follow route</strong> starts tracking and records a track as you walk. <strong>Reverse</strong> starts from the other end. <strong>Edit points</strong> changes its shape.'],
+    stakes: () => ['A stake marks a spot you want to find again. Tap one in the list to see it on the map.',
+        'The purple <strong>Stake</strong> button on the map puts one where you are standing. The red plus, <strong>Coordinates</strong>, can put one anywhere.'],
+    grid: () => ['A grid helps you search an area without missing any. Stand in the middle and tap a size. You can drag and turn the new grid straight away.',
+        '<strong>Coverage</strong> is how much of the grid you have walked while tracking.',
+        '<strong>Complete</strong> saves the grid on the map as a finished, coloured area, ready for you to place the next one. <strong>Clear</strong> wipes the coverage so you can start again. <strong>Hide</strong> takes the grid off the map for now. <strong>Remove</strong> deletes it, with its finished areas.',
+        'Placing a new grid replaces this one and its coverage.']
+};
+function mapWhyHtml(k) { return MAP_WHY[k] ? `<div class="map-why">${MAP_WHY[k]().map(t => `<p>${t}</p>`).join('')}</div>` : ''; }
 function mapBigHtml() {
     const [L, R] = mapButtons(), one = b => b ? `<button type="button" onclick="${b.panel ? b.act : 'mapBack();' + (b.big || b.act)}" class="map-big ${b.cls || ''}"><span class="ico">${b.ico}</span><span>${b.name}</span></button>` : '<span></span>';
     let h = ''; for (let i = 0; i < Math.max(L.length, R.length); i++) h += one(L[i]) + one(R[i]);
-    return `<div id="map-page" data-screen="big"><div class="bar" style="justify-content:space-between;"><span>Map buttons</span>
-        <button type="button" id="map-arrow-back" class="map-arrow" onclick="mapShow('map')" title="Back to the map" aria-label="Back to the map"><i class="fas fa-arrow-right"></i></button></div>
+    return `<div id="map-page" data-screen="big">${mapHeadHtml('fa-th-large', 'Map buttons', escapeHtml((getCompassOpenSurvey() || {}).name || ''), 'right')}
         <div id="map-btns-panel" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">${h}</div></div>`;
 }
 function mapPanelHtml(open) {
     const card = (h, x) => `<div class="bg-white rounded-xl shadow-sm border border-gray-200 p-3 mb-3" ${x || ''}>${h}</div>`, t = open.gridTile || {};
     const was = [tracksPanelExpanded, routesPanelExpanded, stakesPanelExpanded]; tracksPanelExpanded = routesPanelExpanded = stakesPanelExpanded = true;
-    let h = '', title = MAP_PANELS[mapPanel] || '';
+    const count = (a, w) => `${a.length} ${w}${a.length === 1 ? '' : 's'}`;
+    let h = '', under = '';
     try {
-        if (mapPanel === 'search') h = mapSearchHtml();
-        else if (mapPanel === 'tracks') h = renderTracksPanel(open).replace('<div id="tracks-panel-details" class="', '<div id="tracks-panel-details" class="hide-head ');
-        else if (mapPanel === 'routes') h = renderRoutesPanelHtml(open).replace('<div id="routes-panel" class="', '<div id="routes-panel" class="hide-head ');
-        else if (mapPanel === 'stakes') { title = `Stakes (${getSurveyStakesOnly(open).length})`; h = renderStakesPanelHtml(open).replace('<div class="', '<div id="stakes-panel" class="hide-head pt-3 '); }
-        else if (mapPanel === 'grid') { if (realLatLon(t.centerLat, t.centerLon)) title = `Grid (${Number(t.sizeM) || 15} × ${Number(t.sizeM) || 15} m)`; h = mapGridPanelHtml(open); }
+        if (mapPanel === 'search') { h = mapSearchHtml(); under = 'Places, digs and finds'; }
+        else if (mapPanel === 'tracks') { h = renderTracksPanel(open); under = count(open.tracks || [], 'track'); }
+        else if (mapPanel === 'routes') { h = renderRoutesPanelHtml(open); under = count(ensureSurveyRoutes(open), 'route'); }
+        else if (mapPanel === 'stakes') { h = renderStakesPanelHtml(open); under = count(getSurveyStakesOnly(open), 'stake'); }
+        else if (mapPanel === 'grid') { h = mapGridPanelHtml(open); under = realLatLon(t.centerLat, t.centerLon) ? `${Number(t.sizeM) || 15} × ${Number(t.sizeM) || 15} m${t.enabled ? '' : ', hidden'}` : 'No grid yet'; }
         else if (mapPanel === 'layers') {
             const bg = getDigMapBg(open), ov = getDigOverlay(open);
+            under = bg === 'none' || !MAP_BG_STYLES[bg] ? 'Plain' : MAP_BG_STYLES[bg].label;
             h = card(`<p class="text-lg font-semibold text-gray-700">Map background</p>${renderBgMapControlsHtml(bg, 'setDigMapBg', ov, 'dig', false, true)}
                 ${OVERLAY_BASES.includes(bg) ? `<button type="button" id="map-fade-btn" onclick="mapFade=true;mapCross=false;mapBack()" class="w-full rounded-xl font-bold text-sm bg-white border-2 border-gray-300 text-gray-800" style="min-height:46px;"><i class="fas fa-scroll mr-2"></i>Fade the old map over it (${ov}%)</button>` : ''}`)
               + card(mapLayerTicksHtml(), 'id="map-layers-details"')
@@ -16770,7 +16794,7 @@ function mapPanelHtml(open) {
               + (isShowMonuments() && smFeatures.size ? `<p class="text-xs text-gray-500">${SM_CREDIT}</p>` : '');
         }
     } finally { [tracksPanelExpanded, routesPanelExpanded, stakesPanelExpanded] = was; }
-    return `<div id="map-page" data-screen="panel"><div class="bar"><button type="button" id="map-arrow-back" class="map-arrow" onclick="mapShow('map')" title="Back to the map" aria-label="Back to the map"><i class="fas fa-arrow-left"></i></button><span>${title}</span></div>${h}</div>`;
+    return `<div id="map-page" data-screen="panel">${mapHeadHtml(MAP_PANEL_ICONS[mapPanel], MAP_PANELS[mapPanel], under, 'left')}${h}${mapWhyHtml(mapPanel)}</div>`;
 }
 function syncFullscreenBodyClass() {
     const nav = document.querySelector('nav.fixed.bottom-0');
@@ -19589,7 +19613,7 @@ function mapSearchHtml() {
         <input id="map-search-input" type="text" value="${escapeHtml(mapSearchText)}" placeholder="Such as Portreath or SW 654 453" autocomplete="off" enterkeyhint="search" oninput="mapSearchText=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();mapSearch()}" class="w-full border border-gray-300 rounded-lg p-3" style="font-size:16px;">
         <button type="button" id="map-search-go" onclick="mapSearch()" class="w-full rounded-xl font-bold mt-3" style="min-height:50px;font-size:17px;background:#15803d;color:#fff;"><i class="fas ${mapSearchBusy ? 'fa-spinner fa-spin' : 'fa-search'} mr-2"></i>${mapSearchBusy ? 'Looking…' : 'Search'}</button>
         ${mapSearchSay ? `<p class="text-sm font-bold mt-2" style="color:#b91c1c;">${escapeHtml(mapSearchSay)}</p>` : ''}
-        ${hits ? `<div id="map-search-hits" class="mt-3"><p class="text-sm font-bold text-gray-700 mb-1">Which one?</p>${hits}</div>` : `<p class="text-xs text-gray-500 mt-2">A town, street, postcode, grid reference or coordinates; or the name of a dig, or a find or stake in this dig.</p>`}
+        ${hits ? `<div id="map-search-hits" class="mt-3"><p class="text-sm font-bold text-gray-700 mb-1">Which one?</p>${hits}</div>` : ''}
     </div></div>`;
 }
 function mapSearchDraw() { const e = document.getElementById('map-find'); if (e) e.outerHTML = mapSearchHtml(); }
@@ -22883,16 +22907,16 @@ function offlineAutoAroundMe(lat, lon) {
 function offlineSheetHtml() {
     const areas = offlineAreas(); const est = offlineEstimate();
     const fmtD = t => new Date(t).toLocaleDateString();
-    return `<div class="fs-panel rounded-xl px-3 pt-3 pb-3" onclick="event.stopPropagation()">
-        <div class="flex items-center gap-2 mb-2 pb-2 border-b border-gray-200">
+    return `<div class="${currentPage === 'Compass' ? 'bg-white shadow-sm border border-gray-200' : 'fs-panel'} rounded-xl px-3 pt-3 pb-3" onclick="event.stopPropagation()">
+        ${currentPage === 'Compass' ? '<p class="text-lg font-semibold text-gray-700 mb-2">Offline maps</p>' : `<div class="flex items-center gap-2 mb-2 pb-2 border-b border-gray-200">
             <i class="fas fa-download text-sky-700"></i>
             <span class="flex-1 text-sm font-semibold text-gray-900">Offline maps</span>
-            ${currentPage === 'Compass' ? '' : `<button type="button" onclick="offlineSheetOpen=false;render()" class="w-9 h-9 -my-1 flex items-center justify-center rounded-lg text-gray-700" title="Close"><i class="fas fa-times"></i></button>`}
-        </div>
+            <button type="button" onclick="offlineSheetOpen=false;render()" class="w-9 h-9 -my-1 flex items-center justify-center rounded-lg text-gray-700" title="Close"><i class="fas fa-times"></i></button>
+        </div>`}
         <button type="button" onclick="offlineSaveExploreView()" ${offlineBusy ? 'disabled' : ''}
             class="w-full py-2 rounded-lg font-bold text-sm text-white shadow" style="background:#0369a1;color:#fff;">${offlineBusy ? '<i class="fas fa-spinner fa-spin mr-1"></i> Saving…' : '<i class="fas fa-download mr-1"></i> Save the area ' + (currentPage === 'Compass' ? 'on the map' : 'on screen')}</button>
         <p class="text-xs text-gray-600 mt-1">${est > OFFLINE_MAX_TILES ? 'Too big to save: zoom in a little.' : 'About ' + Math.max(1, Math.round(est * 0.03)) + ' MB. The Outdoor map, street names and place names then work with no signal.'}</p>
-        <p class="text-xs text-gray-600 mt-1">Only the <strong>Outdoor</strong> map is saved. Satellite, LiDAR and Old map are not bulk-downloaded, so for ground you have not saved they still need signal. Scheduled Monument red areas you have already viewed are kept as before; new ground needs signal the first time.</p>
+        ${currentPage === 'Compass' ? '' : `<p class="text-xs text-gray-600 mt-1">Only the <strong>Outdoor</strong> map is saved. Satellite, LiDAR and Old map are not bulk-downloaded, so for ground you have not saved they still need signal. Scheduled Monument red areas you have already viewed are kept as before; new ground needs signal the first time.</p>`}
         <label class="flex items-start gap-2 mt-3 text-sm text-gray-800"><input type="checkbox" class="mt-1 h-4 w-4" ${offlineAutoOn() ? 'checked' : ''} onchange="offlineSetAuto(this.checked)">
             <span>Save the area around me automatically when there's signal (about 6 × 6 km)</span></label>
         ${areas.length ? `<div class="mt-3 text-xs font-bold text-gray-700 uppercase tracking-wide">Saved areas</div>
@@ -22905,7 +22929,7 @@ function offlineSheetHtml() {
             </div>`).join('')}</div>` : ''}
         <button type="button" onclick="offlineOpenGoogle()" class="w-full mt-3 py-2 rounded-lg font-semibold text-sm bg-white text-gray-800 border-2 border-gray-300">
             <i class="fas fa-external-link-alt mr-1"></i> Get Google's offline map of this area</button>
-        <p class="text-xs text-gray-600 mt-1">Opens Google Maps here. Then tap your picture → <strong>Offline maps</strong> → <strong>Select your own map</strong> → Download.</p>
+        ${currentPage === 'Compass' ? '' : `<p class="text-xs text-gray-600 mt-1">Opens Google Maps here. Then tap your picture → <strong>Offline maps</strong> → <strong>Select your own map</strong> → Download.</p>`}
     </div>`;
 }
 
@@ -24519,25 +24543,15 @@ function renderTracksPanel(openSurvey) {
     }
 
     return `
-        <div id="tracks-panel-details" class="bg-white p-3 rounded-xl shadow-sm border border-gray-200 mt-3">
-  <div class="flex items-center justify-between cursor-pointer select-none"
-       onclick="toggleMapPanel('tracks')">
-    <span class="text-xl font-semibold text-gray-700 flex items-center gap-2">
-      <i class="fas fa-route text-primary"></i>Tracks for this dig
-    </span>
-    <i class="fas ${tracksPanelExpanded ? 'fa-chevron-up' : 'fa-chevron-down'} text-gray-400 ml-2"></i>
-  </div>
+        <div id="tracks-panel-details" class="bg-white p-3 rounded-xl shadow-sm border border-gray-200">
   ${tracksPanelExpanded ? `
   <div class="mt-2 space-y-2 text-sm text-gray-700">
     <label class="flex items-start gap-2"><input type="checkbox" class="h-4 w-4" style="margin-top:3px;" ${autoTrackOn() ? 'checked' : ''} onchange="setAutoTrackOn(this.checked)">
-      <span>Start tracking by itself when I start detecting <span class="text-xs text-gray-500">(and stop after 20 minutes without moving, or when I drive off)</span></span></label>
+      <span>Start tracking by itself when I start detecting</span></label>
     <label class="flex items-start gap-2"><input type="checkbox" class="h-4 w-4" style="margin-top:3px;" ${showTrackCoverage ? 'checked' : ''} onchange="setShowTrackCoverage(this.checked)">
-      <span>Show tracks as coverage <span class="text-xs text-gray-500">(shaded bands about ${TRACK_COVERAGE_M} m wide: the gaps are ground you haven't searched)</span></span></label>
+      <span>Show tracks as coverage</span></label>
   </div>
-  <p class="text-xs text-gray-500 mt-2">
-    Tick a track to show it on the map.
-  </p>
-  <div class="mt-2 space-y-1">
+  <div class="mt-3 space-y-1">
     ${tracksListHtml}
   </div>
   ${digVisitDiaryHtml(openSurvey)}` : ''}
@@ -24675,7 +24689,7 @@ function mapGridPanelHtml(openSurvey) {
                     + '<div class="w-full flex justify-center mb-3">'
                     + '<canvas id="tile-grid-canvas" class="border border-gray-300 rounded-lg bg-white" style="touch-action: pan-y; display: block; width: 100%; aspect-ratio: 1 / 1;"></canvas>'
                     + '</div>'
-                    ) : '<p class="text-sm text-gray-500 text-justify my-4">No grid yet. Stand in the middle of the area you want to search and tap 10m, 15m or 20m.</p>')
+                    ) : '')
                     + (_tileEnabled && !isAnyTrackRecording() ? '<div class="flex gap-2 mb-3">'
                         + '<button type="button" onclick="startGridAdjust()" class="flex-1 rounded-xl font-bold text-sm bg-white border-2 border-gray-300 text-gray-800" style="min-height:46px;"><i class="fas fa-vector-square mr-2"></i>Move or turn it</button>'
                         + '<button type="button" onclick="toggleMapGridUp()" class="flex-1 rounded-xl font-bold text-sm bg-white border-2 border-gray-300 text-gray-800" style="min-height:46px;"><i class="fas ' + (mapScreenRotationDeg() ? 'fa-compass' : 'fa-arrow-up') + ' mr-2"></i>' + (mapScreenRotationDeg() ? 'North up' : 'Grid arrow up') + '</button></div>' : '')
