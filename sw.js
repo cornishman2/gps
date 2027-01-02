@@ -1,4 +1,4 @@
-const CACHE_NAME = "detekta-cache-v242"; // <-- bump this on every deployment
+const CACHE_NAME = "detekta-cache-v243"; // <-- bump this on every deployment
 const MAP_PICTURE_CACHE = "detekta-map-pictures-v1";  // map pictures you have viewed
 const OFFLINE_CACHE = "detekta-offline-areas-v1";      // V3.94: areas saved in Explore - never trimmed
 // Since V1.31 every library is built into index.html, so this list is
